@@ -24,7 +24,7 @@ jobs:
       - name: Browser script syntax
         run: |
           node --check htdocs/openwebrx.js
-          for f in htdocs/lib/{UI,Demodulator,Spectrum,Waterfall}.js; do node --check "$f" || exit 1; done
+          for f in htdocs/lib/{UI,Demodulator,Spectrum,Waterfall,WaterfallWorker,GpuWaterfall}.js; do node --check "$f" || exit 1; done
       - name: Rendering regression
         run: node --test test/receiver-rendering.test.cjs
   quality:
@@ -37,3 +37,48 @@ jobs:
       - name: aislop report
         continue-on-error: true
         run: npx --yes aislop@0.22.1 ci
+  native-dsp:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/checkout@v4
+        with:
+          repository: luarvique/csdr
+          ref: 2684a5cc3301edb17d5f0f38fc0be52653494167
+          path: vendor/csdr
+      - uses: actions/checkout@v4
+        with:
+          repository: luarvique/pycsdr
+          ref: 8a0b78c67309bbeb9319ea2dc3f7726df052be78
+          path: vendor/pycsdr
+      - name: Native dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake pkg-config libfftw3-dev libsamplerate0-dev
+          python -m pip install numpy scipy setuptools wheel
+      - name: Build pinned CSDR and PyCSDR
+        run: |
+          cmake -S vendor/csdr -B vendor/csdr/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build vendor/csdr/build -j2
+          sudo cmake --install vendor/csdr/build
+          sudo ldconfig
+          python -m pip install --no-build-isolation ./vendor/pycsdr
+      - name: Native receiver integration
+        run: python -m unittest discover -s integration -p 'test_native_receiver.py' -v
+  browser-webgl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Chromium with WebGL software backend
+        run: |
+          npm install --no-save --no-package-lock playwright@1.56.1
+          npx playwright install --with-deps chromium
+          node integration/webgl-waterfall.cjs
