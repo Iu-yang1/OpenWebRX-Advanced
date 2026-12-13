@@ -365,6 +365,10 @@ Demodulator.prototype.set = function () {  //this function sends demodulator par
             to_send[key] = params[key];
         }
     }
+    if ('low_cut' in to_send || 'high_cut' in to_send) {
+        to_send.low_cut = params.low_cut;
+        to_send.high_cut = params.high_cut;
+    }
     if (Object.keys(to_send).length > 0) {
         this.send(to_send);
         for (var key in to_send) {
