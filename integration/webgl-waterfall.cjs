@@ -132,6 +132,75 @@ const path = require('node:path');
         ]);
         assert.ok(controls.sent.some(x=>x.type==='connectionproperties'&&x.params.agc_profile==='slow'));
         console.log('Receiver gain controls visible, independent authorization, AGC restore and renderer migration passed');
+        // Exercise the real menu and Demodulator DSP wire messages.
+        await page.setContent('<div id="receiver"><div class="openwebrx-modes"></div><input class="openwebrx-squelch-slider"><div class="openwebrx-squelch-auto"></div></div><div id="openwebrx-panel-digimodes"></div><div id="openwebrx-panel-metadata-drm" class="openwebrx-meta-panel"></div><div id="openwebrx-panel-metadata-dab" class="openwebrx-meta-panel"></div><div id="openwebrx-panel-metadata-hdr" class="openwebrx-meta-panel"></div>');
+        for(const file of ['Modes.js','Demodulator.js','DemodulatorPanel.js']) {
+            await page.addScriptTag({content:fs.readFileSync('htdocs/lib/'+file,'utf8')});
+        }
+        const broadcast = await page.evaluate(()=>{
+            const messages=[], panels={};
+            window.ws={send:s=>messages.push(JSON.parse(s))};
+            window.audioEngine={getOutputRate:()=>12000};
+            window.get_visible_freq_range=()=>({});
+            window.mkenvelopes=()=>{};
+            window.toggle_panel=(id,on)=>{panels[id]=!!on;};
+            $.fn.metaPanel=function(){return {each:()=>{}};};
+            UI.loadBandpass=()=>null;
+            const primary=(modulation, name, bandpass, ifRate)=>new Mode({modulation,name,type:'analog',bandpass,ifRate,squelch:!['drm','dab','hdr'].includes(modulation)});
+            Modes.modes=[
+                primary('nfm','FM',{low_cut:-4000,high_cut:4000}),
+                primary('usb','USB',{low_cut:150,high_cut:2750}),
+                primary('drm','DRM',{low_cut:-5000,high_cut:5000}),
+                new Mode({modulation:'ft8',name:'FT8',type:'digimode',underlying:['usb'],secondaryFft:true,squelch:true})
+            ];
+            const panel=Object.create(DemodulatorPanel.prototype);
+            Object.assign(panel,{el:$('#receiver'),demodulator:null,mode:null,lastNonBroadcastMode:'nfm',center_freq:10000000,tuneableFrequencyDisplay:{setFrequency:()=>{}},collectParams:()=>({offset_frequency:100,squelch_level:-150})});
+            panel.render();
+            const missing=[...document.querySelectorAll('optgroup[label="Digital broadcast"] option')].map(e=>[e.value,e.disabled]);
+            Modes.modes.push(primary('dab','DAB',null,2048000),primary('hdr','HDR',{low_cut:-200000,high_cut:200000}));
+            panel.render();
+            const grouped=[...document.querySelectorAll('optgroup[label="Digital broadcast"] option')].map(e=>[e.value,e.disabled]);
+            const primaryButtons=[...document.querySelectorAll('.openwebrx-modes-grid [data-modulation]')].map(e=>e.dataset.modulation);
+            const states=[];
+            for(const mode of ['usb','drm','dab','hdr','ft8']) {
+                panel.setMode(mode);
+                const demod=panel.getDemodulator();
+                const params=messages.filter(m=>m.type==='dspcontrol'&&m.params&&m.params.mod).at(-1).params;
+                states.push({mode,mod:params.mod,secondary:params.secondary_mod,low:params.low_cut,high:params.high_cut,ifRate:demod.ifRate||null,menu:$('.openwebrx-secondary-demod-listbox').val(),dig:$('.openwebrx-button-dig').hasClass('highlighted'),meta:panels['openwebrx-panel-metadata-'+mode]||false,secondaryFft:panels['openwebrx-panel-digimodes']});
+            }
+            panel.setMode('usb');
+            panel.setMode('drm');
+            panel.disableDigiMode();
+            return {missing,grouped,primaryButtons,states,restored:panel.getDemodulator().get_modulation()};
+        });
+        assert.deepEqual(broadcast.missing,[['drm',false],['dab',true],['hdr',true]]);
+        assert.deepEqual(broadcast.grouped,[['drm',false],['dab',false],['hdr',false]]);
+        assert.deepEqual(broadcast.primaryButtons,['nfm','usb']);
+        for(const mode of ['drm','dab','hdr']) {
+            const state=broadcast.states.find(s=>s.mode===mode);
+            assert.equal(state.mod,mode);
+            assert.equal(state.secondary,false);
+            assert.equal(state.menu,mode);
+            assert.equal(state.dig,true);
+            assert.equal(state.meta,true);
+            assert.equal(state.secondaryFft,false);
+        }
+        const drm=broadcast.states.find(s=>s.mode==='drm');
+        assert.equal(drm.low,-5000);
+        assert.equal(drm.high,5000);
+        const dab=broadcast.states.find(s=>s.mode==='dab');
+        assert.equal(dab.ifRate,2048000);
+        assert.equal(dab.low,null);
+        const hdr=broadcast.states.find(s=>s.mode==='hdr');
+        assert.equal(hdr.low,-200000);
+        assert.equal(hdr.high,200000);
+        const ft8=broadcast.states.find(s=>s.mode==='ft8');
+        assert.equal(ft8.mod,'usb');
+        assert.equal(ft8.secondary,'ft8');
+        assert.equal(ft8.secondaryFft,true);
+        assert.equal(broadcast.restored,'usb');
+        console.log('DIG broadcast grouping, real primary/secondary DSP messages, metadata and mode restore passed');
+
 
     } finally {
         if(browser) await browser.close();
