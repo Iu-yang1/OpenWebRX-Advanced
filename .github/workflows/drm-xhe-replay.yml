@@ -33,7 +33,7 @@ jobs:
           cmake --build fdk-build -j2
           cmake --install fdk-build
           ls -l fdk-private/lib
-      - name: Replay real IQ against both FDK variants
+      - name: Replay native RSCI capture against both FDK variants
         shell: bash
         run: |
           set -eu
@@ -44,54 +44,37 @@ jobs:
           dpkg-query -W dream libfdk-aac2 | tee replay/versions.txt
           LD_LIBRARY_PATH="$PWD/fdk-private/lib" ldd /usr/bin/dream | tee replay/full-linkage.txt
           grep -F "$PWD/fdk-private/lib/libfdk-aac.so.2" replay/full-linkage.txt
-          # Upstream does not label the raw recording's sample rate. Try the
-          # standard 48 kHz path and resample 12/24 kHz candidates to 48 kHz.
-          python3 - <<'PY'
-          import numpy as np
-          from scipy.signal import resample_poly
-          from pathlib import Path
-          src = np.fromfile('replay/drm-XHE-AAC-iq.rec', dtype='<i2').reshape(-1,2)
-          print('capture shape', src.shape, 'first samples', src[:8].tolist())
-          for rate in (48000,24000,12000):
-              x = src[:rate*25]
-              if rate != 48000:
-                  x = resample_poly(x.astype(np.float32), 48000//rate, 1, axis=0)
-              np.clip(x,-32768,32767).astype('<i2').tofile(f'replay/iq-{rate}.raw')
-          PY
+          # The capture is RSCI file framing (fio_), not bare PCM/IQ.
+          python3 -c 'from pathlib import Path; p=Path("replay/drm-XHE-AAC-iq.rec"); assert p.open("rb").read(4)==b"fio_"'
           unset DISPLAY
-          for rate in 48000 24000 12000; do
-            for variant in system full; do
-              export HOME="$(mktemp -d)"
-              unset LD_LIBRARY_PATH
-              if [[ "$variant" == full ]]; then export LD_LIBRARY_PATH="$PWD/fdk-private/lib"; fi
-              log="$PWD/replay/$variant-$rate.log"
-              pcm="$PWD/replay/$variant-$rate.pcm"
-              # run with no arguments: preserve the explicit set args command.
-              # Redirect only the inferior; GDB text stays in the diagnostic log.
-              set +e
-              timeout -k 3s 20s gdb -q -batch -ex 'set pagination off' -ex 'set disable-randomization off' -ex "set args -c 6 --sigsrate 48000 --audsrate 48000 -I - -O - --status-socket $HOME/status.sock < $PWD/replay/iq-$rate.raw > $pcm" -ex run -ex 'thread apply all bt' /usr/bin/dream >"$log" 2>&1
-              rc=$?
-              set -e
-              printf 'GDB/timeout exit: %s\n' "$rc" >>"$log"
-              echo "=== $variant $rate ==="
-              grep -E 'FDK-AAC library|initrec|DRM xHE-AAC init|DecOpen|received signal|^#' "$log" | tail -40 || true
-              if [[ -f "$pcm" ]]; then
-                python3 -c 'import numpy as np,sys; x=np.fromfile(sys.argv[1],dtype="<i2"); print("PCM samples",len(x),"nonzero",np.count_nonzero(x),"peak",int(np.max(np.abs(x.astype(np.int32)))) if len(x) else 0)' "$pcm" | tee -a "$log"
-              fi
-            done
+          for variant in system full; do
+            export HOME="$(mktemp -d)"
+            unset LD_LIBRARY_PATH
+            if [[ "$variant" == full ]]; then export LD_LIBRARY_PATH="$PWD/fdk-private/lib"; fi
+            log="$PWD/replay/$variant-rsci.log"
+            pcm="$PWD/replay/$variant-rsci.pcm"
+            set +e
+            timeout -k 3s 50s gdb -q -batch -ex 'set pagination off' -ex 'set disable-randomization off' -ex "set args -f $PWD/replay/drm-XHE-AAC-iq.rec --audsrate 48000 -O - --status-socket $HOME/status.sock > $pcm" -ex run -ex 'thread apply all bt' /usr/bin/dream >"$log" 2>&1
+            rc=$?
+            set -e
+            printf 'GDB/timeout exit: %s\n' "$rc" >>"$log"
+            echo "=== $variant RSCI ==="
+            tail -80 "$log"
+            if [[ -f "$pcm" ]]; then
+              python3 -c 'import numpy as np,sys; x=np.fromfile(sys.argv[1],dtype="<i2"); print("PCM samples",len(x),"nonzero",np.count_nonzero(x),"peak",int(np.max(np.abs(x.astype(np.int32)))) if len(x) else 0)' "$pcm" | tee -a "$log"
+            fi
           done
           python3 - <<'PY'
           from pathlib import Path
           import re
-          for rate in (48000,24000,12000):
-              base=Path(f'replay/system-{rate}.log').read_text()
-              fixed=Path(f'replay/full-{rate}.log').read_text()
-              if 'DRM xHE-AAC init' in fixed and 'DecOpen' in fixed and not re.search(r'received signal SIG(SEGV|ABRT|BUS|FPE)',fixed) and (m:=re.search(r'nonzero (\d+)',fixed)) and int(m[1])>48000:
-                  print('Full FDK decoded nonzero audio at input rate',rate)
-                  print('System library crash:',bool(re.search(r'received signal SIG(SEGV|ABRT|BUS|FPE)',base)))
-                  break
-          else:
+          base=Path('replay/system-rsci.log').read_text()
+          fixed=Path('replay/full-rsci.log').read_text()
+          crash=r'received signal SIG(SEGV|ABRT|BUS|FPE)'
+          print('System library crash:',bool(re.search(crash,base)))
+          m=re.search(r'nonzero (\d+)',fixed)
+          if 'DRM xHE-AAC init' not in fixed or 'DecOpen' not in fixed or re.search(crash,fixed) or not m or int(m[1])<=48000:
               raise SystemExit('No real xHE-AAC audio demonstrated: diagnostic incomplete')
+          print('Full FDK decoded nonzero audio from RSCI capture')
           PY
       - uses: actions/upload-artifact@v4
         if: always()
