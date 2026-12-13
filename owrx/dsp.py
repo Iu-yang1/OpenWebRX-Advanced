@@ -13,6 +13,7 @@ from csdr.chain.fft import FftChain
 from csdr.chain.dummy import DummyDemodulator
 from pycsdr.modules import Buffer, Writer
 from pycsdr.types import Format, AgcProfile
+from owrx.interference_config import valid_interference_config
 from typing import Union, Optional
 from io import BytesIO
 from abc import ABC, abstractmethod
@@ -277,6 +278,10 @@ class ClientDemodulatorChain(Chain):
     def setAudioCompression(self, compression: str) -> None:
         self.clientAudioChain.setAudioCompression(compression)
 
+    def setInterference(self, config):
+        self.selector.setNoiseBlanker(config['nb'], config['threshold_db'])
+        self.clientAudioChain.setNotches({k: config[k] for k in ('auto', 'frequencies', 'width')})
+
     def setNrEnabled(self, nrEnabled: bool) -> None:
         self.clientAudioChain.setNrEnabled(nrEnabled)
 
@@ -466,6 +471,7 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
             "audio_service_id": "int",
             "nr_enabled": "bool",
             "nr_threshold": "int",
+            "interference": valid_interference_config,
             "agc_profile": lambda value: value == "" or value in [p.value for p in AgcProfile],
             "rig_transmit": "bool",
         }
@@ -505,7 +511,8 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
                 digital_voice_codecserver="",
                 nr_enabled=False,
                 nr_threshold=0,
-                agc_profile=""
+                agc_profile="",
+                interference={"nb": False, "threshold_db": 20, "auto": False, "frequencies": [], "width": 50}
             ).readonly()
         )
 
@@ -569,6 +576,7 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
             self.props.wireProperty("nr_enabled", self.chain.setNrEnabled),
             self.props.wireProperty("nr_threshold", self.chain.setNrThreshold),
             self.props.wireProperty("agc_profile", self.setAgcProfile),
+            self.props.wireProperty("interference", self.chain.setInterference),
         ]
 
         # wire power level output
