@@ -98,6 +98,7 @@ class Selector(Chain):
 
         self.bandpass = self._buildBandpass()
         self.bandpassCutoffs = [None, None]
+        self.noiseBlanker = None
 
         workers = [self.shift, self.decimation]
 
@@ -149,7 +150,7 @@ class Selector(Chain):
     def _enableBandpass(self):
         index = self.indexOf(lambda x: isinstance(x, Bandpass))
         if index < 0:
-            self.insert(2, self.bandpass)
+            self.insert(3 if self.noiseBlanker is not None else 2, self.bandpass)
 
     def _disableBandpass(self):
         index = self.indexOf(lambda x: isinstance(x, Bandpass))
@@ -164,6 +165,20 @@ class Selector(Chain):
             self._enableBandpass()
             scaled = [x / self.outputRate for x in self.bandpassCutoffs]
             self.bandpass.setBandpass(*scaled)
+
+    def setNoiseBlanker(self, enabled, threshold_db):
+        config = {"enabled": enabled, "threshold_db": threshold_db}
+        if enabled:
+            if self.noiseBlanker is None:
+                from csdr.module.interference import InterferenceModule
+                self.noiseBlanker = InterferenceModule(Format.COMPLEX_FLOAT, self.outputRate, config)
+                self.insert(2, self.noiseBlanker)
+            else:
+                self.noiseBlanker.configure(config)
+        elif self.noiseBlanker is not None:
+            index = self.indexOf(self.noiseBlanker)
+            self.noiseBlanker = None
+            self.remove(index)
 
     def setLowCut(self, lowCut: Union[float, None]) -> None:
         self.bandpassCutoffs[0] = lowCut
