@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Existing Ubuntu 26.04 amd64 OpenWebRX station upgrade.
+set -euo pipefail
+cd -- "$(dirname -- "$0")"
+[[ $EUID -eq 0 ]] || { echo "Run as root"; exit 1; }
+sha256sum -c SHA256SUMS
+. /etc/os-release
+[[ $ID == ubuntu && $VERSION_ID == 26.04 && $(dpkg --print-architecture) == amd64 ]] || { echo "Wrong OS/architecture"; exit 1; }
+/usr/bin/python3 -c 'import sys; assert sys.version_info[:2] == (3,14)'
+[[ $(dpkg-query -W -f='${db:Status-Abbrev}' python3-csdr 2>/dev/null) == ii* ]] || { echo "Existing station CSDR required"; exit 1; }
+/usr/bin/python3 -c 'from pycsdr.modules import csdr_version, version; assert str(csdr_version) == str(version) == "0.18.45"'
+/usr/bin/python3 -c 'import json; m=json.load(open("manifest.json")); print("Bundle complete:", m["complete"], "Known gaps:", m["pending"])'
+audit=$(dpkg --audit)
+[[ -z $audit ]] || { printf '%s\n' "$audit"; exit 1; }
+# Resolve ordinary OS dependencies from configured repositories without changing them.
+# The station's APT local-DEB command-line path crashes; use a temporary indexed repo.
+repo=$(mktemp -d /var/tmp/owrx-bundle.XXXXXXXX)
+trap 'rm -rf -- "$repo"' EXIT
+chmod 755 "$repo"
+mkdir -p "$repo/packages" "$repo/lists/partial"
+chmod 755 "$repo/packages" "$repo/lists"
+cp -- Packages "$repo/Packages"
+chmod 644 "$repo/Packages"
+files=()
+requests=()
+while IFS= read -r file; do
+    pkg=$(dpkg-deb -f "$file" Package)
+    ver=$(dpkg-deb -f "$file" Version)
+    install -m 644 -- "$file" "$repo/packages/$(basename -- "$file")"
+    installed=$(dpkg-query -W -f='${Version}' "$pkg" 2>/dev/null || true)
+    if [[ -n $installed ]] && dpkg --compare-versions "$installed" gt "$ver"; then
+        printf 'Retaining newer installed %s: %s > %s\n' "$pkg" "$installed" "$ver"
+        requests+=("$pkg=$installed")
+    else
+        files+=("$file")
+        requests+=("$pkg=$ver")
+    fi
+done < <(/usr/bin/python3 -c 'import json; print("\n".join(x["file"] for x in json.load(open("manifest.json"))["packages"].values()))')
+printf 'deb [trusted=yes] file:%s ./\n' "$repo" >"$repo/sources.list"
+if [[ -f /etc/apt/sources.list ]]; then
+    cat /etc/apt/sources.list >>"$repo/sources.list"
+    printf '\n' >>"$repo/sources.list"
+fi
+export DEBIAN_FRONTEND=noninteractive LC_ALL=C
+apt=(apt-get -o "Dir::Etc::sourcelist=$repo/sources.list" -o "Dir::State::lists=$repo/lists" -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache=)
+"${apt[@]}" update
+if "${apt[@]}" -s --no-remove --no-install-recommends install "${requests[@]}" >"$repo/simulation.log" 2>&1; then
+    cat "$repo/simulation.log"
+    "${apt[@]}" -y --no-remove --no-install-recommends -o Dpkg::Options::=--force-confold install "${requests[@]}"
+else
+    rc=$?
+    cat "$repo/simulation.log" >&2
+    # Only fall back for the observed parser/cache failure, not dependency conflicts.
+    if ((rc == 139 || rc == 134)) || grep -Eiq 'cache file.*corrupt|hash sum mismatch|segmentation fault' "$repo/simulation.log"; then
+        echo "APT cache/parser failure; using the station-verified dpkg path." >&2
+        if ((${#files[@]})); then
+            dpkg --force-confold --unpack "${files[@]}"
+        fi
+        apt-get update
+        apt-get -y --no-remove --no-install-recommends -o Dpkg::Options::=--force-confold --fix-broken install
+    else
+        exit "$rc"
+    fi
+fi
+dpkg --force-confold --configure -a
+apt-get check
+audit=$(dpkg --audit)
+[[ -z $audit ]] || { printf '%s\n' "$audit"; exit 1; }
+# No old or new configuration files are deleted.
+systemctl restart openwebrx
+systemctl is-active --quiet openwebrx
+/usr/bin/python3 verify_station.py manifest.json

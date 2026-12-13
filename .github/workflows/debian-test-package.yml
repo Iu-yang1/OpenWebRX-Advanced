@@ -53,7 +53,7 @@ jobs:
           dpkg-deb -I *.deb
       - uses: actions/upload-artifact@v4
         with:
-          name: openwebrx-advanced-debian-test4
+          name: openwebrx-advanced-debian-test5
           path: dist/
           if-no-files-found: error
           retention-days: 30

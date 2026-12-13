@@ -209,7 +209,7 @@ class FeatureDetector(object):
                     return False
 
             if expected_result is None:
-                return 0 <= rc < 126
+                return rc >= 0 and rc not in (126, 127)
             else:
                 return rc == expected_result
         except (FileNotFoundError, PermissionError):

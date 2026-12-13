@@ -17,6 +17,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - name: Install bundle test tools
+        run: sudo apt-get update && sudo apt-get install -y dpkg-dev
       - name: Validate decoder registry
         run: python3 -m unittest discover -s ci/native-decoders -p 'test_*.py' -v
   build:
@@ -44,5 +46,48 @@ jobs:
         with:
           name: resolute-amd64-${{ matrix.group }}
           path: native-dist/
+          if-no-files-found: error
+          retention-days: 30
+
+  application:
+    needs: inventory
+    runs-on: ubuntu-24.04
+    container: debian:12
+    steps:
+      - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git build-essential dpkg-dev debhelper dh-python python3-all python3-setuptools python3-distutils-extra
+      - uses: actions/checkout@v4
+      - run: dpkg-buildpackage -b -us -uc && mkdir app-dist && cp ../openwebrx_*_all.deb app-dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundle-application
+          path: app-dist/
+          if-no-files-found: error
+  station-bundle:
+    needs: [build, application]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y dpkg-dev
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: resolute-amd64-*
+          path: inputs
+      - uses: actions/download-artifact@v4
+        with:
+          name: bundle-application
+          path: inputs/application
+      - name: Assemble and validate all decoder groups
+        id: bundle
+        run: |
+          python3 ci/native-decoders/bundle.py inputs station-bundle
+          bash -n station-bundle/install.sh
+          (cd station-bundle && sha256sum -c SHA256SUMS)
+          tar -czf openwebrx-advanced-test5-resolute-amd64.tar.gz -C station-bundle .
+          kind=$(python3 -c 'import json; print("full" if json.load(open("station-bundle/manifest.json"))["complete"] else "candidate")')
+          echo "kind=$kind" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openwebrx-advanced-test5-resolute-amd64-${{ steps.bundle.outputs.kind }}
+          path: openwebrx-advanced-test5-resolute-amd64.tar.gz
           if-no-files-found: error
           retention-days: 30
