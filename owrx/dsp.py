@@ -466,8 +466,10 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
             "audio_service_id": "int",
             "nr_enabled": "bool",
             "nr_threshold": "int",
+            "agc_profile": lambda value: value == "" or value in [p.value for p in AgcProfile],
             "rig_transmit": "bool",
         }
+        self._bandpass_batch = False
         self.localProps = PropertyValidator(PropertyLayer().filter(*validators.keys()), validators)
 
         self.props.addLayer(0, self.localProps)
@@ -502,7 +504,8 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
                 hd_output_rate=48000,
                 digital_voice_codecserver="",
                 nr_enabled=False,
-                nr_threshold=0
+                nr_threshold=0,
+                agc_profile=""
             ).readonly()
         )
 
@@ -565,6 +568,7 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
             self.props.wireProperty("secondary_offset_freq", self.chain.setSecondaryFrequencyOffset),
             self.props.wireProperty("nr_enabled", self.chain.setNrEnabled),
             self.props.wireProperty("nr_threshold", self.chain.setNrThreshold),
+            self.props.wireProperty("agc_profile", self.setAgcProfile),
         ]
 
         # wire power level output
@@ -672,6 +676,7 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
             if demodulator is None:
                 raise ValueError("unsupported demodulator: {}".format(mod))
             self.chain.setDemodulator(demodulator)
+            self.setAgcProfile(self.props['agc_profile'])
 
             if isinstance(demodulator, HdStereo):
                 output = "hd_stereo"
@@ -885,11 +890,19 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
         self.chain.setSecondaryFftWriter(buffer)
         self.wireOutput("secondary_fft", buffer)
 
+    def setAgcProfile(self, profile):
+        demod = self.chain.demodulator
+        if demod is not None and hasattr(demod, "defaultAgcProfile"):
+            selected = demod.defaultAgcProfile if not profile else AgcProfile(profile)
+            demod.agc.setProfile(selected)
+
     def setLowCut(self, lowCut: Union[float, PropertyDeletion]):
-        self.chain.setLowCut(None if lowCut is PropertyDeleted else lowCut)
+        if not self._bandpass_batch:
+            self.chain.setLowCut(None if lowCut is PropertyDeleted else lowCut)
 
     def setHighCut(self, highCut: Union[float, PropertyDeletion]):
-        self.chain.setHighCut(None if highCut is PropertyDeleted else highCut)
+        if not self._bandpass_batch:
+            self.chain.setHighCut(None if highCut is PropertyDeleted else highCut)
 
     def start(self):
         if self.sdrSource.isAvailable():
@@ -958,8 +971,25 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
         self.rigControl.stop()
 
     def setProperties(self, props):
+        paired = "low_cut" in props and "high_cut" in props
+        if paired:
+            for key in ("low_cut", "high_cut"):
+                if props[key] is not None:
+                    self.localProps.validate(key, props[key])
+            if props["low_cut"] is not None and props["high_cut"] is not None:
+                if not props["low_cut"] < props["high_cut"]:
+                    raise ValueError("low_cut must be below high_cut")
         for k, v in props.items():
-            self.setProperty(k, v)
+            if not paired or k not in ("low_cut", "high_cut"):
+                self.setProperty(k, v)
+        if paired:
+            self._bandpass_batch = True
+            try:
+                self.setProperty("low_cut", props["low_cut"])
+                self.setProperty("high_cut", props["high_cut"])
+            finally:
+                self._bandpass_batch = False
+            self.chain.setBandpass(props["low_cut"], props["high_cut"])
 
     def setProperty(self, prop, value):
         if value is None:
