@@ -5,6 +5,7 @@ function DemodulatorPanel(el) {
     self.mode = null;
     self.squelchMargin = 10;
     self.initialParams = {};
+    self.lastNonBroadcastMode = 'nfm';
 
     var displayEl = el.find('.webrx-actual-freq')
     this.tuneableFrequencyDisplay = displayEl.tuneableFrequencyDisplay();
@@ -51,9 +52,19 @@ function DemodulatorPanel(el) {
     });
 };
 
+// Digital broadcasts are primary demodulators, not secondary audio decoders.
+DemodulatorPanel.broadcastModes = [
+    {modulation: 'drm', name: 'DRM', dependency: 'Dream'},
+    {modulation: 'dab', name: 'DAB / DAB+', dependency: 'ETI + Dablin'},
+    {modulation: 'hdr', name: 'HD Radio', dependency: 'NRSC5'}
+];
+DemodulatorPanel.isBroadcast = function(modulation) {
+    return DemodulatorPanel.broadcastModes.some(m => m.modulation === modulation);
+};
+
 DemodulatorPanel.prototype.render = function() {
     var normalModes = Modes.getModes()
-        .filter(function(m){ return m.type === 'analog'; });
+        .filter(function(m){ return m.type === 'analog' && !DemodulatorPanel.isBroadcast(m.modulation); });
 
     var digiModes = Modes.getModes()
         .filter(function(m){ return m.type === 'digimode'; })
@@ -80,9 +91,17 @@ DemodulatorPanel.prototype.render = function() {
             '<div class="openwebrx-button openwebrx-demodulator-button openwebrx-button-dig">DIG</div>' +
             '<select class="openwebrx-secondary-demod-listbox">' +
                 '<option value="none"></option>' +
+                '<optgroup label="Digital broadcast">' +
+                DemodulatorPanel.broadcastModes.map(function(m) {
+                    const available = Modes.findByModulation(m.modulation);
+                    return '<option value="' + m.modulation + '"' +
+                        (available ? '' : ' disabled') + '>' + m.name +
+                        (available ? '' : ' (requires ' + m.dependency + ')') + '</option>';
+                }).join('') +
+                '</optgroup><optgroup label="Digital signals / data">' +
                 digiModes.map(function(m){
                     return '<option value="' + m.modulation + '">' + m.name + '</option>';
-                }).join('') +
+                }).join('') + '</optgroup>' +
             '</select>' +
         '</div>'
     ));
@@ -164,6 +183,7 @@ DemodulatorPanel.prototype.setMode = function(requestedModulation, underlyingMod
     this.demodulator.start();
     this.mode = mode;
     this.underlyingModulation = underlyingModulation;
+    if (mode.type === 'analog' && !DemodulatorPanel.isBroadcast(modulation)) this.lastNonBroadcastMode = modulation;
 
     this.updateButtons();
     this.updatePanels();
@@ -171,7 +191,10 @@ DemodulatorPanel.prototype.setMode = function(requestedModulation, underlyingMod
 };
 
 DemodulatorPanel.prototype.disableDigiMode = function() {
-    this.setMode(this.getDemodulator().get_modulation());
+    const demod = this.getDemodulator();
+    if (!demod) return;
+    const mod = demod.get_modulation();
+    this.setMode(DemodulatorPanel.isBroadcast(mod) ? this.lastNonBroadcastMode : mod);
 };
 
 DemodulatorPanel.prototype.updatePanels = function() {
@@ -302,6 +325,9 @@ DemodulatorPanel.prototype.updateButtons = function() {
                 self.el.find('[data-modulation=' + m + ']').addClass('same-mod')
             });
         }
+    } else if (DemodulatorPanel.isBroadcast(demod.get_modulation())) {
+        this.el.find(".openwebrx-button-dig").addClass("highlighted");
+        this.el.find('.openwebrx-secondary-demod-listbox').val(demod.get_modulation());
     } else {
         this.el.find('.openwebrx-secondary-demod-listbox').val('none');
     }
