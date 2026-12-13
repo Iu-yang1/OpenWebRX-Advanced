@@ -4,6 +4,7 @@ import hashlib
 import json
 from multiprocessing import Pipe
 import select
+import socket
 import threading
 from abc import ABC, abstractmethod
 from datetime import datetime
@@ -61,6 +62,8 @@ class WebSocketConnection(object):
         self.startTime = datetime.now()
         self.handler = handler
         self.handler.connection.setblocking(0)
+        # Avoid batching small WebSocket writes on high-MSS proxy connections.
+        self.handler.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         self.messageHandler = None
         self.setMessageHandler(messageHandler)
         (self.interruptPipeRecv, self.interruptPipeSend) = Pipe(duplex=False)
