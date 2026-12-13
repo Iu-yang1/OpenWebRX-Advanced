@@ -45,3 +45,7 @@ TetraRX is available from the official OpenWebRX+ Noble package repository: the 
 ### Test5 follow-up: run 49080595602
 
 The voice group built and installed every package but failed the real AMBE query on a non-default Unix socket. The pinned DigiHAM implementation ignored its path argument. Honor the configured path, reject paths that cannot fit in sockaddr_un, close failed connection descriptors and keep TCP service string storage alive. Keep the existing real CodecServer protocol smoke test. Dump1090 hit GCC's calloc-transposed-args diagnostic in net_io.c; correct argument order while retaining -Werror. Both adaptations are covered by source-patch tests and must pass the native build matrix before bundle assembly.
+
+### Test5 follow-up: run 49081582481
+
+18 of 19 decoder groups passed, including the corrected voice group and its actual AMBE socket check. Dump1090 subsequently hit the GCC unterminated-string-initialization diagnostic in ais_charset.c. Extend both the definition and header declaration to 65 bytes; preserve all 64 six-bit lookup values. A review of later source files found a second transposed calloc in adaptive.c, corrected without changing allocation size. Keep strict warnings enabled and exercise all four source adaptations in the registry tests. The Dump1090 package revision is now advanced.resolute4.

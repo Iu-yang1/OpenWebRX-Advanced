@@ -64,7 +64,14 @@ class TestDecoderRegistry(unittest.TestCase):
             root = Path(tmp)
             (root / "interactive.c").write_text('char spinner[4] = "|/-\\\\ ";')
             (root / "net_io.c").write_text("service = calloc(sizeof(*service), 1);")
+            charset = r''' = "@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_ !\"#$%&'()*+,-./0123456789:;<=>?";'''
+            (root / "ais_charset.c").write_text("char ais_charset[64]" + charset)
+            (root / "ais_charset.h").write_text("extern char ais_charset[64];")
+            (root / "adaptive.c").write_text("radix = calloc(sizeof(unsigned), 65536);")
             port_dump1090(root)
+            self.assertEqual((root / "ais_charset.c").read_text(), "char ais_charset[65]" + charset)
+            self.assertEqual((root / "ais_charset.h").read_text(), "extern char ais_charset[65];")
+            self.assertEqual((root / "adaptive.c").read_text(), "radix = calloc(65536, sizeof(unsigned));")
             self.assertIn("char spinner[5]", (root / "interactive.c").read_text())
             self.assertEqual((root / "net_io.c").read_text(),
                              "service = calloc(1, sizeof(*service));")

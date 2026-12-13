@@ -78,6 +78,13 @@ def port_dump1090(source: Path):
     replace_required(source / "interactive.c", "char spinner[4]", "char spinner[5]")
     replace_required(source / "net_io.c", "calloc(sizeof(*service), 1)",
                      "calloc(1, sizeof(*service))")
+    # Both definition and external declaration must agree. The existing 64
+    # six-bit code points remain unchanged; the extra byte is the terminator.
+    replace_required(source / "ais_charset.c", "char ais_charset[64]", "char ais_charset[65]")
+    replace_required(source / "ais_charset.h", "extern char ais_charset[64]", "extern char ais_charset[65]")
+    # Also fix the next transposed allocation before GCC reaches adaptive.c.
+    replace_required(source / "adaptive.c", "calloc(sizeof(unsigned), 65536)",
+                     "calloc(65536, sizeof(unsigned))")
 
 
 def port_digiham(source: Path):
