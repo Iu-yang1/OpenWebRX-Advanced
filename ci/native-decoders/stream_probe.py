@@ -91,3 +91,30 @@ def probe_nrsc5():
             assert lib.nrsc5_pipe_samples_cs16(handle, data, len(data)) == 0
     finally:
         lib.nrsc5_close(handle)
+
+def probe_codecserver():
+    """Exercise software AMBE registration, not only the Python import."""
+    with tempfile.TemporaryDirectory(prefix="codecserver-") as tmp:
+        root = Path(tmp)
+        sock = root / "codec.sock"
+        config = root / "codecserver.conf"
+        config.write_text(f"[server:unixdomainsockets]\nsocket={sock}\n\n[device:softmbe]\ndriver=softmbe\n")
+        with (root / "log").open("w+b") as log:
+            p = subprocess.Popen(["codecserver", "-c", str(config)],
+                                 stdout=log, stderr=subprocess.STDOUT,
+                                 stdin=subprocess.DEVNULL, start_new_session=True)
+            try:
+                deadline = time.monotonic() + 10
+                while not sock.is_socket() and time.monotonic() < deadline and p.poll() is None:
+                    time.sleep(0.1)
+                assert sock.is_socket() and p.poll() is None, "CodecServer did not start"
+                subprocess.run(["/usr/bin/python3", "-c",
+                    "from digiham.modules import MbeSynthesizer; import sys; assert MbeSynthesizer.hasAmbe(sys.argv[1])",
+                    str(sock)], check=True, timeout=10)
+                print("Software AMBE provider registered and reachable")
+            finally:
+                if p.poll() is None:
+                    p.kill()
+                p.wait(timeout=5)
+                log.seek(0)
+                print(log.read(16000).decode(errors="replace"))

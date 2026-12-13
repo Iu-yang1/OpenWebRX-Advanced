@@ -58,9 +58,8 @@ print(json.dumps(report))
         group = manifest["features"][feature]
         if "pending" in group.split("+") or group == "external":
             continue
-        unresolved = [r for r in missing if not (feature == "digital_voice_digiham" and r == "codecserver_ambe")]
-        if unresolved:
-            failures[feature] = unresolved
+        if missing:
+            failures[feature] = missing
     print("Known packaging/external gaps:", manifest["pending"], manifest["external_requirements"])
     if failures:
         raise SystemExit(f"Runtime verification failed: {failures}")

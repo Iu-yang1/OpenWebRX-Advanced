@@ -54,6 +54,16 @@
         "pydigiham",
         "luarvique/pydigiham",
         "9ab0f239130d3f0aea5ac15d4b209ed7db2b88be"
+      ],
+      [
+        "mbelib-neo",
+        "arancormonk/mbelib-neo",
+        "6138cce7091d90e4be9e889ac166006265d3e8fb"
+      ],
+      [
+        "softmbe-neo",
+        "0xAF/codecserver-softmbe",
+        "36be8c05592369fb33390663d71733123a6938db"
       ]
     ],
     "skimmer": [
@@ -245,7 +255,9 @@
       "libcodecserver",
       "digiham",
       "libdigiham0",
-      "python3-digiham"
+      "python3-digiham",
+      "libmbe-neo2",
+      "codecserver-driver-softmbe-neo"
     ],
     "skimmer": [
       "csdr-skimmer"

@@ -14,7 +14,7 @@ import time
 import urllib.request
 
 from compat import port_dump978, replace_required
-from stream_probe import probe_stream, probe_nrsc5
+from stream_probe import probe_stream, probe_nrsc5, probe_codecserver
 from extra_recipes import prepare_extra_recipe
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -194,6 +194,7 @@ def smoke(group):
         probe_stream(["dablin", "-p", "-s", "0x0000"], rate=0, seconds=3)
     elif group == "voice":
         run("/usr/bin/python3", "-c", "from digiham.modules import version,digiham_version,MbeSynthesizer; print(version,digiham_version)")
+        probe_codecserver()
     elif group == "skimmer":
         for executable in ("csdr-cwskimmer", "csdr-rttyskimmer"):
             assert shutil.which(executable), executable

@@ -66,6 +66,22 @@ dpkg --force-confold --configure -a
 apt-get check
 audit=$(dpkg --audit)
 [[ -z $audit ]] || { printf '%s\n' "$audit"; exit 1; }
+# Configure the software AMBE provider idempotently without replacing other devices.
+codecconf=/etc/codecserver/codecserver.conf
+if ! grep -Eq '^[[:space:]]*driver[[:space:]]*=[[:space:]]*softmbe[[:space:]]*
+systemctl is-active --quiet openwebrx
+/usr/bin/python3 verify_station.py manifest.json
+ "$codecconf"; then
+    if grep -Eq '^[[:space:]]*\[device:softmbe\]' "$codecconf"; then
+        echo "Existing softmbe section needs review; not overwriting it." >&2
+    else
+        cp -a -- "$codecconf" "$codecconf.pre-advanced-test5"
+        printf '\n[device:softmbe]\ndriver=softmbe\n' >>"$codecconf"
+    fi
+fi
+systemctl enable codecserver
+systemctl restart codecserver
+systemctl is-active --quiet codecserver
 # No old or new configuration files are deleted.
 systemctl restart openwebrx
 systemctl is-active --quiet openwebrx

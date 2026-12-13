@@ -62,8 +62,9 @@ def assemble(inputs, dest, lock=None):
     manifest = dict(target=lock["target"], packages=rows, features=lock["features"],
                     pending=lock["pending"], complete=not any(
                         "pending" in group.split("+") for group in lock["features"].values()),
-                    external_requirements={"digital_voice_digiham": "AMBE provider",
-                                           "speech": "configured Whisper service"})
+                    external_requirements={"speech": "configured Whisper service"},
+                    release_review={"tetra": "Confirm matching source and redistribution terms for original upstream binary.",
+                                    "softmbe": "Review applicable codec patents and licensing before public release."})
     (dest / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     for name in ("install.sh", "verify_station.py"):
         shutil.copy2(HERE / name, dest / name)

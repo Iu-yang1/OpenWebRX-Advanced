@@ -3,6 +3,9 @@ from pathlib import Path
 import shutil
 
 def prepare_extra_recipe(name, source: Path):
+    if name == "mbelib-neo":
+        shutil.copytree(Path(__file__).resolve().parent / "mbelib-neo-debian", source / "debian")
+        return
     if name not in ("sonde-decoders", "dxlaprs-lora"):
         return
     deb = source / "debian"
