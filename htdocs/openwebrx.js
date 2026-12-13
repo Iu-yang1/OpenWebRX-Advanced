@@ -1328,6 +1328,18 @@ var canvas_container;
 var canvas_actual_line = -1;
 var waterfall_line_image = null;
 var waterfall_shift_raf = null;
+var gpuWaterfall = null;
+var gpuWaterfallFailed = false;
+var waterfallRenderer = 'canvas';
+
+function setWaterfallRenderer(renderer) {
+    if (renderer !== 'webgl' && renderer !== 'canvas') return;
+    if (waterfallRenderer === renderer && !gpuWaterfallFailed) return;
+    waterfallRenderer = renderer;
+    gpuWaterfallFailed = false;
+    waterfall_clear();
+}
+
 
 function add_canvas() {
     var new_canvas = document.createElement("canvas");
@@ -1401,6 +1413,24 @@ function waterfall_add(data) {
     // measure waterfall min/max levels, if necessary
     Waterfall.measureRange(data);
 
+    if (waterfallRenderer === 'webgl' && !gpuWaterfallFailed) {
+        try {
+            if (!gpuWaterfall) {
+                gpuWaterfall = new GpuWaterfall(canvas_container, fft_size, function() {
+                    gpuWaterfallFailed = true;
+                    waterfall_clear();
+                    $('#openwebrx-renderer-status').text('Canvas fallback: GPU context lost');
+                });
+                $('#openwebrx-renderer-status').text('WebGL2');
+            }
+            gpuWaterfall.add(data, Waterfall.colors, Waterfall.levels.min, Waterfall.levels.max);
+            return;
+        } catch (e) {
+            gpuWaterfallFailed = true;
+            waterfall_clear();
+            $('#openwebrx-renderer-status').text('Canvas fallback: ' + e.message);
+        }
+    }
     // create new canvas if the current one is full (or there isn't one)
     if (canvas_actual_line <= 0) add_canvas();
 
@@ -1414,6 +1444,10 @@ function waterfall_add(data) {
 }
 
 function waterfall_clear() {
+    if (gpuWaterfall) {
+        gpuWaterfall.close();
+        gpuWaterfall = null;
+    }
     if (waterfall_shift_raf !== null) cancelAnimationFrame(waterfall_shift_raf);
     waterfall_shift_raf = null;
     waterfall_line_image = null;
@@ -1426,6 +1460,7 @@ function waterfall_clear() {
 }
 
 function openwebrx_resize() {
+    if (gpuWaterfall && gpuWaterfall.height !== Math.max(1, Math.ceil(canvas_container.clientHeight))) waterfall_clear();
     resize_canvases();
     resize_scale();
 }
