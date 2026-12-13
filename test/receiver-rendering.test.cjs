@@ -51,7 +51,7 @@ test('spectrum decay matches across incoming frame rates', () => {
 });
 
 test('waterfall writes clamped RGBA and clears unused pixels', () => {
-    const c = load('htdocs/lib/Waterfall.js', {});
+    const c = load('htdocs/lib/Waterfall.js', {chroma: {scale: () => ({colors: () => [[0,0,0],[255,255,255]]})}});
     c.Waterfall.colors = [[0,0,0],[255,255,255]];
     c.Waterfall.levels = {min: -100, max: 0};
     const out = new Uint8ClampedArray(24).fill(123);
