@@ -132,13 +132,13 @@ def smoke(group):
         for executable in ("acarsdec", "dumpvdl2", "dumphfdl"):
             assert shutil.which(executable), executable
     elif group == "uat":
-        executable = shutil.which("dump978") or shutil.which("dump978-fa")
+        executable = shutil.which("dump978")
         assert executable, "UAT executable missing"
         result = subprocess.run([executable, "--help"], capture_output=True, text=True, timeout=10)
         assert result.returncode in (0, 64), result.stderr
         assert "--stdin" in result.stderr + result.stdout
         assert "--raw-port" in result.stderr + result.stdout
-        result = subprocess.run([executable, "--stdin", "--format", "CS16", "--raw-stdout"], input=b"", capture_output=True, timeout=10)
+        result = subprocess.run([executable, "--stdin", "--format", "CS16H", "--raw-stdout", "--raw-port", "127.0.0.1:0"], input=b"", capture_output=True, timeout=10)
         assert result.returncode == 0, result.stderr
     elif group == "data":
         assert shutil.which("multimon-ng")
