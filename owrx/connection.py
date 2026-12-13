@@ -115,6 +115,8 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
         "sdr_id",
         "profile_id",
         "squelch_auto_margin",
+        "rfgain_sel",
+        "rf_gain",
     ]
 
     global_config_keys = [
@@ -204,6 +206,7 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
                 config["start_offset_freq"] = configProps["start_freq"] - configProps["center_freq"]
             if (changes is None or "profile_id" in changes) and self.sdr is not None:
                 config["sdr_id"] = self.sdr.getId()
+            config["runtime_gain_supported"] = hasattr(self.sdr, "setRuntimeGain")
             self.write_config(config)
 
         def sendBookmarks(*args):
@@ -341,6 +344,15 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
                         freq   = params["frequency"]
                         if self.stack["allow_center_freq_changes"] and self._allowed(params) and freq >= 0:
                             self.sdr.setCenterFreq(freq)
+
+                elif message["type"] == "sethardwaregain":
+                    params = message.get("params", {})
+                    if (self.sdr is not None and hasattr(self.sdr, "setRuntimeGain")
+                            and self.stack["allow_center_freq_changes"] and self._allowed(params)):
+                        self.sdr.setRuntimeGain(params.get("name"), params.get("value"))
+                        self.send({"type": "hardwaregain", "value": {"accepted": True, "name": params.get("name"), "value": params.get("value")}})
+                    else:
+                        self.send({"type": "hardwaregain", "value": {"accepted": False}})
 
                 elif message["type"] == "connectionproperties":
                     if "params" in message:
