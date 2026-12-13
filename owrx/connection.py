@@ -16,7 +16,8 @@ from owrx.modes import Modes, DigitalMode
 from owrx.config import Config
 from owrx.waterfall import WaterfallOptions
 from owrx.websocket import Handler
-from queue import Queue, Full, Empty
+from queue import Full
+from owrx.client_send_queue import ClientSendQueue
 from abc import ABCMeta, abstractmethod
 import json
 import threading
@@ -27,31 +28,25 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-PoisonPill = object()
-
-
 class Client(Handler, metaclass=ABCMeta):
     def __init__(self, conn):
         self.conn = conn
-        self.multithreadingQueue = Queue(100)
+        self.multithreadingQueue = ClientSendQueue()
 
         def mp_passthru():
-            run = True
-            while run:
+            while True:
+                data = self.multithreadingQueue.get()
+                if data is None:
+                    return
                 try:
-                    data = self.multithreadingQueue.get()
-                    if data is PoisonPill:
-                        run = False
-                    else:
-                        self.send(data)
-                    self.multithreadingQueue.task_done()
+                    self.send(data)
                 except (EOFError, OSError, ValueError):
-                    run = False
+                    self.close(error=True)
+                    return
                 except Exception:
                     logger.exception("Exception on client multithreading queue")
-
-            # unset the queue object to free shared memory file descriptors
-            self.multithreadingQueue = None
+                    self.close(error=True)
+                    return
 
         threading.Thread(target=mp_passthru, name="connection_mp_passthru").start()
 
@@ -61,29 +56,16 @@ class Client(Handler, metaclass=ABCMeta):
                 return
         except IOError:
             logger.exception("error in Client::send()")
-        # either exception happened or connection closed
         logger.warning("other side must have closed connection")
         self.close(error=True)
 
     def close(self, error: bool = False):
-        if self.multithreadingQueue is not None:
-            while True:
-                try:
-                    self.multithreadingQueue.get(block=False)
-                except Empty:
-                    break
-            try:
-                self.multithreadingQueue.put(PoisonPill, block=False)
-            except Full:
-                # this shouldn't happen, we just emptied the queue, but it's not worth risking the exception
-                logger.exception("impossible queue state: Full after Empty")
+        self.multithreadingQueue.close()
         self.conn.close(socketError=error)
 
-    def mp_send(self, data):
-        if self.multithreadingQueue is None:
-            return
+    def mp_send(self, data, spectrum=False):
         try:
-            self.multithreadingQueue.put(data, block=False)
+            self.multithreadingQueue.put(data, spectrum=spectrum)
         except Full:
             self.close(error=True)
 
@@ -492,7 +474,7 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
             return self.dsp
 
     def write_spectrum_data(self, data):
-        self.mp_send(bytes([0x01]) + data)
+        self.mp_send(bytes([0x01]) + data, spectrum=True)
 
     def write_dsp_data(self, data):
         self.send(bytes([0x02]) + data)
@@ -512,7 +494,10 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
             logger.warning("unable to send smeter value: %s", str(level))
 
     def write_cpu_usage(self, usage):
-        self.mp_send({"type": "cpuusage", "value": usage})
+        depth, pending, dropped = self.multithreadingQueue.stats()
+        self.mp_send({"type": "cpuusage", "value": usage, "fft_queue": {
+            "depth": depth, "pending": pending, "dropped": dropped
+        }})
 
     def write_temperature(self, temp):
         self.mp_send({"type": "temperature", "value": temp})
