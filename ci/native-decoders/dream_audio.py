@@ -89,9 +89,9 @@ def port_dream_audio(source: Path):
         "    // Zero means this codec uses the rate returned by DecOpen.\n"
         "    virtual int DecGetSampleRate() const { return 0; }\n"
         "    virtual void DecClose() = 0;")
-    replace_required(header, "\tvirtual void DecClose();",
+    replace_required(header, "    virtual void DecClose();",
         "    int DecGetSampleRate() const override { return decodedSampleRate; }\n"
-        "\tvirtual void DecClose();")
+        "    virtual void DecClose();")
     replace_required(codec, "    hDecoder = aacDecoder_Open (TRANSPORT_TYPE::TT_DRM, 3);",
         "    DecClose();\n"
         "    decodedSampleRate = 0;\n"
