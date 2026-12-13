@@ -1159,7 +1159,7 @@ function on_ws_recv(evt) {
 
                     waterfall_i16 = fft_codec.decode(new Uint8Array(data));
                     waterfall_f32 = new Float32Array(waterfall_i16.length - COMPRESS_FFT_PAD_N);
-                    for (i = 0; i < waterfall_i16.length; i++) waterfall_f32[i] = waterfall_i16[i + COMPRESS_FFT_PAD_N] / 100;
+                    for (i = 0; i < waterfall_f32.length; i++) waterfall_f32[i] = waterfall_i16[i + COMPRESS_FFT_PAD_N] / 100;
                 }
                 // Feed waterfall display with data
                 waterfall_add(waterfall_f32);
@@ -1183,7 +1183,7 @@ function on_ws_recv(evt) {
 
                     waterfall_i16 = fft_codec.decode(new Uint8Array(data));
                     waterfall_f32 = new Float32Array(waterfall_i16.length - COMPRESS_FFT_PAD_N);
-                    for (i = 0; i < waterfall_i16.length; i++) waterfall_f32[i] = waterfall_i16[i + COMPRESS_FFT_PAD_N] / 100;
+                    for (i = 0; i < waterfall_f32.length; i++) waterfall_f32[i] = waterfall_i16[i + COMPRESS_FFT_PAD_N] / 100;
                     secondary_demod_waterfall_add(waterfall_f32);
                 }
                 break;
@@ -1320,6 +1320,8 @@ var canvases = [];
 var canvas_default_height = 200;
 var canvas_container;
 var canvas_actual_line = -1;
+var waterfall_line_image = null;
+var waterfall_shift_raf = null;
 
 function add_canvas() {
     var new_canvas = document.createElement("canvas");
@@ -1329,6 +1331,9 @@ function add_canvas() {
     new_canvas.openwebrx_top = -canvas_default_height;
     new_canvas.style.transform = 'translate(0, ' + new_canvas.openwebrx_top.toString() + 'px)';
     canvas_context = new_canvas.getContext("2d");
+    if (!waterfall_line_image || waterfall_line_image.width !== fft_size) {
+        waterfall_line_image = canvas_context.createImageData(fft_size, 1);
+    }
     canvas_container.appendChild(new_canvas);
     canvases.push(new_canvas);
     while (canvas_container && canvas_container.clientHeight + canvas_default_height * 2 < canvases.length * canvas_default_height) {
@@ -1354,8 +1359,14 @@ function init_canvas_container() {
 }
 
 function shift_canvases() {
-    canvases.forEach(function (p) {
-        p.style.transform = 'translate(0, ' + (p.openwebrx_top++).toString() + 'px)';
+    // Record every row; submit transforms only once per browser display frame.
+    canvases.forEach(function (p) { p.openwebrx_top++; });
+    if (waterfall_shift_raf !== null) return;
+    waterfall_shift_raf = requestAnimationFrame(function () {
+        waterfall_shift_raf = null;
+        canvases.forEach(function (p) {
+            p.style.transform = 'translate(0, ' + (p.openwebrx_top - 1).toString() + 'px)';
+        });
     });
 }
 
@@ -1388,7 +1399,7 @@ function waterfall_add(data) {
     if (canvas_actual_line <= 0) add_canvas();
 
     // add line to waterfall image
-    var oneline_image = canvas_context.createImageData(w, 1);
+    var oneline_image = waterfall_line_image;
     Waterfall.drawLine(oneline_image.data, data);
 
     // draw image
@@ -1397,6 +1408,9 @@ function waterfall_add(data) {
 }
 
 function waterfall_clear() {
+    if (waterfall_shift_raf !== null) cancelAnimationFrame(waterfall_shift_raf);
+    waterfall_shift_raf = null;
+    waterfall_line_image = null;
     //delete all canvases
     while (canvases.length) {
         var x = canvases.shift();
@@ -1625,7 +1639,7 @@ function initSpectrum() {
     canvas.addEventListener("touchstart", process_touch, false);
 
     // Create spectrum display
-    spectrum = new Spectrum(canvas, 150);
+    spectrum = new Spectrum(canvas, 1000 / 60);
 }
 
 /*
