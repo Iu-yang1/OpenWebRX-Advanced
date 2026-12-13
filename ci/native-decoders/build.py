@@ -13,6 +13,8 @@ import tempfile
 import time
 
 from compat import port_dump978
+from stream_probe import probe_stream, probe_nrsc5
+from extra_recipes import prepare_extra_recipe
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCK = json.loads((ROOT / "ci/native-decoders/sources.json").read_text())
@@ -53,6 +55,7 @@ def checkout(spec):
 
 
 def adapt(name, source, core):
+    prepare_extra_recipe(name, source)
     control = source / "debian/control"
     if not control.is_file():
         raise RuntimeError(f"{name}: upstream Debian recipe missing")
@@ -79,6 +82,8 @@ def adapt(name, source, core):
         data = data.replace("Build-Depends:", "Build-Depends: cmake, pkg-config,")
     if name in ("dumpvdl2", "dumphfdl"):
         data = data.replace("Build-Depends:", "Build-Depends: libglib2.0-dev,")
+    if name == "dump1090":
+        data = data.replace("libncurses5-dev", "libncurses-dev")
     if name == "dump978":
         port_dump978(source)
         data = data.replace("libboost-system-dev, ", "")
@@ -104,6 +109,9 @@ def build(spec, core=False):
         "apt-get -y --no-install-recommends", "debian/control", cwd=source)
     run("dpkg-buildpackage", "-b", "-us", "-uc", cwd=source)
     packages = sorted(p for p in parent.glob("*.deb") if "-dbgsym_" not in p.name)
+    # Do not install the standalone ADS-B HTTP service into the receiver.
+    if name == "dump1090":
+        packages = [p for p in packages if p.name.startswith("dump1090-fa-minimal_")]
     if not packages:
         raise RuntimeError(f"{name}: no binary packages")
     for p in packages:
@@ -174,17 +182,23 @@ def smoke(group):
     elif group == "dab":
         run("/usr/bin/python3", "-c", "from pycsdr.modules import Buffer; from pycsdr.types import Format; from csdreti.modules import EtiDecoder, csdreti_version, version; d=EtiDecoder(); d.setMetaWriter(Buffer(Format.CHAR)); d.setServiceIdFilter([0]); print(csdreti_version,version)")
         run("apt-get", "install", "-y", "dablin")
+        probe_stream(["dablin", "-p", "-s", "0x0000"], rate=0, seconds=3)
     elif group == "voice":
         run("/usr/bin/python3", "-c", "from digiham.modules import version,digiham_version,MbeSynthesizer; print(version,digiham_version)")
     elif group == "skimmer":
         for executable in ("csdr-cwskimmer", "csdr-rttyskimmer"):
             assert shutil.which(executable), executable
+            probe_stream([executable, "-f", "-r", "96000", "-n", "4"], rate=384000)
     elif group == "hd-radio":
         assert shutil.which("nrsc5")
         run("nrsc5", "-v")
+        probe_nrsc5()
     elif group == "aviation":
         for executable in ("acarsdec", "dumpvdl2", "dumphfdl"):
             assert shutil.which(executable), executable
+        probe_stream(["dumphfdl", "--iq-file", "-", "--sample-format", "CF32", "--sample-rate", "12000", "--output", "decoded:text:file:path=-", "--utc", "--centerfreq", "0", "0"], rate=96000)
+        probe_stream(["dumpvdl2", "--iq-file", "-", "--sample-format", "S16_LE", "--oversample", "1", "--output", "decoded:text:file:path=-", "--decode-fragments", "--utc"], rate=420000)
+        probe_stream(["acarsdec", "--sndfile", "/dev/stdin,subtype=6", "--output", "full:file"], rate=48000)
     elif group == "uat":
         executable = shutil.which("dump978")
         assert executable, "UAT executable missing"
@@ -194,11 +208,30 @@ def smoke(group):
         assert "--raw-port" in result.stderr + result.stdout
         result = subprocess.run([executable, "--stdin", "--format", "CS16H", "--raw-stdout", "--raw-port", "127.0.0.1:0"], input=b"", capture_output=True, timeout=10)
         assert result.returncode == 0, result.stderr
+        probe_stream([executable, "--stdin", "--format", "CF32H", "--raw-stdout"], rate=2000000)
     elif group == "data":
         assert shutil.which("multimon-ng")
         run("/usr/bin/python3", "-c", "import js8py")
+        probe_stream(["multimon-ng", "-", "-v0", "-c", "-a", "POCSAG512"], rate=44100)
     elif group == "rds":
         run("redsea", "--version")
+        probe_stream(["redsea", "--input", "mpx", "--samplerate", "171000"], rate=342000)
+    elif group == "aprs":
+        assert Path("/usr/share/aprs-symbols/png").is_dir()
+    elif group == "m17":
+        probe_stream(["m17-demod", "-l"], rate=96000)
+    elif group == "msk144":
+        probe_stream(["msk144decoder"], rate=24000)
+    elif group == "adsb":
+        probe_stream(["dump1090", "--ifile", "-", "--iformat", "SC16", "--lat", "0", "--lon", "0", "--modeac", "--metric", "--raw"], rate=9600000)
+    elif group == "rade":
+        probe_stream(["webrx_rade_decode"], rate=16000)
+    elif group == "sonde":
+        for exe in ("rs41mod", "dfm09mod", "mts01mod", "m10mod", "m20mod"):
+            rate = 76800 if exe in ("m10mod", "m20mod") else 48000
+            probe_stream([exe, "-", str(rate), "32", "--IQ", "0", "--json"], rate=rate*8)
+    elif group == "lora":
+        probe_stream(["lorarx", "-i", "/dev/stdin", "-r", "1000000", "-f", "f32", "-v", "-N", "-Q", "-j", "/dev/stdout"], rate=8000000)
     # Verify that each installed Python extension and shared library resolves dependencies.
     for pkg in DIST.glob("*.deb"):
         package = run("dpkg-deb", "-f", str(pkg), "Package", capture=True).strip()
@@ -219,11 +252,20 @@ def main():
     ENV.update({"DEBFULLNAME": "OpenWebRX-Advanced", "DEBEMAIL": "Iu-yang1@users.noreply.github.com"})
     report = {"target": LOCK["target"], "group": args.group, "sources": [], "packages": []}
     if args.group == "system":
-        # Distribution packages are validated, not repackaged or silently installed on the station.
+        # Fetch the actual distribution binaries so the user transfers one archive.
         for package in LOCK["systemPackages"]:
             candidate = run("apt-cache", "policy", package, capture=True)
             report.setdefault("system", {})[package] = candidate
+            run("apt-get", "download", package, cwd=DIST)
+        run("apt-get", "install", "-y", "--no-install-recommends", *LOCK["systemPackages"])
+        probe_stream(["freedv_rx", "1600", "-", "-"], rate=16000)
+        probe_stream(["rtl_433", "-r", "cf32:-", "-s", "250000", "-M", "time:utc", "-F", "kv", "-A", "-Y", "autolevel"], rate=2000000)
+        probe_stream(["lame", "-r", "-m", "m", "--signed", "--bitwidth", "16", "-s", "24", "-b", "128", "-", "-"], rate=48000)
+        for executable in ("jt9", "wsprd", "direwolf", "satdump"):
+            assert shutil.which(executable), executable
+        report["smoke"] = "passed"
         (DIST / "build-report.json").write_text(json.dumps(report, indent=2) + "\n")
+        (DIST / "SHA256SUMS").write_text("".join(hashlib.sha256(p.read_bytes()).hexdigest() + "  " + p.name + "\n" for p in sorted(DIST.iterdir()) if p.is_file()))
         return
     if args.group in LOCK["needsCore"]:
         for spec in LOCK["core"]:

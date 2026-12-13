@@ -27,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [dream, dab, voice, skimmer, hd-radio, aviation, uat, data, rds, system]
+        group: [dream, dab, voice, skimmer, hd-radio, aviation, uat, data, rds, aprs, m17, msk144, adsb, rade, sonde, lora, system]
     steps:
       - name: Prepare native toolchain
         run: |

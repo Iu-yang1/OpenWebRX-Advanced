@@ -1,4 +1,5 @@
 import subprocess
+import ctypes
 from functools import reduce
 from operator import and_
 import re
@@ -204,9 +205,11 @@ class FeatureDetector(object):
                 except subprocess.TimeoutExpired:
                     logger.warning("feature check command \"%s\" did not return after 10 seconds!", command)
                     process.kill()
+                    process.wait()
+                    return False
 
             if expected_result is None:
-                return rc != 32512
+                return 0 <= rc < 126
             else:
                 return rc == expected_result
         except (FileNotFoundError, PermissionError):
@@ -902,7 +905,16 @@ class FeatureDetector(object):
         to decode HDRadio broadcasts. You can install the `nrsc5` package
         from the OpenWebRX+ repositories.
         """
-        return self.command_is_runnable("nrsc5 -v")
+        if not self.command_is_runnable("nrsc5 -v"):
+            return False
+        try:
+            library = ctypes.CDLL("libnrsc5.so")
+            for symbol in ("nrsc5_open_pipe", "nrsc5_pipe_samples_cs16", "nrsc5_close", "nrsc5_set_callback"):
+                getattr(library, symbol)
+            return True
+        except (OSError, AttributeError):
+            logger.exception("NRSC5 shared library unavailable or incompatible")
+            return False
 
     def has_hamlib(self):
         """
@@ -926,7 +938,8 @@ class FeatureDetector(object):
         to decode radiosonde data. You can install the
         `sonde-decoders` package from the OpenWebRX+ repositories.
         """
-        return self.command_is_runnable("rs41mod -h")
+        return all(self.command_is_runnable(executable + " -h") for executable in
+                   ("rs41mod", "dfm09mod", "mts01mod", "m10mod", "m20mod"))
 
     def has_lorarx(self):
         """
