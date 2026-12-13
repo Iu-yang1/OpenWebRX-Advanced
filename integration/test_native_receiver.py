@@ -1,5 +1,7 @@
 import threading
 import unittest
+import logging
+from unittest.mock import Mock
 
 import numpy as np
 from pycsdr.modules import Buffer
@@ -9,6 +11,8 @@ from csdr.chain.analog import Am, NFm, Ssb
 from csdr.chain.clientaudio import ClientAudioChain
 from csdr.chain.fft import FftChain
 from csdr.chain.selector import Selector
+from owrx.property import PropertyStack, PropertyLayer
+from owrx.source.sdrplay import SdrplaySource
 
 
 def transfer(module, format, samples, dtype, output_format=None):
@@ -106,6 +110,38 @@ class TestNativeReceiver(unittest.TestCase):
                 demod.agc.setProfile(AgcProfile.FAST)
             finally:
                 demod.stop()
+
+    def test_sdrplay_runtime_gain_connector_commands(self):
+        # Real property wiring and connector serialization; only hardware I/O is mocked.
+        source = SdrplaySource.__new__(SdrplaySource)
+        source.commandMapper = None
+        source.modificationLock = threading.RLock()
+        source.monitor = object()
+        source.controlSocket = Mock()
+        source.logger = logging.getLogger("test-sdrplay")
+        source.deviceGainDefaults = PropertyLayer(rf_gain=40, rfgain_sel=0)
+        source.runtimeGains = PropertyLayer()
+        source.props = PropertyStack()
+        source.props.addLayer(2, source.deviceGainDefaults)
+        source.props.addLayer(-1, source.runtimeGains)
+        source.sdrProps = source.props.filter(*source.getEventNames())
+        source.wireEvents()
+
+        source.setRuntimeGain("rfgain_sel", 2)
+        source.controlSocket.sendall.assert_called_with(b"settings:rfgain_sel=2\n")
+        source.setRuntimeGain("rf_gain", 30)
+        source.controlSocket.sendall.assert_called_with(b"rf_gain:30\n")
+        source.setRuntimeGain("rf_gain", "auto")
+        source.controlSocket.sendall.assert_called_with(b"rf_gain:auto\n")
+        self.assertEqual(source.deviceGainDefaults["rf_gain"], 40)
+        self.assertEqual(source.deviceGainDefaults["rfgain_sel"], 0)
+        self.assertEqual(source.props["rf_gain"], "auto")
+        self.assertEqual(source.props["rfgain_sel"], 2)
+        before = source.controlSocket.sendall.call_count
+        for key, value in (("rf_gain", 60), ("rfgain_sel", 28), ("rf_gain", True)):
+            with self.assertRaises(ValueError):
+                source.setRuntimeGain(key, value)
+        self.assertEqual(source.controlSocket.sendall.call_count, before)
 
     def test_native_fft_format_switch(self):
         chain = FftChain(48000,1024,0,30,"none")
