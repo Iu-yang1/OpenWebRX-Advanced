@@ -17,6 +17,7 @@ from compat import port_dump978, replace_required, port_dump1090, port_digiham
 from stream_probe import probe_stream, probe_nrsc5, probe_codecserver
 from extra_recipes import prepare_extra_recipe
 from dream_audio import port_dream_audio
+from dream_xhe import port_xhe_framing
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCK = json.loads((ROOT / "ci/native-decoders/sources.json").read_text())
@@ -64,6 +65,7 @@ def adapt(name, source, core):
     data = control.read_text()
     if name == "dream":
         port_dream_audio(source)
+        port_xhe_framing(source)
         # A live stdin device must never be opened by file-format probes.
         # SetInputDevice("-") still reaches FileTyper through SetSoundInterface.
         typer = source / "src/util/FileTyper.cpp"
@@ -110,7 +112,7 @@ def adapt(name, source, core):
         compat.write_text("10\n")
     if not core:
         version = run("dpkg-parsechangelog", "-SVersion", cwd=source, capture=True).strip()
-        run("dch", "--newversion", version + {"msk144decoder": "+advanced.resolute2", "rade": "+advanced.resolute2", "dream": "+advanced.resolute3", "dump1090": "+advanced.resolute4", "digiham": "+advanced.resolute2", "dxlaprs-lora": "+advanced.resolute2", "dump978": "+advanced.resolute3", "dumpvdl2": "+advanced.resolute2", "dumphfdl": "+advanced.resolute2"}.get(name, "+advanced.resolute1"), "--distribution", "resolute",
+        run("dch", "--newversion", version + {"msk144decoder": "+advanced.resolute2", "rade": "+advanced.resolute2", "dream": "+advanced.resolute4", "dump1090": "+advanced.resolute4", "digiham": "+advanced.resolute2", "dxlaprs-lora": "+advanced.resolute2", "dump978": "+advanced.resolute3", "dumpvdl2": "+advanced.resolute2", "dumphfdl": "+advanced.resolute2"}.get(name, "+advanced.resolute1"), "--distribution", "resolute",
             "Rebuild pinned upstream source for Ubuntu 26.04 / OpenWebRX-Advanced.", cwd=source)
     # Old CMake projects also need the policy floor when debhelper invokes CMake.
     rules = source / "debian/rules"
