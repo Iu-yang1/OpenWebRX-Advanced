@@ -1,3 +1,12 @@
+openwebrx (1.2.133+advanced.test1) bookworm; urgency=medium
+
+  * OpenWebRX-Advanced initial station acceptance build.
+  * Include TCP_NODELAY, frame pacing, WebGL2 waterfall and worker processing.
+  * Include runtime SDRplay gain controls and receiver interference DSP.
+  * Retain upstream package name, service, and configuration locations.
+
+ -- OpenWebRX-Advanced contributors <Iu-yang1@users.noreply.github.com>  Sun, 13 Dec 2026 04:45:00 +0000
+
 openwebrx (1.2.133) bullseye jammy; urgency=low
 
   * Added sample rates supported by new AirspyHF+ firmware.
