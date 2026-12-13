@@ -166,7 +166,8 @@
         "oe5hpm/dxlAPRS",
         "10bec72314d8fbefc3316054bf737e0bfc06e3fa"
       ]
-    ]
+    ],
+    "tetra": []
   },
   "needsCore": [
     "dab",
@@ -204,7 +205,7 @@
     "digital_voice_rade": "rade",
     "digital_voice_m17": "m17",
     "msk144": "msk144",
-    "tetra": "pending",
+    "tetra": "tetra",
     "wxsat": "system",
     "sonde": "sonde",
     "lora": "lora",
@@ -228,7 +229,6 @@
     "python3-pycryptodome"
   ],
   "pending": {
-    "tetra": "TetraRX compatible binary and corresponding source not yet verified; do not substitute osmo-tetra (different interface).",
     "speech": "external Whisper server"
   },
   "bundlePackages": {
@@ -289,6 +289,23 @@
     ],
     "lora": [
       "dxlaprs-lora"
+    ],
+    "tetra": [
+      "dxlaprs-tetra"
+    ]
+  },
+  "upstreamBinaryPackages": {
+    "tetra": [
+      {
+        "package": "dxlaprs-tetra",
+        "version": "1.0.20260612",
+        "architecture": "amd64",
+        "file": "dxlaprs-tetra_1.0.20260612_amd64.deb",
+        "url": "https://raw.githubusercontent.com/luarvique/ppa/f19b4319325d784ba169842bdfce6c0ac4b56770/noble/amd64/dxlaprs-tetra_1.0.20260612_amd64.deb",
+        "sha256": "30cf4cddcc3e54fd2de0bfe92a86068b2e3d5a80026efa433908b90a8262f35b",
+        "sourceHomepage": "http://oe5dxl.hamspirit.at:8025/aprs/c/",
+        "note": "Original official OpenWebRX+ package, not a Resolute source build. Verify ABI and stream. Matching source and redistribution review before release."
+      }
     ]
   }
 }

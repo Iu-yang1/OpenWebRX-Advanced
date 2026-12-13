@@ -1,5 +1,6 @@
 """Anonymous-pipe smoke tests; silence tests liveness, not RF decode accuracy."""
 import ctypes
+import fcntl
 import os
 from pathlib import Path
 import select
@@ -7,10 +8,14 @@ import subprocess
 import tempfile
 import time
 
-def probe_stream(command, rate, seconds=4):
+def probe_stream(command, rate, seconds=4, fifo=None):
     with tempfile.TemporaryDirectory(prefix="decoder-stream-") as tmp:
         env = {**os.environ, "HOME": tmp}
         env.pop("DISPLAY", None)
+        meta_fd = None
+        if fifo:
+            os.mkfifo(Path(tmp) / fifo)
+            meta_fd = os.open(Path(tmp) / fifo, os.O_RDONLY | os.O_NONBLOCK)
         with (Path(tmp) / "stderr").open("w+b") as log:
             p = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                  stderr=log, env=env, cwd=tmp, start_new_session=True)
@@ -18,6 +23,8 @@ def probe_stream(command, rate, seconds=4):
             try:
                 fd = p.stdin.fileno()
                 out = p.stdout.fileno()
+                fcntl.fcntl(fd, fcntl.F_SETPIPE_SZ, 4096)
+                capacity = fcntl.fcntl(fd, fcntl.F_GETPIPE_SZ)
                 os.set_blocking(fd, False)
                 os.set_blocking(out, False)
                 start = time.monotonic()
@@ -30,6 +37,11 @@ def probe_stream(command, rate, seconds=4):
                         os.read(out, 65536)
                     except BlockingIOError:
                         pass
+                    if meta_fd is not None:
+                        try:
+                            os.read(meta_fd, 65536)
+                        except BlockingIOError:
+                            pass
                     if rate:
                         target = int(rate * (elapsed + 0.05))
                         count = min(len(block), max(0, target - sent))
@@ -47,7 +59,7 @@ def probe_stream(command, rate, seconds=4):
                             raise RuntimeError(f"{command[0]} closed its input")
                     time.sleep(0.005)
                 if rate:
-                    assert sent >= min(rate * seconds // 4, 262144), (command, sent)
+                    assert sent > capacity and sent >= min(rate * seconds // 4, 262144), (command, sent, capacity)
                 assert p.poll() is None, command
                 print(f"{command[0]}: stream alive, {sent} bytes accepted")
             finally:
@@ -56,6 +68,8 @@ def probe_stream(command, rate, seconds=4):
                 p.wait(timeout=5)
                 p.stdin.close()
                 p.stdout.close()
+                if meta_fd is not None:
+                    os.close(meta_fd)
                 log.seek(0)
                 print(log.read(16000).decode(errors="replace"))
 

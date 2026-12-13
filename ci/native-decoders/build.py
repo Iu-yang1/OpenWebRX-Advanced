@@ -11,8 +11,9 @@ import sys
 import tarfile
 import tempfile
 import time
+import urllib.request
 
-from compat import port_dump978
+from compat import port_dump978, replace_required
 from stream_probe import probe_stream, probe_nrsc5
 from extra_recipes import prepare_extra_recipe
 
@@ -84,6 +85,14 @@ def adapt(name, source, core):
         data = data.replace("Build-Depends:", "Build-Depends: libglib2.0-dev,")
     if name == "dump1090":
         data = data.replace("libncurses5-dev", "libncurses-dev")
+        replace_required(source / "interactive.c", "char spinner[4]", "char spinner[5]")
+    if name == "dxlaprs-lora":
+        replace_required(source / "src/lorarx.c", "         else if (h[1U]=='J') {",
+            "         else if (h[1U]=='j') {\n"
+            "            osi_NextArg(jpipename, 1024ul);\n"
+            "            if (!jpipename[0U]) Error(\"-j file/pipe\", 13ul);\n"
+            "         }\n"
+            "         else if (h[1U]=='J') {")
     if name == "dump978":
         port_dump978(source)
         data = data.replace("libboost-system-dev, ", "")
@@ -93,7 +102,7 @@ def adapt(name, source, core):
         compat.write_text("10\n")
     if not core:
         version = run("dpkg-parsechangelog", "-SVersion", cwd=source, capture=True).strip()
-        run("dch", "--newversion", version + {"dream": "+advanced.resolute2", "dump978": "+advanced.resolute3", "dumpvdl2": "+advanced.resolute2", "dumphfdl": "+advanced.resolute2"}.get(name, "+advanced.resolute1"), "--distribution", "resolute",
+        run("dch", "--newversion", version + {"dream": "+advanced.resolute2", "dump1090": "+advanced.resolute2", "dxlaprs-lora": "+advanced.resolute2", "dump978": "+advanced.resolute3", "dumpvdl2": "+advanced.resolute2", "dumphfdl": "+advanced.resolute2"}.get(name, "+advanced.resolute1"), "--distribution", "resolute",
             "Rebuild pinned upstream source for Ubuntu 26.04 / OpenWebRX-Advanced.", cwd=source)
     # Old CMake projects also need the policy floor when debhelper invokes CMake.
     rules = source / "debian/rules"
@@ -232,6 +241,11 @@ def smoke(group):
             probe_stream([exe, "-", str(rate), "32", "--IQ", "0", "--json"], rate=rate*8)
     elif group == "lora":
         probe_stream(["lorarx", "-i", "/dev/stdin", "-r", "1000000", "-f", "f32", "-v", "-N", "-Q", "-j", "/dev/stdout"], rate=8000000)
+    elif group == "tetra":
+        executable = shutil.which("tetrarx")
+        assert executable
+        assert "not found" not in run("ldd", executable, capture=True)
+        probe_stream([executable, "-i", "/dev/stdin", "-f", "f32", "-w", "/dev/stdout", "-c", "1", "-r", "96000", "-d", "18000,20000", "-t", "0,5000", "-j", "tetra-status.fifo"], rate=768000, fifo="tetra-status.fifo")
     # Verify that each installed Python extension and shared library resolves dependencies.
     for pkg in DIST.glob("*.deb"):
         package = run("dpkg-deb", "-f", str(pkg), "Package", capture=True).strip()
@@ -273,6 +287,16 @@ def main():
     for spec in LOCK["groups"][args.group]:
         report["sources"].append(spec)
         report["packages"].extend(build(spec))
+    for item in LOCK.get("upstreamBinaryPackages", {}).get(args.group, []):
+        target = DIST / item["file"]
+        with urllib.request.urlopen(item["url"], timeout=45) as remote, target.open("wb") as local:
+            shutil.copyfileobj(remote, local)
+        assert hashlib.sha256(target.read_bytes()).hexdigest() == item["sha256"]
+        for key in ("package", "version", "architecture"):
+            assert run("dpkg-deb", "-f", str(target), key.title(), capture=True).strip() == item[key]
+        run("dpkg", "-i", str(target))
+        report.setdefault("upstream_binaries", []).append(item)
+        report["packages"].append({k: item[k] for k in ("package", "version", "file", "sha256")})
     smoke(args.group)
     report["smoke"] = "passed"
     (DIST / "build-report.json").write_text(json.dumps(report, indent=2) + "\n")
