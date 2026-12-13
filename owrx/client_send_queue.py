@@ -19,8 +19,7 @@ class ClientSendQueue:
         with self.condition:
             if self.closed:
                 return False
-            if spectrum and (self.spectrum_count >= self.spectrum_limit or
-                             len(self.items) >= self.capacity):
+            if (spectrum and self.spectrum_count >= self.spectrum_limit) or len(self.items) >= self.capacity:
                 for index, (_, is_spectrum) in enumerate(self.items):
                     if is_spectrum:
                         del self.items[index]
@@ -28,8 +27,10 @@ class ClientSendQueue:
                         self.dropped_spectrum += 1
                         break
                 else:
-                    self.dropped_spectrum += 1
-                    return True
+                    if spectrum:
+                        self.dropped_spectrum += 1
+                        return True
+                    raise Full()
             if len(self.items) >= self.capacity:
                 raise Full()
             self.items.append((data, spectrum))
