@@ -1,0 +1,55 @@
+name: Debian station test package
+on:
+  push:
+    branches: [feature/p0-p2-receiver]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  debian-bookworm:
+    runs-on: ubuntu-24.04
+    container: debian:12
+    timeout-minutes: 15
+    steps:
+      - name: Install packaging dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git build-essential dpkg-dev debhelper dh-python python3-all python3-setuptools python3-distutils-extra
+      - uses: actions/checkout@v4
+      - name: Build Debian binary package
+        run: dpkg-buildpackage -b -us -uc
+      - name: Verify packaged runtime and assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(dpkg-parsechangelog -S Version)"
+          deb="../openwebrx_${version}_all.deb"
+          test -s "$deb"
+          test "$(dpkg-deb -f "$deb" Package)" = openwebrx
+          test "$(dpkg-deb -f "$deb" Version)" = "$version"
+          test "$(dpkg-deb -f "$deb" Architecture)" = all
+          dpkg-deb -f "$deb" Depends | grep -F python3-scipy
+          dpkg-deb -f "$deb" Depends | grep -F python3-numpy
+          dpkg-deb -x "$deb" /tmp/package
+          root=/tmp/package/usr/lib/python3/dist-packages
+          for f in owrx/websocket.py owrx/source/sdrplay.py csdr/module/interference.py htdocs/lib/GpuWaterfall.js htdocs/lib/WaterfallWorker.js htdocs/index.html; do
+            test -s "$root/$f"
+          done
+          grep -F TCP_NODELAY "$root/owrx/websocket.py"
+          test -x /tmp/package/usr/bin/openwebrx
+          test -f /tmp/package/lib/systemd/system/openwebrx.service || test -f /tmp/package/usr/lib/systemd/system/openwebrx.service
+          dpkg-deb -e "$deb" /tmp/control
+          test -s /tmp/control/conffiles
+          grep -Fx /etc/openwebrx/openwebrx.conf /tmp/control/conffiles
+          mkdir -p dist
+          cp "$deb" dist/
+          cd dist
+          sha256sum *.deb > SHA256SUMS
+          cat SHA256SUMS
+          dpkg-deb -I *.deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openwebrx-advanced-debian-test1
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
