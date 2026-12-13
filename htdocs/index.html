@@ -303,6 +303,14 @@
                             <label for="openwebrx-agc-profile">AGC</label>
                             <select id="openwebrx-agc-profile" class="openwebrx-panel-listbox" title="Per-client analog AGC profile (AM/SAM/NFM/SSB/CW)" onchange="UI.setAgcProfile(this.value);"><option value="">Receiver default</option></select>
                         </div>
+                        <div class="openwebrx-panel-line">
+                            <label for="openwebrx-waterfall-renderer">Waterfall</label>
+                            <select id="openwebrx-waterfall-renderer" class="openwebrx-panel-listbox" onchange="UI.setWaterfallRenderer(this.value);">
+                                <option value="canvas">Canvas 2D</option>
+                                <option value="webgl">WebGL 2 + Worker</option>
+                            </select>
+                        </div>
+                        <div id="openwebrx-renderer-status" style="font-size: 11px;">Canvas 2D</div>
                         <div id="openwebrx-fft-queue-status" aria-live="off" style="font-size: 11px;"></div>
                     </div>
                     <div id="openwebrx-section-settings" class="openwebrx-section-divider" onclick="UI.toggleSection(this);">&blacktriangle;&nbsp;Settings</div>
