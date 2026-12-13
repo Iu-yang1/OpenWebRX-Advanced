@@ -889,6 +889,7 @@ function on_ws_recv(evt) {
                         var config = json['value'];
 
                         if ('agc_profiles' in config) UI.setAgcProfiles(config.agc_profiles);
+                        UI.configureHardwareGain(config);
 
                         // Configure waterfall min/max levels, etc
                         Waterfall.configure(config);
@@ -1028,6 +1029,9 @@ function on_ws_recv(evt) {
                     case "smeter":
                         smeter_level = json['value'];
                         setSmeterAbsoluteValue(smeter_level);
+                        break;
+                    case "hardwaregain":
+                        $("#openwebrx-gain-status").text(json.value.accepted ? "Requested (driver readback unavailable)" : "Gain request not accepted");
                         break;
                     case "cpuusage":
                         if (json.fft_queue) {
