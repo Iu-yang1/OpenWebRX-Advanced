@@ -43,6 +43,8 @@ UI.loadSettings = function() {
     this.setNR(LS.has('nr_threshold')? LS.loadInt('nr_threshold') : 0);
     this.toggleNR(LS.has('nr_enabled')? LS.loadBool('nr_enabled') : false);
 
+    if (this.agcProfiles) this.setAgcProfile(LS.has('agc_profile') ? LS.loadStr('agc_profile') : '');
+
     // Toggle UI sections
     for (section in this.sections) {
         var id = 'openwebrx-section-' + section;
@@ -673,4 +675,20 @@ UI.wfThemes = {
         0xAA1501, 0xA71401, 0xA41201, 0xA11101, 0x9E1001, 0x9B0F01, 0x980D01, 0x950C01,
         0x920B01, 0x8E0A01, 0x8B0901, 0x880801, 0x850701, 0x810602, 0x7E0502, 0x7A0402
     ]
+};
+
+// Per-client AGC selection; values are advertised by the native backend.
+UI.setAgcProfiles = function(profiles) {
+    this.agcProfiles = profiles;
+    var select = $("#openwebrx-agc-profile").empty();
+    $("<option>").val("").text("Receiver default").appendTo(select);
+    profiles.forEach(function(profile) { $("<option>").val(profile).text(profile).appendTo(select); });
+};
+UI.setAgcProfile = function(profile) {
+    if (!this.agcProfiles || (profile !== "" && !this.agcProfiles.includes(profile))) profile = "";
+    $("#openwebrx-agc-profile").val(profile);
+    LS.save("agc_profile", profile);
+    if (this.agcProfiles && ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({type: "connectionproperties", params: {agc_profile: profile}}));
+    }
 };
