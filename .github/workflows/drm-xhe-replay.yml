@@ -1,0 +1,68 @@
+name: DRM xHE-AAC real-signal diagnostic
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/p0-p2-receiver]
+    paths:
+      - '.github/workflows/drm-xhe-replay.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay-test5:
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04
+    timeout-minutes: 8
+    steps:
+      - run: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl gdb file python3
+      - uses: actions/download-artifact@v4
+        with:
+          name: resolute-amd64-dream
+          run-id: 49083016689
+          github-token: ${{ github.token }}
+          path: dream-package
+      - name: Install the exact Test5 Dream package
+        run: DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ./dream-package/dream_2.2-2+advanced.resolute2_amd64.deb
+      - name: Replay upstream xHE-AAC capture under GDB
+        shell: bash
+        run: |
+          set -eu
+          mkdir -p replay
+          curl --fail --location --retry 2 --max-time 60 -o replay/drm-XHE-AAC-iq.rec https://raw.githubusercontent.com/wwek/dream/fddf0cc69d0085d864d35e43e761de76104cfb17/test_data/drm-XHE-AAC-iq.rec
+          test "$(stat -c %s replay/drm-XHE-AAC-iq.rec)" = 7447436
+          file replay/drm-XHE-AAC-iq.rec | tee replay/format.txt
+          sha256sum replay/drm-XHE-AAC-iq.rec | tee replay/fixture.sha256
+          dpkg-query -W dream libfdk-aac2 | tee replay/versions.txt
+          ldd /usr/bin/dream | tee replay/linkage.txt
+          export HOME="$(mktemp -d)"
+          unset DISPLAY
+          set +e
+          timeout -k 5s 65s gdb -q -batch -ex 'set pagination off' -ex 'set disable-randomization off' -ex 'run > /dev/null' -ex 'thread apply all bt' --args /usr/bin/dream -f "$PWD/replay/drm-XHE-AAC-iq.rec" --audsrate 48000 -O - --status-socket "$HOME/status.sock" >replay/gdb.log 2>&1
+          rc=$?
+          set -e
+          printf 'GDB/timeout exit: %s\n' "$rc" | tee -a replay/gdb.log
+          tail -120 replay/gdb.log
+          if grep -Eq 'received signal SIG(SEGV|ABRT|BUS|FPE)' replay/gdb.log; then
+            echo "Real-signal replay reproduced a native crash"
+            exit 1
+          fi
+          if ! grep -q 'DRM xHE-AAC init' replay/gdb.log; then
+            echo "Replay did not reach xHE-AAC initialization; inconclusive"
+            exit 1
+          fi
+          if ! grep -q 'DecOpen' replay/gdb.log; then
+            echo "Replay did not demonstrate successful codec configuration; inconclusive"
+            exit 1
+          fi
+          if [[ $rc != 0 && $rc != 124 ]]; then exit "$rc"; fi
+          echo "xHE-AAC initialization reached; this diagnostic does not certify audio quality"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: drm-xhe-diagnostic
+          path: |
+            replay/*.txt
+            replay/*.sha256
+            replay/*.log
+          if-no-files-found: warn
+          retention-days: 14
