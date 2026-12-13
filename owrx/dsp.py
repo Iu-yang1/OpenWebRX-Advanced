@@ -893,7 +893,7 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
     def setAgcProfile(self, profile):
         demod = self.chain.demodulator
         if demod is not None and hasattr(demod, "defaultAgcProfile"):
-            selected = demod.defaultAgcProfile if not profile else AgcProfile(profile)
+            selected = demod.defaultAgcProfile if not profile or profile is PropertyDeleted else AgcProfile(profile)
             demod.agc.setProfile(selected)
 
     def setLowCut(self, lowCut: Union[float, PropertyDeletion]):
