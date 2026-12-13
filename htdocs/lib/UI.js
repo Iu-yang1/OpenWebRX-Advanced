@@ -47,6 +47,8 @@ UI.loadSettings = function() {
 
     this.setWaterfallRenderer(LS.has('waterfall_renderer') ? LS.loadStr('waterfall_renderer') : 'canvas');
 
+    this.loadInterference();
+
     // Toggle UI sections
     for (section in this.sections) {
         var id = 'openwebrx-section-' + section;
@@ -718,4 +720,36 @@ UI.setHardwareGain = function(name, value) {
         name, value: value === "auto" ? value : Number(value), key: panel.getMagicKey()
     }}));
     $("#openwebrx-gain-status").text("Sending request...");
+};
+
+UI.loadInterference = function() {
+    const saved = LS.has("interference") ? JSON.parse(LS.loadStr("interference")) : null;
+    const value = saved || {nb:false, threshold_db:20, auto:false, frequencies:[], width:50};
+    $("#openwebrx-nb").prop("checked", value.nb);
+    $("#openwebrx-nb-threshold").val(value.threshold_db);
+    $("#openwebrx-anf").prop("checked", value.auto);
+    $("#openwebrx-notch-frequencies").val(value.frequencies.join(", "));
+    $("#openwebrx-notch-width").val(value.width);
+    this.setInterference();
+};
+UI.setInterference = function() {
+    const input = $("#openwebrx-notch-frequencies").val().trim();
+    const frequencies = input ? input.split(",").map(v => Number(v.trim())) : [];
+    const value = {
+        nb: $("#openwebrx-nb").prop("checked"),
+        threshold_db: Number($("#openwebrx-nb-threshold").val()),
+        auto: $("#openwebrx-anf").prop("checked"),
+        frequencies,
+        width: Number($("#openwebrx-notch-width").val())
+    };
+    if (frequencies.length > 8 || frequencies.some(f => !Number.isFinite(f) || f < 20 || f > 24000) ||
+        value.threshold_db < 3 || value.threshold_db > 60 || value.width < 5 || value.width > 500) {
+        $("#openwebrx-interference-status").text("Check DSP parameters");
+        return;
+    }
+    LS.save("interference", JSON.stringify(value));
+    if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({type:"connectionproperties", params:{interference:value}}));
+        $("#openwebrx-interference-status").text("Requested; ANF/manual notch apply to mono audio only.");
+    }
 };
