@@ -1,3 +1,11 @@
+openwebrx (1.2.133+advanced.test3) bookworm; urgency=medium
+
+  * Group DRM, DAB/DAB+ and HD Radio under DIG.
+  * Preserve primary demodulation, metadata, audio service selection and native decoder capability detection.
+  * Include all Test 2 gain controls and default WebGL2 waterfall improvements.
+
+ -- OpenWebRX-Advanced contributors <Iu-yang1@users.noreply.github.com>  Sun, 13 Dec 2026 13:45:00 +0000
+
 openwebrx (1.2.133+advanced.test2) bookworm; urgency=medium
 
   * Default to the station-validated WebGL2 + Worker waterfall.
