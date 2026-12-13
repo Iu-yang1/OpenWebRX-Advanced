@@ -83,6 +83,10 @@ def adapt(name, source, core):
         data = data.replace("Build-Depends:", "Build-Depends: cmake, pkg-config,")
     if name in ("dumpvdl2", "dumphfdl"):
         data = data.replace("Build-Depends:", "Build-Depends: libglib2.0-dev,")
+    if name == "msk144decoder":
+        data = data.replace("Uploaders: Alexander Sholohov\n", "")
+    if name == "rade":
+        data = data.replace("Build-Depends:", "Build-Depends: curl,")
     if name == "dump1090":
         data = data.replace("libncurses5-dev", "libncurses-dev")
         replace_required(source / "interactive.c", "char spinner[4]", "char spinner[5]")
@@ -102,7 +106,7 @@ def adapt(name, source, core):
         compat.write_text("10\n")
     if not core:
         version = run("dpkg-parsechangelog", "-SVersion", cwd=source, capture=True).strip()
-        run("dch", "--newversion", version + {"dream": "+advanced.resolute2", "dump1090": "+advanced.resolute2", "dxlaprs-lora": "+advanced.resolute2", "dump978": "+advanced.resolute3", "dumpvdl2": "+advanced.resolute2", "dumphfdl": "+advanced.resolute2"}.get(name, "+advanced.resolute1"), "--distribution", "resolute",
+        run("dch", "--newversion", version + {"msk144decoder": "+advanced.resolute2", "rade": "+advanced.resolute2", "dream": "+advanced.resolute2", "dump1090": "+advanced.resolute2", "dxlaprs-lora": "+advanced.resolute2", "dump978": "+advanced.resolute3", "dumpvdl2": "+advanced.resolute2", "dumphfdl": "+advanced.resolute2"}.get(name, "+advanced.resolute1"), "--distribution", "resolute",
             "Rebuild pinned upstream source for Ubuntu 26.04 / OpenWebRX-Advanced.", cwd=source)
     # Old CMake projects also need the policy floor when debhelper invokes CMake.
     rules = source / "debian/rules"
@@ -234,6 +238,9 @@ def smoke(group):
         probe_stream(["msk144decoder"], rate=24000)
     elif group == "adsb":
         probe_stream(["dump1090", "--ifile", "-", "--iformat", "SC16", "--lat", "0", "--lon", "0", "--modeac", "--metric", "--raw"], rate=9600000)
+    elif group == "freedv":
+        for mode in ("1600", "700D", "700E"):
+            probe_stream(["freedv_rx", mode, "-", "-"], rate=16000)
     elif group == "rade":
         probe_stream(["webrx_rade_decode"], rate=16000)
     elif group == "sonde":
@@ -273,7 +280,6 @@ def main():
             report.setdefault("system", {})[package] = candidate
             run("apt-get", "download", package, cwd=DIST)
         run("apt-get", "install", "-y", "--no-install-recommends", *LOCK["systemPackages"])
-        probe_stream(["freedv_rx", "1600", "-", "-"], rate=16000)
         probe_stream(["rtl_433", "-r", "cf32:-", "-s", "250000", "-M", "time:utc", "-F", "kv", "-A", "-Y", "autolevel"], rate=2000000)
         probe_stream(["lame", "-r", "-m", "m", "--signed", "--bitwidth", "16", "-s", "24", "-b", "128", "-", "-"], rate=48000)
         for executable in ("jt9", "wsprd", "direwolf", "satdump"):

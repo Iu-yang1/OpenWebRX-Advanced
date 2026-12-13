@@ -177,7 +177,14 @@
         "10bec72314d8fbefc3316054bf737e0bfc06e3fa"
       ]
     ],
-    "tetra": []
+    "tetra": [],
+    "freedv": [
+      [
+        "openwebrx-freedv-rx",
+        "drowe67/codec2",
+        "06d4c11e699b0351765f10398abb4f663a984f36"
+      ]
+    ]
   },
   "needsCore": [
     "dab",
@@ -211,7 +218,7 @@
     "mp3": "system",
     "packet": "system+aprs",
     "adsb": "adsb",
-    "digital_voice_freedv": "system",
+    "digital_voice_freedv": "freedv",
     "digital_voice_rade": "rade",
     "digital_voice_m17": "m17",
     "msk144": "msk144",
@@ -304,6 +311,9 @@
     ],
     "tetra": [
       "dxlaprs-tetra"
+    ],
+    "freedv": [
+      "openwebrx-freedv-rx"
     ]
   },
   "upstreamBinaryPackages": {
