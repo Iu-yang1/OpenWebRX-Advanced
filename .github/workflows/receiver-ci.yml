@@ -1,0 +1,39 @@
+name: Receiver regression
+on:
+  push:
+    branches: [master, feature/p0-p2-receiver]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Python compile
+        run: python -m compileall -q owrx csdr test
+      - name: Python regression
+        run: python -m unittest discover -s test -v
+      - name: Browser script syntax
+        run: |
+          node --check htdocs/openwebrx.js
+          for f in htdocs/lib/{UI,Demodulator,Spectrum,Waterfall}.js; do node --check "$f" || exit 1; done
+      - name: Rendering regression
+        run: node --test test/receiver-rendering.test.cjs
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: aislop report
+        continue-on-error: true
+        run: npx --yes aislop@0.22.1 ci
