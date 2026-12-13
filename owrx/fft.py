@@ -28,6 +28,7 @@ class SpectrumThread(SdrSourceEventClient):
 
         self.dsp = None
         self.reader = None
+        self.generation = 0
 
         self.subscriptions = []
 
@@ -45,6 +46,8 @@ class SpectrumThread(SdrSourceEventClient):
             self.props['fft_compression']
         )
         self.sdrSource.addClient(self)
+        if self.dsp is None:
+            return
 
         self.subscriptions += [
             self.props.filter("fft_size").wire(self.restart),
@@ -59,6 +62,10 @@ class SpectrumThread(SdrSourceEventClient):
             self.dsp.setReader(self.sdrSource.getBuffer().getReader())
 
     def _setCompression(self, compression):
+        if self.dsp is None:
+            return
+        self.generation += 1
+        generation = self.generation
         if self.reader:
             self.reader.stop()
         try:
@@ -70,15 +77,22 @@ class SpectrumThread(SdrSourceEventClient):
         buffer = Buffer(self.dsp.getOutputFormat())
         self.dsp.setWriter(buffer)
         self.reader = buffer.getReader()
-        threading.Thread(target=self.dsp.pump(self.reader.read, self.sdrSource.writeSpectrumData)).start()
+        def publish(data):
+            if generation == self.generation:
+                self.sdrSource.writeSpectrumData(data)
+
+        threading.Thread(target=self.dsp.pump(self.reader.read, publish)).start()
 
     def stopDsp(self):
-        if self.dsp is not None:
-            self.dsp.stop()
-            self.dsp = None
+        self.generation += 1
+        while self.subscriptions:
+            self.subscriptions.pop().cancel()
         if self.reader is not None:
             self.reader.stop()
             self.reader = None
+        if self.dsp is not None:
+            self.dsp.stop()
+            self.dsp = None
 
     def stop(self):
         self.stopDsp()
