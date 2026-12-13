@@ -310,6 +310,11 @@
                                 <option value="webgl">WebGL 2 + Worker</option>
                             </select>
                         </div>
+                        <div id="openwebrx-hardware-gain" style="display:none">
+                            <div class="openwebrx-panel-line"><label for="openwebrx-rf-state">RF LNA state</label><input id="openwebrx-rf-state" type="number" min="0" max="27" step="1" value="0"><button onclick="UI.setHardwareGain('rfgain_sel', document.getElementById('openwebrx-rf-state').value)">Apply</button></div>
+                            <div class="openwebrx-panel-line"><label for="openwebrx-ifgr">IF reduction (dB)</label><input id="openwebrx-ifgr" type="number" min="20" max="59" step="1" value="40"><button onclick="UI.setHardwareGain('rf_gain', document.getElementById('openwebrx-ifgr').value)">Apply</button><button onclick="UI.setHardwareGain('rf_gain', 'auto')">Auto</button></div>
+                            <div id="openwebrx-gain-status" style="font-size:11px;">Shared SDR hardware; RF state range depends on model.</div>
+                        </div>
                         <div id="openwebrx-renderer-status" style="font-size: 11px;">Canvas 2D</div>
                         <div id="openwebrx-fft-queue-status" aria-live="off" style="font-size: 11px;"></div>
                     </div>
