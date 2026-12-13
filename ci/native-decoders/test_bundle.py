@@ -73,3 +73,27 @@ class TestBundle(unittest.TestCase):
             config.write_text(existing)
             subprocess.run(["bash", "-euc", fragment, "test", str(config)], check=True)
             self.assertEqual(config.read_text(), existing)
+
+
+    def test_csdr_package_preflight(self):
+        # Check package metadata rather than the stale upstream runtime string.
+        source = (Path(__file__).resolve().parent / "install.sh").read_text()
+        fragment = source.split("# BEGIN CSDR package preflight\n", 1)[1].split("# END CSDR package preflight", 1)[0]
+        fragment = fragment.replace("/usr/bin/python3 -c ", "python3_stub -c ")
+        # Mock both the dpkg output and Python import, without touching system packages.
+        stub = """dpkg-query() { printf '%s' "$MOCK_METADATA"; }
+python3_stub() { echo 'CSDR embedded version: 0.18.2 PyCSDR embedded version: 0.18.2'; }
+"""
+        import os
+        for metadata, ok in (("ii  0.18.45", True),
+                             ("ii  0.18.45+advanced.resolute1", True),
+                             ("ii  0.18.2", False),
+                             ("iU  0.18.45", False),
+                             ("ii  0.18.450", False)):
+            with self.subTest(metadata=metadata):
+                result = subprocess.run(["bash", "-euc", stub + fragment],
+                    env={**os.environ, "MOCK_METADATA": metadata},
+                    capture_output=True, text=True)
+                self.assertEqual(result.returncode == 0, ok, result.stderr)
+                if ok:
+                    self.assertIn("embedded version: 0.18.2", result.stdout)

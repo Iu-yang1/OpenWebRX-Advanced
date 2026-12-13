@@ -49,3 +49,7 @@ The voice group built and installed every package but failed the real AMBE query
 ### Test5 follow-up: run 49081582481
 
 18 of 19 decoder groups passed, including the corrected voice group and its actual AMBE socket check. Dump1090 subsequently hit the GCC unterminated-string-initialization diagnostic in ais_charset.c. Extend both the definition and header declaration to 65 bytes; preserve all 64 six-bit lookup values. A review of later source files found a second transposed calloc in adaptive.c, corrected without changing allocation size. Keep strict warnings enabled and exercise all four source adaptations in the registry tests. The Dump1090 package revision is now advanced.resolute4.
+
+### Test5 installer preflight correction
+
+The pinned CSDR and PyCSDR Debian source changelogs report 0.18.45, but CMakeLists.txt and setup.py still embed 0.18.2. Compare the installed libcsdr0 and python3-csdr package releases (allowing Debian revision suffixes) and import the runtime binding. Print internal version strings for diagnostics instead of asserting equality to the package release. Execute this same preflight against actual core fixtures in the native CI, in addition to regression tests for stale embedded versions and incorrect package metadata. Existing Test5 decoder binaries are unaffected.

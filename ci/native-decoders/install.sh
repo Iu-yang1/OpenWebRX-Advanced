@@ -7,8 +7,20 @@ sha256sum -c SHA256SUMS
 . /etc/os-release
 [[ $ID == ubuntu && $VERSION_ID == 26.04 && $(dpkg --print-architecture) == amd64 ]] || { echo "Wrong OS/architecture"; exit 1; }
 /usr/bin/python3 -c 'import sys; assert sys.version_info[:2] == (3,14)'
-[[ $(dpkg-query -W -f='${db:Status-Abbrev}' python3-csdr 2>/dev/null) == ii* ]] || { echo "Existing station CSDR required"; exit 1; }
-/usr/bin/python3 -c 'from pycsdr.modules import csdr_version, version; assert str(csdr_version) == str(version) == "0.18.45"'
+# BEGIN CSDR package preflight
+# Upstream 0.18.45 Debian releases still embed 0.18.2 in CMake/setup.py.
+# Check the installed package release, not the stale embedded version string.
+for pkg in libcsdr0 python3-csdr; do
+    metadata=$(dpkg-query -W -f='${db:Status-Abbrev} ${Version}' "$pkg" 2>/dev/null) || { echo "Missing CSDR package: $pkg" >&2; exit 1; }
+    read -r status release <<<"$metadata"
+    if [[ $status != ii || ! $release =~ ^([0-9]+:)?0\.18\.45($|[-+~]) ]]; then
+        printf 'Expected installed %s release 0.18.45; found %s\n' "$pkg" "$metadata" >&2
+        exit 1
+    fi
+    printf '%s: %s\n' "$pkg" "$release"
+done
+/usr/bin/python3 -c 'from pycsdr.modules import csdr_version, version, Buffer; print("CSDR embedded version:", csdr_version, "PyCSDR embedded version:", version)'
+# END CSDR package preflight
 /usr/bin/python3 -c 'import json; m=json.load(open("manifest.json")); print("Bundle complete:", m["complete"], "Known gaps:", m["pending"])'
 audit=$(dpkg --audit)
 [[ -z $audit ]] || { printf '%s\n' "$audit"; exit 1; }

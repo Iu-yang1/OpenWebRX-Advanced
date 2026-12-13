@@ -293,6 +293,9 @@ def main():
     if args.group in LOCK["needsCore"]:
         for spec in LOCK["core"]:
             report.setdefault("core_fixture", []).extend(build(spec, core=True))
+        installer = (ROOT / "ci/native-decoders/install.sh").read_text()
+        preflight = installer.split("# BEGIN CSDR package preflight\n", 1)[1].split("# END CSDR package preflight", 1)[0]
+        run("bash", "-euc", preflight)
     for spec in LOCK["groups"][args.group]:
         report["sources"].append(spec)
         report["packages"].extend(build(spec))
