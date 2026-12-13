@@ -14,14 +14,40 @@ class SdrplaySource(SoapyConnectorSource):
         self.props.addLayer(-1, self.runtimeGains)
 
     def setRuntimeGain(self, name, value):
-        # RFGR is a state index, not dB; the driver clamps by actual model.
+        # RFGR is a state index; IFGR is a named gain reduction in dB.
         with self.modificationLock:
-            if name == 'rfgain_sel' and type(value) is int and 0 <= value <= 27:
-                self.runtimeGains[name] = value
-            elif name == 'rf_gain' and (value == 'auto' or type(value) is int and 20 <= value <= 59):
-                self.runtimeGains[name] = value
+            if name == "rfgain_sel" and type(value) is int and 0 <= value <= 27:
+                command = {"settings": "rfgain_sel={}".format(value)}
+            elif name == "rf_gain" and (value == "auto" or type(value) is int and 20 <= value <= 59):
+                command = {"rf_gain": "auto" if value == "auto" else "IFGR={}".format(value)}
             else:
-                raise ValueError('Invalid SDRplay gain request')
+                raise ValueError("Invalid SDRplay gain request")
+
+            # Property callbacks catch exceptions internally. Send explicitly so
+            # a failed socket write is not acknowledged as a successful request.
+            sent = self.monitor is not None and self.controlSocket is not None
+            if sent:
+                self.sendControlMessage(command)
+            self._runtimeGainDispatch = name
+            try:
+                self.runtimeGains[name] = value
+            finally:
+                self._runtimeGainDispatch = None
+            self.logger.info("SDRplay runtime gain %s=%s (%s)", name, value,
+                             "connector command sent" if sent else "pending source start")
+            return "sent" if sent else "pending"
+
+    def onPropertyChange(self, changes):
+        # The explicit runtime request already dispatched its own command.
+        changes = {k: v for k, v in changes.items() if k != getattr(self, "_runtimeGainDispatch", None)}
+        if changes:
+            super().onPropertyChange(changes)
+
+    def getCommandValues(self):
+        values = super().getCommandValues()
+        if type(values.get("rf_gain")) in (int, float):
+            values["rf_gain"] = "IFGR={}".format(values["rf_gain"])
+        return values
 
     def activateProfile(self, profile_id):
         with self.modificationLock:

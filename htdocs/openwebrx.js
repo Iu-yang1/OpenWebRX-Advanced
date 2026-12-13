@@ -1030,8 +1030,14 @@ function on_ws_recv(evt) {
                         smeter_level = json['value'];
                         setSmeterAbsoluteValue(smeter_level);
                         break;
+                    case "agcstate":
+                        UI.updateAgcState(json.value);
+                        break;
                     case "hardwaregain":
-                        $("#openwebrx-gain-status").text(json.value.accepted ? "Requested (driver readback unavailable)" : (json.value.reason || "Gain request not accepted"));
+                        $("#openwebrx-gain-status").text(json.value.accepted ?
+                            (json.value.state === "pending" ? "Saved for next SDR start" :
+                            "Connector command sent: " + json.value.name + "=" + json.value.value + " (no hardware readback)") :
+                            (json.value.reason || "Gain request not accepted"));
                         break;
                     case "cpuusage":
                         if (json.fft_queue) {

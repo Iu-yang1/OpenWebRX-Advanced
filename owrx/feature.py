@@ -651,7 +651,26 @@ class FeatureDetector(object):
         the specially built `dream` package from the OpenWebRX+
         repositories.
         """
-        return self.command_is_runnable("dream --help", 0)
+        return self._dream_help() is not None
+
+    def _dream_help(self):
+        # Check the same headless CLI contract used by the DRM chain and CI.
+        env = os.environ.copy()
+        env.pop("DISPLAY", None)
+        try:
+            result = subprocess.run(["dream", "--help"], stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                    cwd=CoreConfig().get_temporary_directory(), env=env,
+                                    timeout=10, text=True, errors="replace")
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            logger.warning("Dream feature detection failed: %s", exc)
+            return None
+        options = ("--sigsrate", "--audsrate", "--snddevin", "--snddevout")
+        if result.returncode != 0 or not all(option in result.stdout for option in options):
+            logger.warning("Dream CLI unavailable: exit=%s, missing=%s", result.returncode,
+                           [option for option in options if option not in result.stdout])
+            return None
+        return result.stdout
 
     def has_dream_2_2(self):
         """
@@ -661,26 +680,8 @@ class FeatureDetector(object):
         what radio programs are available from the data stream. You can
         install the `dream` package from the OpenWebRX+ repositories.
         """
-        # Will be looking for the --status-socket option
-        dream_status_regex = re.compile(".*--status-socket.*")
-        # Look through the --help output
-        try:
-            process = subprocess.Popen(["dream", "--help"], stderr=subprocess.PIPE)
-            while process.poll() is None:
-                line = process.stderr.readline()
-                if line is None:
-                    # Output ended, old Dream
-                    return False
-                else:
-                    matches = dream_status_regex.match(line.decode())
-                    if matches is not None:
-                        # --status-socket option supported, new Dream!
-                        return True
-        except Exception as e:
-            # Something bad happens, probably no Dream
-            return False
-        # Process ended, old Dream
-        return False
+        helptext = self._dream_help()
+        return helptext is not None and "--status-socket" in helptext
 
     def has_sddc_connector(self):
         """
@@ -817,7 +818,8 @@ class FeatureDetector(object):
                 LooseVersion(csdreti_version) >= required_version
                 and LooseVersion(pycsdreti_version) >= required_version
             )
-        except ImportError:
+        except ImportError as exc:
+            logger.warning("CSDR-ETI feature detection failed: %s", exc)
             return False
 
     def has_dablin(self):

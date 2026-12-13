@@ -351,13 +351,13 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
                     if (self.sdr is not None and hasattr(self.sdr, "setRuntimeGain")
                             and self.stack["allow_hardware_gain_changes"] and self._allowed(params)):
                         try:
-                            self.sdr.setRuntimeGain(params.get("name"), params.get("value"))
+                            state = self.sdr.setRuntimeGain(params.get("name"), params.get("value"))
                         except (ValueError, OSError) as exc:
                             self.send({"type": "hardwaregain", "value": {"accepted": False, "reason": str(exc)}})
                         else:
-                            self.send({"type": "hardwaregain", "value": {"accepted": True, "name": params.get("name"), "value": params.get("value")}})
+                            self.send({"type": "hardwaregain", "value": {"accepted": True, "state": state, "name": params.get("name"), "value": params.get("value")}})
                     else:
-                        self.send({"type": "hardwaregain", "value": {"accepted": False, "reason": "Unsupported device, gain disabled by administrator, or incorrect magic key"}})
+                        self.send({"type": "hardwaregain", "value": {"accepted": False, "reason": ("Unsupported SDR source" if self.sdr is None or not hasattr(self.sdr, "setRuntimeGain") else "Hardware gain disabled in receiver settings" if not self.stack["allow_hardware_gain_changes"] else "Magic Key required or incorrect")}})
 
                 elif message["type"] == "connectionproperties":
                     if "params" in message:
@@ -542,6 +542,9 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
 
     def write_profiles(self, profiles):
         self.send({"type": "profiles", "value": profiles})
+
+    def write_agc_state(self, state):
+        self.send({"type": "agcstate", "value": state})
 
     def write_features(self, features):
         self.send({"type": "features", "value": features})

@@ -695,10 +695,16 @@ UI.setAgcProfile = function(profile) {
     if (!this.agcProfiles || (profile !== "" && !this.agcProfiles.includes(profile))) profile = "";
     $("#openwebrx-agc-profile").val(profile);
     LS.save("agc_profile", profile);
-    $("#openwebrx-agc-status").text(this.agcProfiles ? "Per-client · " + (profile || "Receiver default") : "Waiting for AGC profiles");
+    $("#openwebrx-agc-status").text(this.agcProfiles ? "Waiting for DSP confirmation…" : "Waiting for AGC profiles");
     if (this.agcProfiles && ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({type: "connectionproperties", params: {agc_profile: profile}}));
     }
+};
+
+UI.updateAgcState = function(state) {
+    $("#openwebrx-agc-status").text(state.supported ?
+        "DSP applied: " + state.applied :
+        "Saved for AM / SAM / SSB / CW / NFM; current demodulator has no adjustable AGC");
 };
 
 UI.setWaterfallRenderer = function(renderer) {
@@ -723,7 +729,11 @@ UI.configureHardwareGain = function(config) {
     if ("rfgain_sel" in config && config.rfgain_sel != null) $("#openwebrx-rf-state").val(config.rfgain_sel);
     if ("rf_gain" in config && config.rf_gain != null) {
         $("#openwebrx-hardware-agc").val(config.rf_gain === "auto" ? "auto" : "manual");
-        if (config.rf_gain !== "auto") $("#openwebrx-ifgr").val(config.rf_gain);
+        if (config.rf_gain !== "auto") {
+            const match = String(config.rf_gain).match(/(?:^|,)IFGR=([0-9.]+)/);
+            const value = match ? Number(match[1]) : Number(config.rf_gain);
+            if (Number.isFinite(value)) $("#openwebrx-ifgr").val(value);
+        }
     }
 };
 UI.setHardwareGain = function(name, value) {

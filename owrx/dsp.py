@@ -900,9 +900,17 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
 
     def setAgcProfile(self, profile):
         demod = self.chain.demodulator
-        if demod is not None and hasattr(demod, "defaultAgcProfile"):
-            selected = demod.defaultAgcProfile if not profile or profile is PropertyDeleted else AgcProfile(profile)
+        requested = "" if not profile or profile is PropertyDeleted else profile
+        supported = demod is not None and hasattr(demod, "defaultAgcProfile")
+        selected = None
+        if supported:
+            selected = demod.defaultAgcProfile if not requested else AgcProfile(requested)
             demod.agc.setProfile(selected)
+        self.handler.write_agc_state({
+            "requested": requested,
+            "supported": supported,
+            "applied": selected.value if selected is not None else None,
+        })
 
     def setLowCut(self, lowCut: Union[float, PropertyDeletion]):
         if not self._bandpass_batch:
@@ -1003,6 +1011,8 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
         if value is None:
             if prop in self.localProps:
                 del self.localProps[prop]
+        elif prop == "agc_profile" and prop in self.localProps and self.localProps[prop] == value:
+            self.setAgcProfile(value)
         else:
             self.localProps[prop] = value
 

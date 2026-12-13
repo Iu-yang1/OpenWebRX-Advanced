@@ -130,7 +130,10 @@ class TestNativeReceiver(unittest.TestCase):
         source.setRuntimeGain("rfgain_sel", 2)
         source.controlSocket.sendall.assert_called_with(b"settings:rfgain_sel=2\n")
         source.setRuntimeGain("rf_gain", 30)
-        source.controlSocket.sendall.assert_called_with(b"rf_gain:30\n")
+        source.controlSocket.sendall.assert_called_with(b"rf_gain:IFGR=30\n")
+        before = source.controlSocket.sendall.call_count
+        self.assertEqual(source.setRuntimeGain("rf_gain", 30), "sent")
+        self.assertEqual(source.controlSocket.sendall.call_count, before + 1)
         source.setRuntimeGain("rf_gain", "auto")
         source.controlSocket.sendall.assert_called_with(b"rf_gain:auto\n")
         self.assertEqual(source.deviceGainDefaults["rf_gain"], 40)
@@ -142,6 +145,13 @@ class TestNativeReceiver(unittest.TestCase):
             with self.assertRaises(ValueError):
                 source.setRuntimeGain(key, value)
         self.assertEqual(source.controlSocket.sendall.call_count, before)
+        source.controlSocket.sendall.side_effect = OSError("socket failed")
+        with self.assertRaises(OSError):
+            source.setRuntimeGain("rf_gain", 45)
+        self.assertEqual(source.props["rf_gain"], "auto")
+        source.controlSocket = None
+        self.assertEqual(source.setRuntimeGain("rf_gain", 45), "pending")
+        self.assertEqual(source.props["rf_gain"], 45)
 
     def test_native_fft_format_switch(self):
         chain = FftChain(48000,1024,0,30,"none")

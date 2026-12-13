@@ -1,3 +1,11 @@
+openwebrx (1.2.133+advanced.test4) bookworm; urgency=medium
+
+  * Send explicit SDRplay IFGR and runtime command delivery status.
+  * Report digital AGC applicability and applied native DSP profile.
+  * Check Dream headless CLI and log decoder detection failures.
+
+ -- OpenWebRX-Advanced contributors <Iu-yang1@users.noreply.github.com>  Sun, 13 Dec 2026 14:15:00 +0000
+
 openwebrx (1.2.133+advanced.test3) bookworm; urgency=medium
 
   * Group DRM, DAB/DAB+ and HD Radio under DIG.
