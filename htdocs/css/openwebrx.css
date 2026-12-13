@@ -2313,3 +2313,20 @@ img.openwebrx-mirror-img
     background-color: #ffffff;
     color: #000000;
 }
+
+/* Advanced receiver controls must not be clipped by the legacy 15rem section cap. */
+.openwebrx-section.advanced-receiver-section:not(.closed) {
+    max-height: none;
+    overflow: visible;
+}
+.advanced-gain-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 0;
+}
+.advanced-gain-row label { flex: 1; min-width: 0; }
+.advanced-gain-row input[type="number"] { width: 48px; box-sizing: border-box; }
+.advanced-gain-row select { width: 128px; max-width: 56%; }
+.advanced-gain-row button { flex-shrink: 0; }
+.advanced-control-status { font-size: 11px; overflow-wrap: anywhere; padding: 3px 0; }
