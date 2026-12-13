@@ -702,3 +702,20 @@ UI.setWaterfallRenderer = function(renderer) {
     setWaterfallRenderer(renderer);
     if (renderer === "canvas") $("#openwebrx-renderer-status").text("Canvas 2D");
 };
+
+UI.configureHardwareGain = function(config) {
+    if ("runtime_gain_supported" in config) this.hardwareGainSupported = config.runtime_gain_supported;
+    if ("allow_center_freq_changes" in config) this.hardwareGainAllowed = config.allow_center_freq_changes;
+    $("#openwebrx-hardware-gain").toggle(!!this.hardwareGainSupported);
+    $("#openwebrx-hardware-gain :input").prop("disabled", !this.hardwareGainAllowed);
+    if ("rfgain_sel" in config && config.rfgain_sel != null) $("#openwebrx-rf-state").val(config.rfgain_sel);
+    if ("rf_gain" in config && config.rf_gain != null) $("#openwebrx-ifgr").val(config.rf_gain);
+};
+UI.setHardwareGain = function(name, value) {
+    if (!this.hardwareGainSupported || !ws || ws.readyState !== WebSocket.OPEN) return;
+    const panel = this.getDemodulatorPanel();
+    ws.send(JSON.stringify({type: "sethardwaregain", params: {
+        name, value: value === "auto" ? value : Number(value), key: panel.getMagicKey()
+    }}));
+    $("#openwebrx-gain-status").text("Sending request...");
+};
