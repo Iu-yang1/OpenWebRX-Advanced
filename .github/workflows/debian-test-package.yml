@@ -38,6 +38,8 @@ jobs:
           grep -F TCP_NODELAY "$root/owrx/websocket.py"
           grep -F 'openwebrx-section-gain' "$root/htdocs/index.html"
           grep -F 'waterfall_renderer_v2' "$root/htdocs/lib/UI.js"
+          grep -F 'Digital broadcast' "$root/htdocs/lib/DemodulatorPanel.js"
+          for f in drm dablin hdradio; do test -s "$root/csdr/chain/$f.py"; done
           test -x /tmp/package/usr/bin/openwebrx
           test -f /tmp/package/lib/systemd/system/openwebrx.service || test -f /tmp/package/usr/lib/systemd/system/openwebrx.service
           dpkg-deb -e "$deb" /tmp/control
@@ -51,7 +53,7 @@ jobs:
           dpkg-deb -I *.deb
       - uses: actions/upload-artifact@v4
         with:
-          name: openwebrx-advanced-debian-test2
+          name: openwebrx-advanced-debian-test3
           path: dist/
           if-no-files-found: error
           retention-days: 30
