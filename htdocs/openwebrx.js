@@ -1031,7 +1031,7 @@ function on_ws_recv(evt) {
                         setSmeterAbsoluteValue(smeter_level);
                         break;
                     case "hardwaregain":
-                        $("#openwebrx-gain-status").text(json.value.accepted ? "Requested (driver readback unavailable)" : "Gain request not accepted");
+                        $("#openwebrx-gain-status").text(json.value.accepted ? "Requested (driver readback unavailable)" : (json.value.reason || "Gain request not accepted"));
                         break;
                     case "cpuusage":
                         if (json.fft_queue) {
@@ -1334,7 +1334,7 @@ var waterfall_line_image = null;
 var waterfall_shift_raf = null;
 var gpuWaterfall = null;
 var gpuWaterfallFailed = false;
-var waterfallRenderer = 'canvas';
+var waterfallRenderer = 'webgl';
 
 function setWaterfallRenderer(renderer) {
     if (renderer !== 'webgl' && renderer !== 'canvas') return;
