@@ -13,6 +13,8 @@ class Am(BaseDemodulatorChain):
     def __init__(self, agcProfile: AgcProfile = AgcProfile.SLOW):
         agc = Agc(Format.FLOAT)
         agc.setProfile(agcProfile)
+        self.agc = agc
+        self.defaultAgcProfile = agcProfile
         agc.setInitialGain(200)
         workers = [
             AmDemod(),
@@ -27,6 +29,8 @@ class NFm(BaseDemodulatorChain):
         self.sampleRate = sampleRate
         agc = Agc(Format.FLOAT)
         agc.setProfile(agcProfile)
+        self.agc = agc
+        self.defaultAgcProfile = agcProfile
         agc.setMaxGain(3)
         workers = [
             FmDemod(),
@@ -162,6 +166,8 @@ class Ssb(BaseDemodulatorChain):
     def __init__(self, agcProfile: AgcProfile = AgcProfile.FAST):
         agc = Agc(Format.FLOAT)
         agc.setProfile(agcProfile)
+        self.agc = agc
+        self.defaultAgcProfile = agcProfile
         workers = [
             RealPart(),
             agc,
@@ -184,6 +190,8 @@ class SAm(BaseDemodulatorChain):
     def __init__(self, sampleRate: int, agcProfile: AgcProfile = AgcProfile.SLOW):
         agc = Agc(Format.FLOAT)
         agc.setProfile(agcProfile)
+        self.agc = agc
+        self.defaultAgcProfile = agcProfile
         agc.setInitialGain(200)
         workers = [
             Afc(sampleRate),
