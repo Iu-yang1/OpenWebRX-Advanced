@@ -4,7 +4,7 @@ import logging
 from unittest.mock import Mock
 
 import numpy as np
-from pycsdr.modules import Buffer
+from pycsdr.modules import Buffer, Agc
 from pycsdr.types import Format, AgcProfile
 from csdr.module.interference import AudioNotches, InterferenceModule, blank_impulses
 from csdr.chain.analog import Am, NFm, Ssb
@@ -15,14 +15,14 @@ from owrx.property import PropertyStack, PropertyLayer
 from owrx.source.sdrplay import SdrplaySource
 
 
-def transfer(module, format, samples, dtype, output_format=None):
+def transfer(module, format, samples, dtype, output_format=None, output_count=None):
     source = Buffer(format)
     sink = Buffer(output_format or format)
     output = sink.getReader()
     module.setWriter(sink)
     module.setReader(source.getReader())
     chunks = []
-    target_bytes = len(samples) * np.dtype(dtype).itemsize
+    target_bytes = (len(samples) if output_count is None else output_count) * np.dtype(dtype).itemsize
 
     def read():
         size = 0
@@ -110,6 +110,20 @@ class TestNativeReceiver(unittest.TestCase):
                 demod.agc.setProfile(AgcProfile.FAST)
             finally:
                 demod.stop()
+
+    def test_native_agc_profiles_change_recovery_rate(self):
+        # Native AGC requires 100 look-ahead samples. Use a constant low-level
+        # signal so the gain ramp is determined by the selected decay rate.
+        samples = np.full(4096, 0.001, dtype=np.float32)
+        levels = {}
+        for profile in (AgcProfile.SLOW, AgcProfile.FAST):
+            agc = Agc(Format.FLOAT)
+            agc.setProfile(profile)
+            agc.setInitialGain(1.0)
+            result = transfer(agc, Format.FLOAT, samples, np.float32,
+                              output_count=len(samples) - 100)
+            levels[profile] = float(np.mean(np.abs(result[-200:])))
+        self.assertGreater(levels[AgcProfile.FAST], 5 * levels[AgcProfile.SLOW])
 
     def test_sdrplay_runtime_gain_connector_commands(self):
         # Real property wiring and connector serialization; only hardware I/O is mocked.
