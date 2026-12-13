@@ -300,16 +300,44 @@
                             <input title="Waterfall maximum level" id="openwebrx-waterfall-color-max" class="openwebrx-panel-slider" type="range" min="-200" max="100" value="50" step="1" onchange="Waterfall.updateColors(1);">
                         </div>
                         <div class="openwebrx-panel-line">
-                            <label for="openwebrx-agc-profile">AGC</label>
-                            <select id="openwebrx-agc-profile" class="openwebrx-panel-listbox" title="Per-client analog AGC profile (AM/SAM/NFM/SSB/CW)" onchange="UI.setAgcProfile(this.value);"><option value="">Receiver default</option></select>
-                        </div>
-                        <div class="openwebrx-panel-line">
                             <label for="openwebrx-waterfall-renderer">Waterfall</label>
                             <select id="openwebrx-waterfall-renderer" class="openwebrx-panel-listbox" onchange="UI.setWaterfallRenderer(this.value);">
+                                <option value="webgl" selected>WebGL 2 + Worker</option>
                                 <option value="canvas">Canvas 2D</option>
-                                <option value="webgl">WebGL 2 + Worker</option>
                             </select>
                         </div>
+                        <div id="openwebrx-renderer-status" style="font-size:11px;">WebGL 2 + Worker</div>
+                        <div id="openwebrx-fft-queue-status" style="font-size:11px;"></div>
+                    </div>
+                    <div id="openwebrx-section-gain" class="openwebrx-section-divider" onclick="UI.toggleSection(this);">&blacktriangledown;&nbsp;Receiver Gain / AGC</div>
+                    <div class="openwebrx-section advanced-receiver-section" id="openwebrx-gain-controls">
+                        <div class="advanced-gain-row">
+                            <label for="openwebrx-agc-profile">Digital AGC</label>
+                            <select id="openwebrx-agc-profile" title="Independent per-client AGC" onchange="UI.setAgcProfile(this.value);"><option value="">Receiver default</option></select>
+                        </div>
+                        <div id="openwebrx-agc-status" class="advanced-control-status">Waiting for AGC profiles</div>
+                        <div id="openwebrx-hardware-gain">
+                            <div class="advanced-gain-row">
+                                <label for="openwebrx-rf-state">RF / LNA state</label>
+                                <input id="openwebrx-rf-state" type="number" min="0" max="27" step="1" value="0">
+                                <button onclick="UI.setHardwareGain('rfgain_sel', document.getElementById('openwebrx-rf-state').value)">Apply</button>
+                            </div>
+                            <div class="advanced-gain-row">
+                                <label for="openwebrx-ifgr">IF reduction dB</label>
+                                <input id="openwebrx-ifgr" type="number" min="20" max="59" step="1" value="40">
+                                <button onclick="UI.setHardwareGain('rf_gain', document.getElementById('openwebrx-ifgr').value)">Apply</button>
+                            </div>
+                            <div class="advanced-gain-row">
+                                <label for="openwebrx-hardware-agc">Hardware AGC</label>
+                                <select id="openwebrx-hardware-agc" onchange="UI.setHardwareGain('rf_gain', this.value === 'auto' ? 'auto' : document.getElementById('openwebrx-ifgr').value)">
+                                    <option value="manual">Manual IF</option><option value="auto">Auto</option>
+                                </select>
+                            </div>
+                            <div id="openwebrx-gain-status" class="advanced-control-status" aria-live="polite">Waiting for SDR capabilities</div>
+                        </div>
+                    </div>
+                    <div id="openwebrx-section-interference" class="openwebrx-section-divider" onclick="UI.toggleSection(this);">&blacktriangle;&nbsp;Interference DSP (NB / ANF / Notch)</div>
+                    <div class="openwebrx-section advanced-receiver-section closed">
                         <div class="openwebrx-panel-line">
                             <label><input type="checkbox" id="openwebrx-nb" onchange="UI.setInterference()"> IF NB</label>
                             <input type="number" title="Blanking threshold above median magnitude (dB)" id="openwebrx-nb-threshold" min="3" max="60" value="20" onchange="UI.setInterference()">
@@ -325,13 +353,6 @@
                             <button onclick="UI.setInterference()">Apply</button>
                         </div>
                         <div id="openwebrx-interference-status" style="font-size:11px;"></div>
-                        <div id="openwebrx-hardware-gain" style="display:none">
-                            <div class="openwebrx-panel-line"><label for="openwebrx-rf-state">RF LNA state</label><input id="openwebrx-rf-state" type="number" min="0" max="27" step="1" value="0"><button onclick="UI.setHardwareGain('rfgain_sel', document.getElementById('openwebrx-rf-state').value)">Apply</button></div>
-                            <div class="openwebrx-panel-line"><label for="openwebrx-ifgr">IF reduction (dB)</label><input id="openwebrx-ifgr" type="number" min="20" max="59" step="1" value="40"><button onclick="UI.setHardwareGain('rf_gain', document.getElementById('openwebrx-ifgr').value)">Apply</button><button onclick="UI.setHardwareGain('rf_gain', 'auto')">Auto</button></div>
-                            <div id="openwebrx-gain-status" style="font-size:11px;">Shared SDR hardware; RF state range depends on model.</div>
-                        </div>
-                        <div id="openwebrx-renderer-status" style="font-size: 11px;">Canvas 2D</div>
-                        <div id="openwebrx-fft-queue-status" aria-live="off" style="font-size: 11px;"></div>
                     </div>
                     <div id="openwebrx-section-settings" class="openwebrx-section-divider" onclick="UI.toggleSection(this);">&blacktriangle;&nbsp;Settings</div>
                     <div class="openwebrx-section">
