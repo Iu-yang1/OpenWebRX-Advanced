@@ -9,23 +9,32 @@ from owrx.property import PropertyLayer
 class SdrplaySource(SoapyConnectorSource):
     def __init__(self, id, props):
         super().__init__(id, props)
+        self.deviceGainDefaults = props
         self.runtimeGains = PropertyLayer()
         self.props.addLayer(-1, self.runtimeGains)
 
     def setRuntimeGain(self, name, value):
         # RFGR is a state index, not dB; the driver clamps by actual model.
-        if name == 'rfgain_sel' and type(value) is int and 0 <= value <= 27:
-            self.runtimeGains[name] = value
-        elif name == 'rf_gain' and (value == 'auto' or type(value) is int and 20 <= value <= 59):
-            self.runtimeGains[name] = value
-        else:
-            raise ValueError('Invalid SDRplay gain request')
+        with self.modificationLock:
+            if name == 'rfgain_sel' and type(value) is int and 0 <= value <= 27:
+                self.runtimeGains[name] = value
+            elif name == 'rf_gain' and (value == 'auto' or type(value) is int and 20 <= value <= 59):
+                self.runtimeGains[name] = value
+            else:
+                raise ValueError('Invalid SDRplay gain request')
 
     def activateProfile(self, profile_id):
-        # Runtime overrides are scoped to the current profile, not stored on disk.
-        for name in list(self.runtimeGains.keys()):
-            del self.runtimeGains[name]
-        super().activateProfile(profile_id)
+        with self.modificationLock:
+            valid = profile_id in self.getProfiles()
+            super().activateProfile(profile_id)
+            if not valid:
+                return
+            # Restore configured values from the new profile/device only.
+            # If no value exists, retain the live override rather than send
+            # a nonexistent gain to the connector as "None".
+            for name in list(self.runtimeGains.keys()):
+                if name in self.profileCarousel or name in self.deviceGainDefaults:
+                    del self.runtimeGains[name]
 
     def getSoapySettingsMappings(self):
         mappings = super().getSoapySettingsMappings()
