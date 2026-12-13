@@ -310,6 +310,21 @@
                                 <option value="webgl">WebGL 2 + Worker</option>
                             </select>
                         </div>
+                        <div class="openwebrx-panel-line">
+                            <label><input type="checkbox" id="openwebrx-nb" onchange="UI.setInterference()"> IF NB</label>
+                            <input type="number" title="Blanking threshold above median magnitude (dB)" id="openwebrx-nb-threshold" min="3" max="60" value="20" onchange="UI.setInterference()">
+                            <label><input type="checkbox" id="openwebrx-anf" onchange="UI.setInterference()"> Audio ANF</label>
+                        </div>
+                        <div class="openwebrx-panel-line">
+                            <label for="openwebrx-notch-frequencies">Audio notch Hz</label>
+                            <input type="text" id="openwebrx-notch-frequencies" placeholder="1000, 1500" title="Comma-separated audio frequencies; empty disables manual notches">
+                        </div>
+                        <div class="openwebrx-panel-line">
+                            <label for="openwebrx-notch-width">Width Hz</label>
+                            <input type="number" id="openwebrx-notch-width" min="5" max="500" value="50">
+                            <button onclick="UI.setInterference()">Apply</button>
+                        </div>
+                        <div id="openwebrx-interference-status" style="font-size:11px;"></div>
                         <div id="openwebrx-hardware-gain" style="display:none">
                             <div class="openwebrx-panel-line"><label for="openwebrx-rf-state">RF LNA state</label><input id="openwebrx-rf-state" type="number" min="0" max="27" step="1" value="0"><button onclick="UI.setHardwareGain('rfgain_sel', document.getElementById('openwebrx-rf-state').value)">Apply</button></div>
                             <div class="openwebrx-panel-line"><label for="openwebrx-ifgr">IF reduction (dB)</label><input id="openwebrx-ifgr" type="number" min="20" max="59" step="1" value="40"><button onclick="UI.setHardwareGain('rf_gain', document.getElementById('openwebrx-ifgr').value)">Apply</button><button onclick="UI.setHardwareGain('rf_gain', 'auto')">Auto</button></div>
