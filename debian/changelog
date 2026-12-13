@@ -1,3 +1,12 @@
+openwebrx (1.2.133+advanced.test2) bookworm; urgency=medium
+
+  * Default to the station-validated WebGL2 + Worker waterfall.
+  * Separate gain and interference controls; remove legacy clipping.
+  * Decouple shared gain permission from center-frequency permission.
+  * Retain existing magic-key authorization and Canvas fallback.
+
+ -- OpenWebRX-Advanced contributors <Iu-yang1@users.noreply.github.com>  Sun, 13 Dec 2026 13:30:00 +0000
+
 openwebrx (1.2.133+advanced.test1) bookworm; urgency=medium
 
   * OpenWebRX-Advanced initial station acceptance build.
