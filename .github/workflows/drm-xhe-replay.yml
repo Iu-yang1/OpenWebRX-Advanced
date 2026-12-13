@@ -14,7 +14,7 @@ jobs:
     container: ubuntu:26.04
     timeout-minutes: 8
     steps:
-      - run: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl gdb file python3
+      - run: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl gdb file python3 python3-numpy python3-scipy git cmake build-essential
       - uses: actions/download-artifact@v4
         with:
           name: resolute-amd64-dream
@@ -23,39 +23,76 @@ jobs:
           path: dream-package
       - name: Install the exact Test5 Dream package
         run: DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ./dream-package/dream_2.2-2+advanced.resolute2_amd64.deb
-      - name: Replay upstream xHE-AAC capture under GDB
+      - name: Build isolated complete FDK-AAC 2.0.3
+        run: |
+          git init fdk-full
+          git -C fdk-full remote add origin https://github.com/mstorsjo/fdk-aac.git
+          git -C fdk-full fetch --depth=1 origin 716f4394641d53f0d79c9ddac3fa93b03a49f278
+          git -C fdk-full checkout --detach FETCH_HEAD
+          cmake -S fdk-full -B fdk-build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DBUILD_SHARED_LIBS=ON -DCMAKE_INSTALL_PREFIX="$PWD/fdk-private" -DCMAKE_INSTALL_LIBDIR=lib
+          cmake --build fdk-build -j2
+          cmake --install fdk-build
+          ls -l fdk-private/lib
+      - name: Replay real IQ against both FDK variants
         shell: bash
         run: |
           set -eu
           mkdir -p replay
           curl --fail --location --retry 2 --max-time 60 -o replay/drm-XHE-AAC-iq.rec https://raw.githubusercontent.com/wwek/dream/fddf0cc69d0085d864d35e43e761de76104cfb17/test_data/drm-XHE-AAC-iq.rec
-          test "$(stat -c %s replay/drm-XHE-AAC-iq.rec)" = 7447436
+          echo '2920daaf3bcb75322586d3ac8db5ebce62fed5a62f39f43881290b9be85cb633  replay/drm-XHE-AAC-iq.rec' | sha256sum -c -
           file replay/drm-XHE-AAC-iq.rec | tee replay/format.txt
-          sha256sum replay/drm-XHE-AAC-iq.rec | tee replay/fixture.sha256
           dpkg-query -W dream libfdk-aac2 | tee replay/versions.txt
-          ldd /usr/bin/dream | tee replay/linkage.txt
-          export HOME="$(mktemp -d)"
+          LD_LIBRARY_PATH="$PWD/fdk-private/lib" ldd /usr/bin/dream | tee replay/full-linkage.txt
+          grep -F "$PWD/fdk-private/lib/libfdk-aac.so.2" replay/full-linkage.txt
+          # Upstream does not label the raw recording's sample rate. Try the
+          # standard 48 kHz path and resample 12/24 kHz candidates to 48 kHz.
+          python3 - <<'PY'
+          import numpy as np
+          from scipy.signal import resample_poly
+          from pathlib import Path
+          src = np.fromfile('replay/drm-XHE-AAC-iq.rec', dtype='<i2').reshape(-1,2)
+          print('capture shape', src.shape, 'first samples', src[:8].tolist())
+          for rate in (48000,24000,12000):
+              x = src[:rate*25]
+              if rate != 48000:
+                  x = resample_poly(x.astype(np.float32), 48000//rate, 1, axis=0)
+              np.clip(x,-32768,32767).astype('<i2').tofile(f'replay/iq-{rate}.raw')
+          PY
           unset DISPLAY
-          set +e
-          timeout -k 5s 65s gdb -q -batch -ex 'set pagination off' -ex 'set disable-randomization off' -ex 'run > /dev/null' -ex 'thread apply all bt' --args /usr/bin/dream -f "$PWD/replay/drm-XHE-AAC-iq.rec" --audsrate 48000 -O - --status-socket "$HOME/status.sock" >replay/gdb.log 2>&1
-          rc=$?
-          set -e
-          printf 'GDB/timeout exit: %s\n' "$rc" | tee -a replay/gdb.log
-          tail -120 replay/gdb.log
-          if grep -Eq 'received signal SIG(SEGV|ABRT|BUS|FPE)' replay/gdb.log; then
-            echo "Real-signal replay reproduced a native crash"
-            exit 1
-          fi
-          if ! grep -q 'DRM xHE-AAC init' replay/gdb.log; then
-            echo "Replay did not reach xHE-AAC initialization; inconclusive"
-            exit 1
-          fi
-          if ! grep -q 'DecOpen' replay/gdb.log; then
-            echo "Replay did not demonstrate successful codec configuration; inconclusive"
-            exit 1
-          fi
-          if [[ $rc != 0 && $rc != 124 ]]; then exit "$rc"; fi
-          echo "xHE-AAC initialization reached; this diagnostic does not certify audio quality"
+          for rate in 48000 24000 12000; do
+            for variant in system full; do
+              export HOME="$(mktemp -d)"
+              unset LD_LIBRARY_PATH
+              if [[ "$variant" == full ]]; then export LD_LIBRARY_PATH="$PWD/fdk-private/lib"; fi
+              log="$PWD/replay/$variant-$rate.log"
+              pcm="$PWD/replay/$variant-$rate.pcm"
+              # run with no arguments: preserve the explicit set args command.
+              # Redirect only the inferior; GDB text stays in the diagnostic log.
+              set +e
+              timeout -k 3s 20s gdb -q -batch -ex 'set pagination off' -ex 'set disable-randomization off' -ex "set args -c 6 --sigsrate 48000 --audsrate 48000 -I - -O - --status-socket $HOME/status.sock < $PWD/replay/iq-$rate.raw > $pcm" -ex run -ex 'thread apply all bt' /usr/bin/dream >"$log" 2>&1
+              rc=$?
+              set -e
+              printf 'GDB/timeout exit: %s\n' "$rc" >>"$log"
+              echo "=== $variant $rate ==="
+              grep -E 'FDK-AAC library|initrec|DRM xHE-AAC init|DecOpen|received signal|^#' "$log" | tail -40 || true
+              if [[ -f "$pcm" ]]; then
+                python3 -c 'import numpy as np,sys; x=np.fromfile(sys.argv[1],dtype="<i2"); print("PCM samples",len(x),"nonzero",np.count_nonzero(x),"peak",int(np.max(np.abs(x.astype(np.int32)))) if len(x) else 0)' "$pcm" | tee -a "$log"
+              fi
+            done
+          done
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          for rate in (48000,24000,12000):
+              base=Path(f'replay/system-{rate}.log').read_text()
+              fixed=Path(f'replay/full-{rate}.log').read_text()
+              if 'DRM xHE-AAC init' in fixed and 'DecOpen' in fixed and not re.search(r'received signal SIG(SEGV|ABRT|BUS|FPE)',fixed) and (m:=re.search(r'nonzero (\d+)',fixed)) and int(m[1])>48000:
+                  print('Full FDK decoded nonzero audio at input rate',rate)
+                  print('System library crash:',bool(re.search(r'received signal SIG(SEGV|ABRT|BUS|FPE)',base)))
+                  break
+          else:
+              raise SystemExit('No real xHE-AAC audio demonstrated: diagnostic incomplete')
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
