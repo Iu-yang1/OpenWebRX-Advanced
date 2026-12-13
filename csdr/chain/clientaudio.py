@@ -138,5 +138,6 @@ class ClientAudioChain(Chain):
         self._updateConverter()
 
     def setNrThreshold(self, nrThreshold: int) -> None:
+        self.nrThreshold = nrThreshold
         if self.converter is not None:
             self.converter.setNrThreshold(nrThreshold)
