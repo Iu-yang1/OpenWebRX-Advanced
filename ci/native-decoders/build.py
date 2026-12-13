@@ -9,6 +9,8 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
+import time
 
 from compat import port_dump978
 
@@ -56,6 +58,15 @@ def adapt(name, source, core):
         raise RuntimeError(f"{name}: upstream Debian recipe missing")
     data = control.read_text()
     if name == "dream":
+        # A live stdin device must never be opened by file-format probes.
+        # SetInputDevice("-") still reaches FileTyper through SetSoundInterface.
+        typer = source / "src/util/FileTyper.cpp"
+        original = typer.read_text()
+        anchor = "FileTyper::type FileTyper::resolve(const string& str)\n{\n"
+        assert original.count(anchor) == 1, "Dream FileTyper source changed"
+        typer.write_text(original.replace(anchor, anchor +
+            "    // stdin is a live sound device, not a file to probe.\n"
+            "    if (str == \"-\") return unrecognised;\n"))
         data = data.replace("qt5-default", "qt5-qmake, qtbase5-dev")
         data = data.replace("libfdk-aac-dev", "libfdk-aac-dev, libspeex-dev, libpulse-dev, libsamplerate0-dev, libfaad-dev, libsndfile1-dev")
         rules = source / "debian/rules"
@@ -77,7 +88,7 @@ def adapt(name, source, core):
         compat.write_text("10\n")
     if not core:
         version = run("dpkg-parsechangelog", "-SVersion", cwd=source, capture=True).strip()
-        run("dch", "--newversion", version + {"dump978": "+advanced.resolute3", "dumpvdl2": "+advanced.resolute2", "dumphfdl": "+advanced.resolute2"}.get(name, "+advanced.resolute1"), "--distribution", "resolute",
+        run("dch", "--newversion", version + {"dream": "+advanced.resolute2", "dump978": "+advanced.resolute3", "dumpvdl2": "+advanced.resolute2", "dumphfdl": "+advanced.resolute2"}.get(name, "+advanced.resolute1"), "--distribution", "resolute",
             "Rebuild pinned upstream source for Ubuntu 26.04 / OpenWebRX-Advanced.", cwd=source)
     # Old CMake projects also need the policy floor when debhelper invokes CMake.
     rules = source / "debian/rules"
@@ -109,6 +120,48 @@ def build(spec, core=False):
              "file": p.name, "sha256": hashlib.sha256(p.read_bytes()).hexdigest()} for p in packages]
 
 
+def smoke_dream_pipe():
+    """Exercise the actual anonymous IQ pipe, not a seekable /dev/zero file."""
+    with tempfile.TemporaryDirectory(prefix="dream-pipe-") as directory:
+        root = Path(directory)
+        status = root / "status.sock"
+        env = {**ENV, "HOME": directory}
+        env.pop("DISPLAY", None)
+        with (root / "dream.stderr").open("w+b") as log:
+            proc = subprocess.Popen(
+                ["dream", "-c", "6", "--sigsrate", "48000",
+                 "--audsrate", "48000", "-I", "-", "-O", "-",
+                 "--status-socket", str(status)],
+                stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                stderr=log, cwd=root, env=env, start_new_session=True)
+            try:
+                fd = proc.stdin.fileno()
+                expected_pipe = os.readlink(f"/proc/self/fd/{fd}")
+                assert expected_pipe.startswith("pipe:["), expected_pipe
+                os.set_blocking(fd, False)
+                sent = 0
+                deadline = time.monotonic() + 10
+                while time.monotonic() < deadline:
+                    assert proc.poll() is None, f"Dream exited early: {proc.returncode}"
+                    # A recycled descriptor (e.g. the status socket) is also a failure.
+                    assert os.readlink(f"/proc/{proc.pid}/fd/0") == expected_pipe, "Dream lost IQ stdin"
+                    try:
+                        sent += os.write(fd, bytes(4096))
+                    except BlockingIOError:
+                        pass
+                    time.sleep(0.02)
+                assert sent >= 48000 * 4 * 2, f"Dream consumed insufficient IQ: {sent} bytes fed"
+                assert status.is_socket(), "Dream status socket not created"
+                print(f"Dream anonymous IQ pipe retained; {sent} bytes fed")
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                proc.wait(timeout=5)
+                proc.stdin.close()
+                log.seek(0)
+                print(log.read().decode(errors="replace"))
+
+
 def smoke(group):
     if group == "dream":
         helptext = subprocess.run(["dream", "--help"], capture_output=True, text=True, timeout=15, check=True)
@@ -117,6 +170,7 @@ def smoke(group):
             assert option in output, option
         linked = run("ldd", shutil.which("dream"), capture=True)
         assert "libfdk-aac" in linked and "not found" not in linked
+        smoke_dream_pipe()
     elif group == "dab":
         run("/usr/bin/python3", "-c", "from pycsdr.modules import Buffer; from pycsdr.types import Format; from csdreti.modules import EtiDecoder, csdreti_version, version; d=EtiDecoder(); d.setMetaWriter(Buffer(Format.CHAR)); d.setServiceIdFilter([0]); print(csdreti_version,version)")
         run("apt-get", "install", "-y", "dablin")
