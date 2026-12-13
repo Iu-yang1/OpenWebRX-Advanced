@@ -27,3 +27,7 @@ package filenames, verify SHA256SUMS and ensure no core library downgrade.
 
 Use the Native decoder packages workflow. Artifacts from failed groups are not
 published as installable bundles. Install only needed groups, not every package.
+
+## Resolute compatibility fixes
+
+Run 49072167679: DumpVDL2 and DumpHFDL need explicit libglib2.0-dev build dependencies. Dump978 requires a Boost.Asio 1.90 API port (io_context, executor strands, resolver results, timer and post APIs). The original source commits remain pinned; changed packages use +advanced.resolute2. The UAT smoke test exercises the executable help and stdin EOF path.

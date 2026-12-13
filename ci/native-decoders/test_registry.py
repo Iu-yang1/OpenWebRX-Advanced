@@ -3,6 +3,8 @@ import json
 from pathlib import Path
 import re
 import unittest
+import tempfile
+from compat import replace_required
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCK = json.loads((ROOT / "ci/native-decoders/sources.json").read_text())
@@ -30,3 +32,15 @@ class TestDecoderRegistry(unittest.TestCase):
 
     def test_builder_parses(self):
         ast.parse((ROOT / "ci/native-decoders/build.py").read_text())
+
+    def test_required_compatibility_anchor(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "source.cc"
+            path.write_text("old")
+            replace_required(path, "old", "new")
+            self.assertEqual(path.read_text(), "new")
+            with self.assertRaises(ValueError):
+                replace_required(path, "old", "new")
+
+    def test_compatibility_module_parses(self):
+        ast.parse((ROOT / "ci/native-decoders/compat.py").read_text())

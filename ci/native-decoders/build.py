@@ -10,6 +10,8 @@ import subprocess
 import sys
 import tarfile
 
+from compat import port_dump978
+
 ROOT = Path(__file__).resolve().parents[2]
 LOCK = json.loads((ROOT / "ci/native-decoders/sources.json").read_text())
 WORK = ROOT / "native-build"
@@ -64,13 +66,18 @@ def adapt(name, source, core):
         assert version == LOCK["target"]["csdr"], (name, version)
     if name == "csdr":
         data = data.replace("Build-Depends:", "Build-Depends: cmake, pkg-config,")
+    if name in ("dumpvdl2", "dumphfdl"):
+        data = data.replace("Build-Depends:", "Build-Depends: libglib2.0-dev,")
+    if name == "dump978":
+        port_dump978(source)
+        data = data.replace("libboost-system-dev, ", "")
     control.write_text(data)
     compat = source / "debian/compat"
     if compat.is_file() and int(compat.read_text().strip()) < 10:
         compat.write_text("10\n")
     if not core:
         version = run("dpkg-parsechangelog", "-SVersion", cwd=source, capture=True).strip()
-        run("dch", "--newversion", version + "+advanced.resolute1", "--distribution", "resolute",
+        run("dch", "--newversion", version + ("+advanced.resolute2" if name in ("dump978", "dumpvdl2", "dumphfdl") else "+advanced.resolute1"), "--distribution", "resolute",
             "Rebuild pinned upstream source for Ubuntu 26.04 / OpenWebRX-Advanced.", cwd=source)
     # Old CMake projects also need the policy floor when debhelper invokes CMake.
     rules = source / "debian/rules"
@@ -125,7 +132,14 @@ def smoke(group):
         for executable in ("acarsdec", "dumpvdl2", "dumphfdl"):
             assert shutil.which(executable), executable
     elif group == "uat":
-        assert shutil.which("dump978")
+        executable = shutil.which("dump978") or shutil.which("dump978-fa")
+        assert executable, "UAT executable missing"
+        result = subprocess.run([executable, "--help"], capture_output=True, text=True, timeout=10)
+        assert result.returncode in (0, 64), result.stderr
+        assert "--stdin" in result.stderr + result.stdout
+        assert "--raw-port" in result.stderr + result.stdout
+        result = subprocess.run([executable, "--stdin", "--format", "CS16", "--raw-stdout"], input=b"", capture_output=True, timeout=10)
+        assert result.returncode == 0, result.stderr
     elif group == "data":
         assert shutil.which("multimon-ng")
         run("/usr/bin/python3", "-c", "import js8py")

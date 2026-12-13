@@ -1,0 +1,59 @@
+"""Source adaptations for Boost.Asio 1.90 in the pinned dump978 tree."""
+from pathlib import Path
+
+
+def replace_required(path, before, after):
+    content = path.read_text()
+    if before not in content:
+        raise ValueError(f"{path.name}: upstream compatibility anchor missing: {before}")
+    path.write_text(content.replace(before, after))
+
+
+def port_dump978(source: Path):
+    # The old io_service typedef and resolver query API were removed in Asio.
+    # Preserve the original event-loop and strand semantics.
+    for path in sorted([*source.glob("*.h"), *source.glob("*.cc")]):
+        content = path.read_text()
+        new = content.replace("boost/asio/io_service.hpp", "boost/asio/io_context.hpp")
+        new = new.replace("asio::io_service::strand", "asio::strand<boost::asio::io_context::executor_type>")
+        new = new.replace("asio::io_service", "asio::io_context")
+        new = new.replace("strand_(service)", "strand_(boost::asio::make_strand(service))")
+        new = new.replace("strand_.wrap(", "boost::asio::bind_executor(strand_, ")
+        new = new.replace("strand_.dispatch(", "boost::asio::dispatch(strand_, ")
+        new = new.replace("service_.post(", "boost::asio::post(service_, ")
+        new = new.replace(".expires_from_now(", ".expires_after(")
+        if new != content:
+            # Add declarations explicitly rather than relying on transitive headers.
+            new = "#include <boost/asio.hpp>\n" + new
+            path.write_text(new)
+
+    # Keep the resolver results alive for the complete asynchronous retry chain.
+    replace_required(source / "socket_input.h",
+        "boost::asio::ip::tcp::resolver::iterator next_endpoint_;",
+        "boost::asio::ip::tcp::resolver::results_type endpoints_;\n"
+        "        boost::asio::ip::tcp::resolver::results_type::const_iterator next_endpoint_;")
+    replace_required(source / "socket_input.cc",
+        "    tcp::resolver::query query(host_, port_or_service_);\n"
+        "    resolver_.async_resolve(query, [this, self](const boost::system::error_code &ec, tcp::resolver::iterator it) {",
+        "    resolver_.async_resolve(host_, port_or_service_, [this, self](const boost::system::error_code &ec, tcp::resolver::results_type results) {")
+    replace_required(source / "socket_input.cc", "next_endpoint_ = it;",
+        "endpoints_ = std::move(results);\n            next_endpoint_ = endpoints_.begin();")
+    replace_required(source / "socket_input.cc", "next_endpoint_ == tcp::resolver::iterator()",
+        "next_endpoint_ == endpoints_.end()")
+    replace_required(source / "socket_input.cc", "tcp::endpoint endpoint = *next_endpoint_++;",
+        "tcp::endpoint endpoint = (next_endpoint_++)->endpoint();")
+    replace_required(source / "dump978_main.cc",
+        "            tcp::resolver::query query(l.host, l.port, tcp::resolver::query::passive);\n"
+        "            boost::system::error_code ec;\n\n"
+        "            bool success = false;\n"
+        "            tcp::resolver::iterator end;\n"
+        "            for (auto i = resolver.resolve(query, ec); i != end; ++i) {\n"
+        "                const auto &endpoint = i->endpoint();",
+        "            boost::system::error_code ec;\n"
+        "            auto endpoints = resolver.resolve(l.host, l.port, tcp::resolver::passive, ec);\n\n"
+        "            bool success = false;\n"
+        "            for (const auto &entry : endpoints) {\n"
+        "                const auto endpoint = entry.endpoint();")
+    # Asio and Boost.System no longer need a separately linked libboost_system.
+    replace_required(source / "Makefile", "-std=c++11", "-std=c++17")
+    replace_required(source / "Makefile", "-lboost_system ", "")
