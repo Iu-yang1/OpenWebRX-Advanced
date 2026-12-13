@@ -31,3 +31,5 @@ published as installable bundles. Install only needed groups, not every package.
 ## Resolute compatibility fixes
 
 Run 49072167679: DumpVDL2 and DumpHFDL need explicit libglib2.0-dev build dependencies. Dump978 requires a Boost.Asio 1.90 API port (io_context, executor strands, resolver results, timer and post APIs). The original source commits remain pinned; changed packages use +advanced.resolute2. The UAT smoke test exercises the executable help and stdin EOF path.
+
+Run 49072692122: aviation passed. Dump978 reached Stratux serial compilation but the prepended Asio header initialized glibc feature macros before the source's definitions. Preserve the first include location and header guards, use guarded _DEFAULT_SOURCE, and remove obsolete _BSD_SOURCE. Keep -Werror and hardware flow control. Dump978 rebuild version: +advanced.resolute3.

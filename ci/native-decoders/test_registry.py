@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 import unittest
 import tempfile
-from compat import replace_required
+from compat import insert_asio_include, replace_required
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCK = json.loads((ROOT / "ci/native-decoders/sources.json").read_text())
@@ -44,3 +44,16 @@ class TestDecoderRegistry(unittest.TestCase):
 
     def test_compatibility_module_parses(self):
         ast.parse((ROOT / "ci/native-decoders/compat.py").read_text())
+
+    def test_asio_include_preserves_feature_macros(self):
+        source = ("// Stratux serial flow control\n"
+                  "#ifndef _DEFAULT_SOURCE\n#define _DEFAULT_SOURCE 1\n#endif\n"
+                  '#include "stratux_serial.h"\n')
+        result = insert_asio_include(source)
+        self.assertEqual(result, source.replace(
+            '#include "stratux_serial.h"',
+            '#include <boost/asio.hpp>\n#include "stratux_serial.h"'))
+        header = "#ifndef SAMPLE_H\n#define SAMPLE_H\n#include <memory>\n#endif\n"
+        self.assertEqual(insert_asio_include(header),
+                         header.replace("#include <memory>",
+                                        "#include <boost/asio.hpp>\n#include <memory>"))

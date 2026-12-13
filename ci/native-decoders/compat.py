@@ -9,7 +9,20 @@ def replace_required(path, before, after):
     path.write_text(content.replace(before, after))
 
 
+def insert_asio_include(content):
+    """Keep feature-test macros and header guards ahead of system headers."""
+    lines = content.splitlines(keepends=True)
+    first_include = next(i for i, line in enumerate(lines) if line.lstrip().startswith("#include "))
+    lines.insert(first_include, "#include <boost/asio.hpp>\n")
+    return "".join(lines)
+
+
 def port_dump978(source: Path):
+    # glibc requires feature-test macros before the first system header.
+    # _BSD_SOURCE is obsolete; _DEFAULT_SOURCE retains termios hardware flow control.
+    replace_required(source / "stratux_serial.cc",
+        "#define _DEFAULT_SOURCE\n#define _BSD_SOURCE",
+        "#ifndef _DEFAULT_SOURCE\n#define _DEFAULT_SOURCE 1\n#endif")
     # The old io_service typedef and resolver query API were removed in Asio.
     # Preserve the original event-loop and strand semantics.
     for path in sorted([*source.glob("*.h"), *source.glob("*.cc")]):
@@ -24,7 +37,7 @@ def port_dump978(source: Path):
         new = new.replace(".expires_from_now(", ".expires_after(")
         if new != content:
             # Add declarations explicitly rather than relying on transitive headers.
-            new = "#include <boost/asio.hpp>\n" + new
+            new = insert_asio_include(new)
             path.write_text(new)
 
     # Keep the resolver results alive for the complete asynchronous retry chain.
