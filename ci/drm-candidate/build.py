@@ -72,13 +72,14 @@ def adapt(source, adapter):
         '\t\tif (GetStringArgument(argc, argv, i, "--status-socket", "--status-socket", strArgument)) {\n'
         '\t\t\tPut("command", "status-socket", strArgument);\n\t\t\tcontinue;\n\t\t}\n\n'
         '\t\t/* Help (usage) flag ------------------------------------------------ */')
-    replace(settings,'\t\t"  -I <s>, --snddevin <s>      set sound in device\\n"',
+    replace(settings,'\t\t"  -I <s>, --snddevin <s>       set sound in device\\n"',
         '\t\t"  --status-socket <s>          Unix domain status socket\\n"\n'
-        '\t\t"  -I <s>, --snddevin <s>      set sound in device\\n"')
+        '\t\t"  -I <s>, --snddevin <s>       set sound in device\\n"')
     main=source/"src/main.cpp"
     replace(main,'#include "util/Settings.h"','#include "util/Settings.h"\n#include "util/StatusBroadcast.h"')
-    replace(main,"        ERunState eRunState = RESTART;",
-        '''        CStatusBroadcast owrxStatus;
+    replace(main,"#endif\n        ERunState eRunState = RESTART;",
+        '''#endif
+        CStatusBroadcast owrxStatus;
         const string path = Settings.Get("command", "status-socket", string());
         if (!path.empty() && !owrxStatus.Start(&DRMReceiver, path)) {
             cerr << "Cannot open requested DRM status socket" << endl;
