@@ -18,6 +18,7 @@ from stream_probe import probe_stream, probe_nrsc5, probe_codecserver
 from extra_recipes import prepare_extra_recipe
 from dream_audio import port_dream_audio
 from dream_xhe import port_xhe_framing
+from dream_pcm_probe import port_dream_pcm_probe, RESAMPLER_TEST
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCK = json.loads((ROOT / "ci/native-decoders/sources.json").read_text())
@@ -66,6 +67,7 @@ def adapt(name, source, core):
     if name == "dream":
         port_dream_audio(source)
         port_xhe_framing(source)
+        port_dream_pcm_probe(source)
         # A live stdin device must never be opened by file-format probes.
         # SetInputDevice("-") still reaches FileTyper through SetSoundInterface.
         typer = source / "src/util/FileTyper.cpp"
@@ -112,7 +114,7 @@ def adapt(name, source, core):
         compat.write_text("10\n")
     if not core:
         version = run("dpkg-parsechangelog", "-SVersion", cwd=source, capture=True).strip()
-        run("dch", "--newversion", version + {"msk144decoder": "+advanced.resolute2", "rade": "+advanced.resolute2", "dream": "+advanced.resolute4", "dump1090": "+advanced.resolute4", "digiham": "+advanced.resolute2", "dxlaprs-lora": "+advanced.resolute2", "dump978": "+advanced.resolute3", "dumpvdl2": "+advanced.resolute2", "dumphfdl": "+advanced.resolute2"}.get(name, "+advanced.resolute1"), "--distribution", "resolute",
+        run("dch", "--newversion", version + {"msk144decoder": "+advanced.resolute2", "rade": "+advanced.resolute2", "dream": "+advanced.resolute5", "dump1090": "+advanced.resolute4", "digiham": "+advanced.resolute2", "dxlaprs-lora": "+advanced.resolute2", "dump978": "+advanced.resolute3", "dumpvdl2": "+advanced.resolute2", "dumphfdl": "+advanced.resolute2"}.get(name, "+advanced.resolute1"), "--distribution", "resolute",
             "Rebuild pinned upstream source for Ubuntu 26.04 / OpenWebRX-Advanced.", cwd=source)
     # Old CMake projects also need the policy floor when debhelper invokes CMake.
     rules = source / "debian/rules"
@@ -244,6 +246,18 @@ def smoke_dream_audio():
         }, indent=2) + "\n")
 
 
+def smoke_dream_resampler():
+    source = WORK / "dream/source/src"
+    with tempfile.TemporaryDirectory(prefix="dream-speex-") as tmp:
+        test = Path(tmp) / "resample.cpp"
+        exe = Path(tmp) / "resample"
+        test.write_text(RESAMPLER_TEST)
+        run("g++", "-std=c++17", "-O2", "-DHAVE_STDINT_H=1",
+            "-I", str(source), str(test), str(source / "resample/speexresampler.cpp"),
+            "-lspeexdsp", "-o", str(exe))
+        run(str(exe))
+
+
 def smoke(group):
     if group == "dream":
         helptext = subprocess.run(["dream", "--help"], capture_output=True, text=True, timeout=15, check=True)
@@ -253,6 +267,7 @@ def smoke(group):
         linked = run("ldd", shutil.which("dream"), capture=True)
         assert "libfdk-aac" in linked and "not found" not in linked
         smoke_dream_pipe()
+        smoke_dream_resampler()
         smoke_dream_audio()
     elif group == "dab":
         run("/usr/bin/python3", "-c", "from pycsdr.modules import Buffer; from pycsdr.types import Format; from csdreti.modules import EtiDecoder, csdreti_version, version; d=EtiDecoder(); d.setMetaWriter(Buffer(Format.CHAR)); d.setServiceIdFilter([0]); print(csdreti_version,version)")
