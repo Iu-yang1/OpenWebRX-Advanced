@@ -1,0 +1,146 @@
+"""Streaming receiver interference suppression using native NumPy/SciPy kernels.
+
+NB is complex IF (after decimation, before channel filtering).
+Manual notch and ANF are real mono audio filters, before resampling/encoding.
+"""
+import math
+import threading
+import logging
+
+import numpy as np
+from scipy.signal import iirnotch, lfilter
+
+from csdr.module import ThreadModule
+from pycsdr.types import Format
+
+logger = logging.getLogger(__name__)
+
+
+def blank_impulses(samples, threshold_db):
+    """Median magnitude reference; blank isolated samples above the amplitude ratio."""
+    magnitude = np.abs(samples)
+    reference = float(np.median(magnitude))
+    if reference <= np.finfo(np.float32).tiny:
+        return samples.copy()
+    return np.where(magnitude > reference * 10 ** (threshold_db / 20), 0, samples).astype(np.complex64)
+
+
+class AudioNotches:
+    """Stateful IIR notch filters; ANF detects persistent narrow spectral peaks."""
+    def __init__(self, rate):
+        self.rate = rate
+        self.manual = ()
+        self.auto = False
+        self.width = 50
+        self.filters = {}
+        self.history = np.empty(0, dtype=np.float32)
+        self.candidate = None
+        self.hits = 0
+        self.auto_frequency = None
+        self.fft_size = max(256, int(rate * 0.25))
+
+    def configure(self, manual, auto, width):
+        self.manual = tuple(manual)
+        self.width = width
+        if self.auto != auto:
+            self.history = np.empty(0, dtype=np.float32)
+            self.candidate = None
+            self.hits = 0
+            self.auto_frequency = None
+        self.auto = auto
+
+    def _detect(self, samples):
+        self.history = np.concatenate((self.history, samples))
+        while self.history.size >= self.fft_size:
+            block = self.history[:self.fft_size]
+            self.history = self.history[self.fft_size:]
+            spectrum = np.abs(np.fft.rfft(block * np.hanning(self.fft_size))) ** 2
+            resolution = self.rate / self.fft_size
+            first = max(2, int(math.ceil(100 / resolution)))
+            last = min(len(spectrum) - 2, int(0.45 * self.rate / resolution))
+            if last <= first:
+                continue
+            band = spectrum[first:last]
+            peak = first + int(np.argmax(band))
+            floor = float(np.median(band))
+            # 20 dB prominence and concentration within three bins.
+            local = float(np.sum(spectrum[peak-1:peak+2]))
+            total = float(np.sum(band))
+            frequency = peak * resolution
+            if total > 0 and spectrum[peak] > max(floor * 100, 1e-20) and local > total * 0.12:
+                if self.candidate is not None and abs(frequency-self.candidate) <= 2*resolution:
+                    self.hits += 1
+                else:
+                    self.candidate, self.hits = frequency, 1
+                if self.hits >= 3:
+                    if self.auto_frequency is None or abs(self.auto_frequency-frequency) > 2*resolution:
+                        self.auto_frequency = frequency
+            else:
+                self.hits = 0
+                self.candidate = None
+                self.auto_frequency = None
+
+    def process(self, samples):
+        if self.auto:
+            self._detect(samples)
+        targets = list(self.manual)
+        if self.auto and self.auto_frequency is not None and all(abs(f-self.auto_frequency)>self.width for f in targets):
+            targets.append(self.auto_frequency)
+        keys = [(float(f), float(self.width)) for f in targets if 0 < f < self.rate / 2]
+        self.filters = {key: self.filters[key] for key in keys if key in self.filters}
+        result = samples
+        for key in dict.fromkeys(keys):
+            if key not in self.filters:
+                f, width = key
+                b, a = iirnotch(f, max(0.1, f / width), fs=self.rate)
+                self.filters[key] = (b, a, np.zeros(2))
+            b, a, zi = self.filters[key]
+            result, zi = lfilter(b, a, result, zi=zi)
+            self.filters[key] = b, a, zi
+        return result.astype(np.float32, copy=False)
+
+
+class InterferenceModule(ThreadModule):
+    """PyCSDR buffer adapter; one native sample block in, same sample count out."""
+    def __init__(self, format, rate, config):
+        super().__init__()
+        self.format = format
+        self.rate = rate
+        self.config = config
+        self.lock = threading.Lock()
+        self.engine = AudioNotches(rate) if format == Format.FLOAT else None
+
+    def getInputFormat(self):
+        return self.format
+
+    def getOutputFormat(self):
+        return self.format
+
+    def configure(self, config):
+        with self.lock:
+            self.config = config
+
+    def run(self):
+        dtype = np.float32 if self.format == Format.FLOAT else np.complex64
+        while self.doRun:
+            reader, writer = self.reader, self.writer
+            if reader is None or writer is None:
+                break
+            try:
+                data = reader.read()
+                if data is None or not len(data):
+                    break
+                samples = np.frombuffer(data, dtype=dtype)
+                with self.lock:
+                    config = self.config
+                if self.engine is None:
+                    output = blank_impulses(samples, config["threshold_db"]) if config["enabled"] else samples
+                else:
+                    self.engine.configure(config["frequencies"], config["auto"], config["width"])
+                    output = self.engine.process(samples)
+                if self.doRun:
+                    writer.write(output.tobytes())
+            except (BrokenPipeError, ValueError):
+                if self.doRun:
+                    logger.exception("Interference DSP stream ended")
+                break
