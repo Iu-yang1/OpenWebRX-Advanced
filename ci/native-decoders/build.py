@@ -16,6 +16,7 @@ import urllib.request
 from compat import port_dump978, replace_required, port_dump1090, port_digiham
 from stream_probe import probe_stream, probe_nrsc5, probe_codecserver
 from extra_recipes import prepare_extra_recipe
+from dream_audio import port_dream_audio
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCK = json.loads((ROOT / "ci/native-decoders/sources.json").read_text())
@@ -62,6 +63,7 @@ def adapt(name, source, core):
         raise RuntimeError(f"{name}: upstream Debian recipe missing")
     data = control.read_text()
     if name == "dream":
+        port_dream_audio(source)
         # A live stdin device must never be opened by file-format probes.
         # SetInputDevice("-") still reaches FileTyper through SetSoundInterface.
         typer = source / "src/util/FileTyper.cpp"
@@ -108,7 +110,7 @@ def adapt(name, source, core):
         compat.write_text("10\n")
     if not core:
         version = run("dpkg-parsechangelog", "-SVersion", cwd=source, capture=True).strip()
-        run("dch", "--newversion", version + {"msk144decoder": "+advanced.resolute2", "rade": "+advanced.resolute2", "dream": "+advanced.resolute2", "dump1090": "+advanced.resolute4", "digiham": "+advanced.resolute2", "dxlaprs-lora": "+advanced.resolute2", "dump978": "+advanced.resolute3", "dumpvdl2": "+advanced.resolute2", "dumphfdl": "+advanced.resolute2"}.get(name, "+advanced.resolute1"), "--distribution", "resolute",
+        run("dch", "--newversion", version + {"msk144decoder": "+advanced.resolute2", "rade": "+advanced.resolute2", "dream": "+advanced.resolute3", "dump1090": "+advanced.resolute4", "digiham": "+advanced.resolute2", "dxlaprs-lora": "+advanced.resolute2", "dump978": "+advanced.resolute3", "dumpvdl2": "+advanced.resolute2", "dumphfdl": "+advanced.resolute2"}.get(name, "+advanced.resolute1"), "--distribution", "resolute",
             "Rebuild pinned upstream source for Ubuntu 26.04 / OpenWebRX-Advanced.", cwd=source)
     # Old CMake projects also need the policy floor when debhelper invokes CMake.
     rules = source / "debian/rules"
@@ -185,6 +187,61 @@ def smoke_dream_pipe():
                 print(log.read().decode(errors="replace"))
 
 
+def smoke_dream_audio():
+    """Real recorded AAC+SBR regression using full FDK, never the stripped Ubuntu codec."""
+    # The fixture's name is misleading: RSCI playback identifies AAC+SBR.
+    capture = WORK / "dream/source/test_data/drm-XHE-AAC-iq.rec"
+    assert hashlib.sha256(capture.read_bytes()).hexdigest() == "2920daaf3bcb75322586d3ac8db5ebce62fed5a62f39f43881290b9be85cb633"
+    with capture.open("rb") as f:
+        assert f.read(4) == b"fio_"
+    _, source = checkout(("fdk-aac-reference", "mstorsjo/fdk-aac", "716f4394641d53f0d79c9ddac3fa93b03a49f278"))
+    build_dir = source.parent / "build"
+    prefix = source.parent / "private"
+    run("cmake", "-S", str(source), "-B", str(build_dir),
+        "-DCMAKE_BUILD_TYPE=Release", "-DBUILD_SHARED_LIBS=ON",
+        "-DCMAKE_INSTALL_LIBDIR=lib", f"-DCMAKE_INSTALL_PREFIX={prefix}")
+    run("cmake", "--build", str(build_dir), "-j2")
+    run("cmake", "--install", str(build_dir))
+    with tempfile.TemporaryDirectory(prefix="dream-audio-") as tmp:
+        root = Path(tmp)
+        env = {**ENV, "HOME": tmp, "LD_LIBRARY_PATH": str(prefix / "lib")}
+        env.pop("DISPLAY", None)
+        linkage = subprocess.check_output(["ldd", shutil.which("dream")], env=env, text=True)
+        assert str(prefix / "lib/libfdk-aac.so.2") in linkage, linkage
+        pcm = root / "audio.pcm"
+        log = root / "stderr.log"
+        with pcm.open("wb") as audio, log.open("wb") as stderr:
+            proc = subprocess.Popen(["dream", "-f", str(capture), "--audsrate", "48000",
+                "-O", "-", "--status-socket", str(root / "status.sock")],
+                stdin=subprocess.DEVNULL, stdout=audio, stderr=stderr, env=env, cwd=root)
+            try:
+                rc = proc.wait(timeout=18)
+                assert rc == 0, f"Dream real-signal replay exited {rc}"
+            except subprocess.TimeoutExpired:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+        message = log.read_text(errors="replace")
+        print(message[-12000:])
+        assert "DecOpen" in message and "DRM PCM:" in message, "AAC decode did not reach real PCM"
+        import array
+        samples = array.array("h")
+        samples.frombytes(pcm.read_bytes())
+        nonzero = sum(x != 0 for x in samples)
+        print(f"Real AAC+SBR RSCI replay: {len(samples)} PCM samples, {nonzero} nonzero")
+        assert nonzero > 48000, "No usable PCM from the real AAC fixture"
+        # Full FDK is an isolated reference in CI; the existing station
+        # private library is still needed until runtime packaging is settled.
+        (DIST / "dream-audio-report.json").write_text(json.dumps({
+            "fixture": "AAC+SBR RSCI", "full_fdk": "2.0.3",
+            "samples": len(samples), "nonzero": nonzero,
+            "xhe_live_rf": "pending station retest"
+        }, indent=2) + "\n")
+
+
 def smoke(group):
     if group == "dream":
         helptext = subprocess.run(["dream", "--help"], capture_output=True, text=True, timeout=15, check=True)
@@ -194,6 +251,7 @@ def smoke(group):
         linked = run("ldd", shutil.which("dream"), capture=True)
         assert "libfdk-aac" in linked and "not found" not in linked
         smoke_dream_pipe()
+        smoke_dream_audio()
     elif group == "dab":
         run("/usr/bin/python3", "-c", "from pycsdr.modules import Buffer; from pycsdr.types import Format; from csdreti.modules import EtiDecoder, csdreti_version, version; d=EtiDecoder(); d.setMetaWriter(Buffer(Format.CHAR)); d.setServiceIdFilter([0]); print(csdreti_version,version)")
         run("apt-get", "install", "-y", "dablin")
