@@ -10,7 +10,7 @@ import logging
 import numpy as np
 from scipy.signal import iirnotch, lfilter
 
-from csdr.module import ThreadModule
+from csdr.module import Module
 from pycsdr.types import Format
 
 logger = logging.getLogger(__name__)
@@ -20,8 +20,7 @@ def blank_impulses(samples, threshold_db):
     """Median magnitude reference; blank isolated samples above the amplitude ratio."""
     magnitude = np.abs(samples)
     reference = float(np.median(magnitude))
-    if reference <= np.finfo(np.float32).tiny:
-        return samples.copy()
+    reference = max(reference, 1e-12)
     return np.where(magnitude > reference * 10 ** (threshold_db / 20), 0, samples).astype(np.complex64)
 
 
@@ -100,7 +99,7 @@ class AudioNotches:
         return result.astype(np.float32, copy=False)
 
 
-class InterferenceModule(ThreadModule):
+class InterferenceModule(Module):
     """PyCSDR buffer adapter; one native sample block in, same sample count out."""
     def __init__(self, format, rate, config):
         super().__init__()
@@ -108,6 +107,9 @@ class InterferenceModule(ThreadModule):
         self.rate = rate
         self.config = config
         self.lock = threading.Lock()
+        self.lifecycle = threading.RLock()
+        self.worker = None
+        self.halt = threading.Event()
         self.engine = AudioNotches(rate) if format == Format.FLOAT else None
 
     def getInputFormat(self):
@@ -120,9 +122,45 @@ class InterferenceModule(ThreadModule):
         with self.lock:
             self.config = config
 
+    def _halt(self):
+        if self.worker is not None:
+            self.halt.set()
+            if self.reader is not None:
+                self.reader.stop()
+            self.worker.join()
+            self.worker = None
+
+    def _start(self):
+        if self.reader is not None and self.writer is not None:
+            self.reader.resume()
+            self.halt.clear()
+            self.worker = threading.Thread(target=self.run, name="interference-dsp")
+            self.worker.start()
+
+    def setReader(self, reader):
+        with self.lifecycle:
+            if self.reader is reader:
+                return
+            self._halt()
+            super().setReader(reader)
+            self._start()
+
+    def setWriter(self, writer):
+        with self.lifecycle:
+            if self.writer is writer:
+                return
+            self._halt()
+            super().setWriter(writer)
+            self._start()
+
+    def stop(self):
+        with self.lifecycle:
+            self._halt()
+            super().stop()
+
     def run(self):
         dtype = np.float32 if self.format == Format.FLOAT else np.complex64
-        while self.doRun:
+        while not self.halt.is_set():
             reader, writer = self.reader, self.writer
             if reader is None or writer is None:
                 break
@@ -130,7 +168,7 @@ class InterferenceModule(ThreadModule):
                 data = reader.read()
                 if data is None or not len(data):
                     break
-                samples = np.frombuffer(data, dtype=dtype)
+                samples = np.frombuffer(data, dtype=dtype).copy()
                 with self.lock:
                     config = self.config
                 if self.engine is None:
@@ -138,9 +176,15 @@ class InterferenceModule(ThreadModule):
                 else:
                     self.engine.configure(config["frequencies"], config["auto"], config["width"])
                     output = self.engine.process(samples)
-                if self.doRun:
-                    writer.write(output.tobytes())
+                for start in range(0, len(output), 4096):
+                    payload = output[start:start+4096].tobytes()
+                    while not self.halt.is_set():
+                        try:
+                            writer.write(payload)
+                            break
+                        except BufferError:
+                            self.halt.wait(0.002)
             except (BrokenPipeError, ValueError):
-                if self.doRun:
+                if not self.halt.is_set():
                     logger.exception("Interference DSP stream ended")
                 break
