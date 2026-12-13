@@ -9,14 +9,16 @@ class GpuWaterfall {
         const gl = this.gl = this.canvas.getContext("webgl2", {alpha: false, antialias: false, depth: false});
         if (!gl) throw new Error("WebGL2 unavailable");
         this.width = width;
+        this.container = container;
         this.height = Math.max(1, Math.ceil(container.clientHeight));
         const limit = gl.getParameter(gl.MAX_TEXTURE_SIZE);
         const viewport = gl.getParameter(gl.MAX_VIEWPORT_DIMS);
-        if (width > limit || this.height > limit || width > viewport[0] || this.height > viewport[1]) {
+        if (width > limit || this.height > limit || this.height > viewport[1]) {
             gl.getExtension("WEBGL_lose_context")?.loseContext();
             throw new Error("FFT exceeds GPU texture/viewport limits");
         }
-        this.canvas.width = width;
+        this.maxViewportWidth = viewport[0];
+        this.canvas.width = this.getDisplayWidth();
         this.canvas.height = this.height;
         this.next = 0;
         this.count = 0;
@@ -44,11 +46,14 @@ class GpuWaterfall {
         uniform int height;
         uniform int nextRow;
         uniform int count;
+        uniform int fftWidth;
+        uniform int displayWidth;
         out vec4 color;
         void main() {
             int age = height - 1 - int(gl_FragCoord.y);
             int row = (nextRow - 1 - age + height) % height;
-            color = age < count ? texelFetch(rows, ivec2(int(gl_FragCoord.x), row), 0) : vec4(0,0,0,1);
+            int bin = min(fftWidth - 1, int(gl_FragCoord.x * float(fftWidth) / float(displayWidth)));
+            color = age < count ? texelFetch(rows, ivec2(bin, row), 0) : vec4(0,0,0,1);
         }`);
         const program = this.program = gl.createProgram();
         gl.attachShader(program, vertex);
@@ -65,10 +70,12 @@ class GpuWaterfall {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
         if (gl.getError() !== gl.NO_ERROR) throw new Error("WebGL texture allocation failed");
         this.locations = {};
-        for (const name of ["height", "nextRow", "count", "rows"]) this.locations[name] = gl.getUniformLocation(program, name);
+        for (const name of ["height", "nextRow", "count", "rows", "fftWidth", "displayWidth"]) this.locations[name] = gl.getUniformLocation(program, name);
         gl.uniform1i(this.locations.height, this.height);
         gl.uniform1i(this.locations.rows, 0);
-        gl.viewport(0, 0, width, this.height);
+        gl.uniform1i(this.locations.fftWidth, width);
+        gl.uniform1i(this.locations.displayWidth, this.canvas.width);
+        gl.viewport(0, 0, this.canvas.width, this.height);
         this.canvas.addEventListener("webglcontextlost", (e) => {
             e.preventDefault();
             if (!this.closed) onFailure();
@@ -86,6 +93,10 @@ class GpuWaterfall {
         }
         container.appendChild(this.canvas);
         this.present();
+    }
+    getDisplayWidth() {
+        return Math.max(1, Math.min(this.width, this.maxViewportWidth,
+            Math.ceil(this.container.clientWidth * (window.devicePixelRatio || 1))));
     }
     disableWorker() {
         if (!this.worker) return;
@@ -130,6 +141,12 @@ class GpuWaterfall {
     }
     present() {
         const gl = this.gl;
+        const displayWidth = this.getDisplayWidth();
+        if (this.canvas.width !== displayWidth) {
+            this.canvas.width = displayWidth;
+            gl.viewport(0, 0, displayWidth, this.height);
+        }
+        gl.uniform1i(this.locations.displayWidth, displayWidth);
         gl.uniform1i(this.locations.nextRow, this.next);
         gl.uniform1i(this.locations.count, this.count);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
