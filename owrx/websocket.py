@@ -6,9 +6,10 @@ from multiprocessing import Pipe
 import select
 import socket
 import threading
+import time
 from abc import ABC, abstractmethod
 from datetime import datetime
-from ssl import SSLWantReadError
+from ssl import SSLWantReadError, SSLWantWriteError
 
 import logging
 
@@ -128,8 +129,9 @@ class WebSocketConnection(object):
 
         # string-type messages are sent as text frames
         if type(data) == str:
-            header = self.get_header(len(data), OPCODE_TEXT_MESSAGE)
-            data_to_send = header + data.encode("utf-8")
+            payload = data.encode("utf-8")
+            header = self.get_header(len(payload), OPCODE_TEXT_MESSAGE)
+            data_to_send = header + payload
         # anything else as binary
         else:
             header = self.get_header(len(data), OPCODE_BINARY_MESSAGE)
@@ -138,38 +140,47 @@ class WebSocketConnection(object):
         return self._sendBytes(data_to_send)
 
     def _sendBytes(self, data_to_send):
-        def chunks(input, n):
-            """Yield successive n-sized chunks from input."""
-            for i in range(0, len(input), n):
-                yield input[i: i + n]
-
+        # The HTTP upgrade has completed; write directly to the nonblocking socket.
+        # Unlike SocketIO.write/sendall, send() reports partial progress.
         with self.sendLock:
             if self.socketError:
-                logger.warning("_sendBytes() after socket error, ignoring")
-            else:
-                try:
-                    for chunk in chunks(data_to_send, 1024):
-                        (_, write, _) = select.select([], [self.handler.wfile], [], 10)
-                        if self.handler.wfile in write:
-                            written = self.handler.wfile.write(chunk)
-                            if written != len(chunk):
-                                logger.error("incomplete write! closing socket!")
-                                self.close(socketError=True)
-                                break
-                        else:
-                            logger.debug("socket not returned from select; closing")
-                            self.close(socketError=True)
-                            break
-                # these exception happen when the socket is closed
-                except OSError:
-                    logger.exception("OSError while writing data")
-                    self.close(socketError=True)
-                except ValueError:
-                    logger.exception("ValueError while writing data")
-                    self.close(socketError=True)
-
-        # if socked closed, we failed to send
-        return self.open
+                return False
+            sock = self.handler.connection
+            remaining = memoryview(data_to_send)
+            deadline = time.monotonic() + 10
+            want_read = False
+            try:
+                while remaining:
+                    timeout = deadline - time.monotonic()
+                    if timeout <= 0:
+                        raise TimeoutError("WebSocket write stalled")
+                    if want_read:
+                        readable, _, _ = select.select([sock], [], [], timeout)
+                        ready = readable
+                    else:
+                        _, writable, _ = select.select([], [sock], [], timeout)
+                        ready = writable
+                    if not ready:
+                        raise TimeoutError("WebSocket write stalled")
+                    try:
+                        written = sock.send(remaining)
+                    except SSLWantReadError:
+                        want_read = True
+                        continue
+                    except (SSLWantWriteError, BlockingIOError):
+                        want_read = False
+                        continue
+                    except InterruptedError:
+                        continue
+                    if written <= 0:
+                        raise ConnectionError("WebSocket socket closed during write")
+                    remaining = remaining[written:]
+                    deadline = time.monotonic() + 10
+                    want_read = False
+            except (OSError, ValueError):
+                logger.exception("WebSocket write failed")
+                self.close(socketError=True)
+        return self.open and not self.socketError
 
     def interrupt(self):
         if self.interruptPipeSend is None:
