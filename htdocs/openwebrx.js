@@ -888,6 +888,8 @@ function on_ws_recv(evt) {
                     case "config":
                         var config = json['value'];
 
+                        if ('agc_profiles' in config) UI.setAgcProfiles(config.agc_profiles);
+
                         // Configure waterfall min/max levels, etc
                         Waterfall.configure(config);
 
@@ -1028,6 +1030,10 @@ function on_ws_recv(evt) {
                         setSmeterAbsoluteValue(smeter_level);
                         break;
                     case "cpuusage":
+                        if (json.fft_queue) {
+                            window.openwebrxFftQueue = json.fft_queue;
+                            $('#openwebrx-fft-queue-status').text('FFT queue: ' + json.fft_queue.depth + ' · dropped: ' + json.fft_queue.dropped);
+                        }
                         $('#openwebrx-bar-server-cpu').progressbar().setUsage(json['value']);
                         break;
                     case "temperature":
