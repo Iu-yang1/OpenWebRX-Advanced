@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 import unittest
 import tempfile
-from compat import insert_asio_include, replace_required
+from compat import insert_asio_include, replace_required, port_dump1090, port_digiham
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCK = json.loads((ROOT / "ci/native-decoders/sources.json").read_text())
@@ -57,3 +57,34 @@ class TestDecoderRegistry(unittest.TestCase):
         self.assertEqual(insert_asio_include(header),
                          header.replace("#include <memory>",
                                         "#include <boost/asio.hpp>\n#include <memory>"))
+
+
+    def test_dump1090_gcc_adaptation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "interactive.c").write_text('char spinner[4] = "|/-\\\\ ";')
+            (root / "net_io.c").write_text("service = calloc(sizeof(*service), 1);")
+            port_dump1090(root)
+            self.assertIn("char spinner[5]", (root / "interactive.c").read_text())
+            self.assertEqual((root / "net_io.c").read_text(),
+                             "service = calloc(1, sizeof(*service));")
+
+    def test_digiham_socket_adaptation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "src/mbe_synthesizer/mbe_synthesizer.cpp"
+            path.parent.mkdir(parents=True)
+            path.write_text(
+                '    const char* socket_path = "/tmp/codecserver.sock";\n'
+                '    strncpy(addr.sun_path, socket_path, strlen(socket_path));\n'
+                '        throw ConnectionError("connection failure: " + std::string(strerror(errno)));\n'
+                '    const char* service = ss.str().c_str();\n'
+                'getaddrinfo(host.c_str(), service, &hints, &result)\n')
+            port_digiham(root)
+            result = path.read_text()
+            self.assertNotIn("/tmp/codecserver.sock", result)
+            self.assertIn("path.size() >= sizeof(addr.sun_path)", result)
+            self.assertIn("std::memcpy(addr.sun_path, path.c_str(), path.size() + 1)", result)
+            self.assertIn("::close(sock)", result)
+            self.assertIn("const std::string service = ss.str();", result)
+            self.assertIn("getaddrinfo(host.c_str(), service.c_str()", result)

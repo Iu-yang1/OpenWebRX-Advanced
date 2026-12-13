@@ -13,7 +13,7 @@ import tempfile
 import time
 import urllib.request
 
-from compat import port_dump978, replace_required
+from compat import port_dump978, replace_required, port_dump1090, port_digiham
 from stream_probe import probe_stream, probe_nrsc5, probe_codecserver
 from extra_recipes import prepare_extra_recipe
 
@@ -89,7 +89,9 @@ def adapt(name, source, core):
         data = data.replace("Build-Depends:", "Build-Depends: curl,")
     if name == "dump1090":
         data = data.replace("libncurses5-dev", "libncurses-dev")
-        replace_required(source / "interactive.c", "char spinner[4]", "char spinner[5]")
+        port_dump1090(source)
+    if name == "digiham":
+        port_digiham(source)
     if name == "dxlaprs-lora":
         replace_required(source / "src/lorarx.c", "         else if (h[1U]=='J') {",
             "         else if (h[1U]=='j') {\n"
@@ -106,7 +108,7 @@ def adapt(name, source, core):
         compat.write_text("10\n")
     if not core:
         version = run("dpkg-parsechangelog", "-SVersion", cwd=source, capture=True).strip()
-        run("dch", "--newversion", version + {"msk144decoder": "+advanced.resolute2", "rade": "+advanced.resolute2", "dream": "+advanced.resolute2", "dump1090": "+advanced.resolute2", "dxlaprs-lora": "+advanced.resolute2", "dump978": "+advanced.resolute3", "dumpvdl2": "+advanced.resolute2", "dumphfdl": "+advanced.resolute2"}.get(name, "+advanced.resolute1"), "--distribution", "resolute",
+        run("dch", "--newversion", version + {"msk144decoder": "+advanced.resolute2", "rade": "+advanced.resolute2", "dream": "+advanced.resolute2", "dump1090": "+advanced.resolute3", "digiham": "+advanced.resolute2", "dxlaprs-lora": "+advanced.resolute2", "dump978": "+advanced.resolute3", "dumpvdl2": "+advanced.resolute2", "dumphfdl": "+advanced.resolute2"}.get(name, "+advanced.resolute1"), "--distribution", "resolute",
             "Rebuild pinned upstream source for Ubuntu 26.04 / OpenWebRX-Advanced.", cwd=source)
     # Old CMake projects also need the policy floor when debhelper invokes CMake.
     rules = source / "debian/rules"

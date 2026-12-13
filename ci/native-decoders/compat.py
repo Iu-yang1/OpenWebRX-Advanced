@@ -70,3 +70,35 @@ def port_dump978(source: Path):
     # Asio and Boost.System no longer need a separately linked libboost_system.
     replace_required(source / "Makefile", "-std=c++11", "-std=c++17")
     replace_required(source / "Makefile", "-lboost_system ", "")
+
+
+def port_dump1090(source: Path):
+    # Preserve the spinner behavior and the exact allocation size, with GCC
+    # warnings still treated as errors.
+    replace_required(source / "interactive.c", "char spinner[4]", "char spinner[5]")
+    replace_required(source / "net_io.c", "calloc(sizeof(*service), 1)",
+                     "calloc(1, sizeof(*service))")
+
+
+def port_digiham(source: Path):
+    path = source / "src/mbe_synthesizer/mbe_synthesizer.cpp"
+    # The Unix overload ignored its path argument and connected to a fixed
+    # pathname. Honor the configured endpoint, including the existing default.
+    replace_required(path,
+        '    const char* socket_path = "/tmp/codecserver.sock";\n'
+        '    strncpy(addr.sun_path, socket_path, strlen(socket_path));',
+        '    if (path.empty() || path.size() >= sizeof(addr.sun_path)) {\n'
+        '        throw ConnectionError("invalid Unix socket path");\n'
+        '    }\n'
+        '    std::memcpy(addr.sun_path, path.c_str(), path.size() + 1);')
+    # Preserve errno across close and release the fd on failed connects.
+    replace_required(path,
+        '        throw ConnectionError("connection failure: " + std::string(strerror(errno)));',
+        '        const int error = errno;\n'
+        '        ::close(sock);\n'
+        '        throw ConnectionError("connection failure: " + std::string(strerror(error)));')
+    # The temporary string returned by ss.str() expired before getaddrinfo.
+    replace_required(path, '    const char* service = ss.str().c_str();',
+                     '    const std::string service = ss.str();')
+    replace_required(path, 'getaddrinfo(host.c_str(), service, &hints, &result)',
+                     'getaddrinfo(host.c_str(), service.c_str(), &hints, &result)')
