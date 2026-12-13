@@ -68,10 +68,7 @@ audit=$(dpkg --audit)
 [[ -z $audit ]] || { printf '%s\n' "$audit"; exit 1; }
 # Configure the software AMBE provider idempotently without replacing other devices.
 codecconf=/etc/codecserver/codecserver.conf
-if ! grep -Eq '^[[:space:]]*driver[[:space:]]*=[[:space:]]*softmbe[[:space:]]*
-systemctl is-active --quiet openwebrx
-/usr/bin/python3 verify_station.py manifest.json
- "$codecconf"; then
+if ! grep -Eq '^[[:space:]]*driver[[:space:]]*=[[:space:]]*softmbe[[:space:]]*$' "$codecconf"; then
     if grep -Eq '^[[:space:]]*\[device:softmbe\]' "$codecconf"; then
         echo "Existing softmbe section needs review; not overwriting it." >&2
     else

@@ -55,3 +55,21 @@ class TestBundle(unittest.TestCase):
         import sys
         probe_stream([sys.executable, "-c", "import os\nwhile os.read(0, 65536): pass"],
                      rate=48000, seconds=1)
+
+    def test_installer_softmbe_configuration(self):
+        # Exercise the actual installer fragment without modifying /etc or systemd.
+        source = (Path(__file__).resolve().parent / "install.sh").read_text()
+        fragment = source.split("# Configure the software AMBE provider idempotently without replacing other devices.\n", 1)[1].split("systemctl enable codecserver\n", 1)[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "codecserver.conf"
+            original = "[server:unixdomainsockets]\n#socket=/tmp/codecserver.sock\n"
+            config.write_text(original)
+            fragment = fragment.replace("codecconf=/etc/codecserver/codecserver.conf", 'codecconf="$1"')
+            for _ in range(2):
+                subprocess.run(["bash", "-euc", fragment, "test", str(config)], check=True)
+            self.assertEqual(config.read_text(), original + "\n[device:softmbe]\ndriver=softmbe\n")
+            self.assertEqual(Path(str(config) + ".pre-advanced-test5").read_text(), original)
+            existing = original + "\n[device:softmbe]\ndriver=custom\n"
+            config.write_text(existing)
+            subprocess.run(["bash", "-euc", fragment, "test", str(config)], check=True)
+            self.assertEqual(config.read_text(), existing)
