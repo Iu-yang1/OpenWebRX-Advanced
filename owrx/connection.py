@@ -130,6 +130,7 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
         "max_clients",
         "tuning_precision",
         "allow_center_freq_changes",
+        "allow_hardware_gain_changes",
         "allow_audio_recording",
         "allow_chat",
         "callsign_url",
@@ -348,11 +349,15 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
                 elif message["type"] == "sethardwaregain":
                     params = message.get("params", {})
                     if (self.sdr is not None and hasattr(self.sdr, "setRuntimeGain")
-                            and self.stack["allow_center_freq_changes"] and self._allowed(params)):
-                        self.sdr.setRuntimeGain(params.get("name"), params.get("value"))
-                        self.send({"type": "hardwaregain", "value": {"accepted": True, "name": params.get("name"), "value": params.get("value")}})
+                            and self.stack["allow_hardware_gain_changes"] and self._allowed(params)):
+                        try:
+                            self.sdr.setRuntimeGain(params.get("name"), params.get("value"))
+                        except (ValueError, OSError) as exc:
+                            self.send({"type": "hardwaregain", "value": {"accepted": False, "reason": str(exc)}})
+                        else:
+                            self.send({"type": "hardwaregain", "value": {"accepted": True, "name": params.get("name"), "value": params.get("value")}})
                     else:
-                        self.send({"type": "hardwaregain", "value": {"accepted": False}})
+                        self.send({"type": "hardwaregain", "value": {"accepted": False, "reason": "Unsupported device, gain disabled by administrator, or incorrect magic key"}})
 
                 elif message["type"] == "connectionproperties":
                     if "params" in message:
@@ -429,6 +434,7 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
             self.sdr.removeClient(self)
 
         self.sdr = next
+        self.write_config({"runtime_gain_supported": hasattr(next, "setRuntimeGain")})
 
         if next is None:
             # exit condition: no sdrs available
@@ -451,6 +457,7 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
             return
         dsp.setProperties(self.connectionProperties)
         self.stack.replaceLayer(0, self.sdr.getProps())
+        self.write_config({"runtime_gain_supported": hasattr(self.sdr, "setRuntimeGain")})
         self.sdr.addSpectrumClient(self)
 
     def handleNoSdrsAvailable(self):
