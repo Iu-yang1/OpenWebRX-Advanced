@@ -8,9 +8,11 @@ def isStereo(format: Format):
 
 
 class Converter(Chain):
-    def __init__(self, format: Format, inputRate: int, clientRate: int, nrEnabled: bool, nrThreshold: int):
+    def __init__(self, format: Format, inputRate: int, clientRate: int, nrEnabled: bool, nrThreshold: int, notches=None):
         workers = []
         self.nr = None
+        self.notches = None
+        notch_enabled = bool(notches and (notches['auto'] or notches['frequencies']))
         if isStereo(format):
             # we only have an audio resampler for complex float ATM,
             # so if we need to resample, we need to convert
@@ -27,8 +29,12 @@ class Converter(Chain):
         else:
             # we only have an audio resampler and noise filter for float ATM,
             # so if we need to resample or remove noise, we need to convert
-            if (inputRate != clientRate or nrEnabled) and format != Format.FLOAT:
+            if (inputRate != clientRate or nrEnabled or notch_enabled) and format != Format.FLOAT:
                 workers += [Convert(format, Format.FLOAT)]
+            if notch_enabled:
+                from csdr.module.interference import InterferenceModule
+                self.notches = InterferenceModule(Format.FLOAT, inputRate, notches)
+                workers += [self.notches]
             if nrEnabled:
                 self.nr = NoiseFilter(nrThreshold)
                 workers += [ self.nr ]
@@ -54,6 +60,7 @@ class ClientAudioChain(Chain):
         self.clientRate = clientRate
         self.nrEnabled = nrEnabled
         self.nrThreshold = nrThreshold
+        self.notchConfig = {"frequencies": [], "auto": False, "width": 50}
         workers = []
         self.converter = self._buildConverter()
         if not self.converter.empty():
@@ -63,7 +70,7 @@ class ClientAudioChain(Chain):
         super().__init__(workers)
 
     def _buildConverter(self):
-        return Converter(self.format, self.inputRate, self.clientRate, self.nrEnabled, self.nrThreshold)
+        return Converter(self.format, self.inputRate, self.clientRate, self.nrEnabled, self.nrThreshold, self.notchConfig)
 
     def _buildEncoder(self):
         format = Format.COMPLEX_SHORT if isStereo(self.format) else Format.SHORT
@@ -130,6 +137,16 @@ class ClientAudioChain(Chain):
         else:
             if index >= 0:
                 self.remove(index)
+
+    def setNotches(self, config):
+        if config == self.notchConfig:
+            return
+        self.notchConfig = config
+        enabled = bool(config['auto'] or config['frequencies'])
+        if self.converter.notches is not None and enabled:
+            self.converter.notches.configure(config)
+        elif not isStereo(self.format) and enabled != (self.converter.notches is not None):
+            self._updateConverter()
 
     def setNrEnabled(self, nrEnabled: bool) -> None:
         if nrEnabled == self.nrEnabled:
