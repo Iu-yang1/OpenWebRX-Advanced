@@ -13,7 +13,9 @@ class GpuWaterfall {
         this.height = Math.max(1, Math.ceil(container.clientHeight));
         const limit = gl.getParameter(gl.MAX_TEXTURE_SIZE);
         const viewport = gl.getParameter(gl.MAX_VIEWPORT_DIMS);
-        if (width > limit || this.height > limit || this.height > viewport[1]) {
+        this.textureWidth = Math.min(width, limit);
+        this.tiles = Math.ceil(width / this.textureWidth);
+        if (this.height * this.tiles > limit || this.height > viewport[1]) {
             gl.getExtension("WEBGL_lose_context")?.loseContext();
             throw new Error("FFT exceeds GPU texture/viewport limits");
         }
@@ -47,13 +49,15 @@ class GpuWaterfall {
         uniform int nextRow;
         uniform int count;
         uniform int fftWidth;
+        uniform int textureWidth;
+        uniform int tiles;
         uniform int displayWidth;
         out vec4 color;
         void main() {
             int age = height - 1 - int(gl_FragCoord.y);
             int row = (nextRow - 1 - age + height) % height;
             int bin = min(fftWidth - 1, int(gl_FragCoord.x * float(fftWidth) / float(displayWidth)));
-            color = age < count ? texelFetch(rows, ivec2(bin, row), 0) : vec4(0,0,0,1);
+            color = age < count ? texelFetch(rows, ivec2(bin % textureWidth, row * tiles + bin / textureWidth), 0) : vec4(0,0,0,1);
         }`);
         const program = this.program = gl.createProgram();
         gl.attachShader(program, vertex);
@@ -65,15 +69,17 @@ class GpuWaterfall {
         gl.useProgram(program);
         this.texture = gl.createTexture();
         gl.bindTexture(gl.TEXTURE_2D, this.texture);
-        gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, width, this.height);
+        gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, this.textureWidth, this.height * this.tiles);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
         if (gl.getError() !== gl.NO_ERROR) throw new Error("WebGL texture allocation failed");
         this.locations = {};
-        for (const name of ["height", "nextRow", "count", "rows", "fftWidth", "displayWidth"]) this.locations[name] = gl.getUniformLocation(program, name);
+        for (const name of ["height", "nextRow", "count", "rows", "fftWidth", "displayWidth", "textureWidth", "tiles"]) this.locations[name] = gl.getUniformLocation(program, name);
         gl.uniform1i(this.locations.height, this.height);
         gl.uniform1i(this.locations.rows, 0);
         gl.uniform1i(this.locations.fftWidth, width);
+        gl.uniform1i(this.locations.textureWidth, this.textureWidth);
+        gl.uniform1i(this.locations.tiles, this.tiles);
         gl.uniform1i(this.locations.displayWidth, this.canvas.width);
         gl.viewport(0, 0, this.canvas.width, this.height);
         this.canvas.addEventListener("webglcontextlost", (e) => {
@@ -131,7 +137,12 @@ class GpuWaterfall {
         if (this.closed) return;
         const gl = this.gl;
         gl.bindTexture(gl.TEXTURE_2D, this.texture);
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, this.next, this.width, 1, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
+        for (let tile = 0; tile < this.tiles; tile++) {
+            const start = tile * this.textureWidth;
+            const count = Math.min(this.textureWidth, this.width - start);
+            gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, this.next * this.tiles + tile,
+                count, 1, gl.RGBA, gl.UNSIGNED_BYTE, rgba.subarray(start * 4, (start + count) * 4));
+        }
         this.next = (this.next + 1) % this.height;
         this.count = Math.min(this.count + 1, this.height);
         if (this.raf === null) this.raf = requestAnimationFrame(() => {
