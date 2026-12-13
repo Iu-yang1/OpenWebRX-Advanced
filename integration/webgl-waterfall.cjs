@@ -80,6 +80,59 @@ const path = require('node:path');
         assert.equal(large.fallback,128);
         assert.equal(large.count,2);
         console.log('16384-bin texture, display-width resize, and synchronous fallback passed',large);
+        // Exercise the real receiver controls and stylesheet rather than mocked DOM layout.
+        const html = fs.readFileSync('htdocs/index.html','utf8');
+        const start = html.indexOf('<div id="openwebrx-section-gain"');
+        const end = html.indexOf('<div id="openwebrx-section-settings"',start);
+        assert.ok(start >= 0 && end > start);
+        await page.setContent('<div style="width:259px">'+html.slice(start,end)+'</div>');
+        await page.addStyleTag({path:'htdocs/css/openwebrx.css'});
+        await page.addScriptTag({path:'htdocs/lib/jquery-3.7.1.min.js'});
+        await page.addScriptTag({path:'htdocs/lib/UI.js'});
+        const controls = await page.evaluate(()=>{
+            const store = new Map([['waterfall_renderer','canvas'],['agc_profile','slow']]);
+            window.LS = {has:k=>store.has(k),loadStr:k=>store.get(k),loadBool:k=>store.get(k),loadInt:k=>store.get(k),save:(k,v)=>store.set(k,v)};
+            const sent=[];
+            window.ws={readyState:WebSocket.OPEN,send:value=>sent.push(JSON.parse(value))};
+            window.setWaterfallRenderer=renderer=>{window.selectedRenderer=renderer;};
+            UI.getDemodulatorPanel=()=>({getMagicKey:()=> 'test-key'});
+            UI.setAgcProfiles(['fast','slow']);
+            UI.configureHardwareGain({allow_center_freq_changes:false,allow_hardware_gain_changes:true,runtime_gain_supported:true,rf_gain:40,rfgain_sel:2});
+            UI.setHardwareGain('rfgain_sel',3);
+            UI.setHardwareGain('rf_gain',30);
+            UI.setHardwareGain('rf_gain','auto');
+            UI.configureHardwareGain({rf_gain:'auto'});
+            const gain=document.getElementById('openwebrx-gain-controls');
+            const visible=Array.from(gain.querySelectorAll('input,select,button')).every(el=>{
+                const r=el.getBoundingClientRect(), g=gain.getBoundingClientRect();
+                return r.height>0 && r.bottom<=g.bottom+1 && !el.disabled;
+            });
+            const auto=document.getElementById('openwebrx-hardware-agc').value;
+            UI.configureHardwareGain({runtime_gain_supported:false});
+            const unsupportedDisabled=document.getElementById('openwebrx-rf-state').disabled;
+            const unsupportedStatus=document.getElementById('openwebrx-gain-status').textContent;
+            for(const key of ['setTheme','setOpacity','toggleOpacity','toggleCrossFreq','toggleFrame','toggleWheelSwap','toggleSpectrum','toggleBandplan','setWfTheme','setNR','toggleNR','loadInterference']) UI[key]=()=>{};
+            UI.loadSettings();
+            const defaultRenderer=window.selectedRenderer;
+            UI.setWaterfallRenderer('canvas');
+            UI.loadSettings();
+            return {visible,auto,unsupportedDisabled,unsupportedStatus,sent,defaultRenderer,savedRenderer:window.selectedRenderer,agc:document.getElementById('openwebrx-agc-profile').value};
+        });
+        assert.equal(controls.visible,true);
+        assert.equal(controls.auto,'auto');
+        assert.equal(controls.unsupportedDisabled,true);
+        assert.match(controls.unsupportedStatus,/does not advertise/);
+        assert.equal(controls.defaultRenderer,'webgl');
+        assert.equal(controls.savedRenderer,'canvas');
+        assert.equal(controls.agc,'slow');
+        assert.deepEqual(controls.sent.filter(x=>x.type==='sethardwaregain').map(x=>x.params),[
+            {name:'rfgain_sel',value:3,key:'test-key'},
+            {name:'rf_gain',value:30,key:'test-key'},
+            {name:'rf_gain',value:'auto',key:'test-key'}
+        ]);
+        assert.ok(controls.sent.some(x=>x.type==='connectionproperties'&&x.params.agc_profile==='slow'));
+        console.log('Receiver gain controls visible, independent authorization, AGC restore and renderer migration passed');
+
     } finally {
         if(browser) await browser.close();
         server.close();
