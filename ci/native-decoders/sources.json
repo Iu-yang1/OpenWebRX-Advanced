@@ -1,0 +1,190 @@
+{
+  "schema": 1,
+  "target": {
+    "distribution": "ubuntu",
+    "version": "26.04",
+    "architecture": "amd64",
+    "python": "3.14",
+    "csdr": "0.18.45"
+  },
+  "core": [
+    [
+      "csdr",
+      "luarvique/csdr",
+      "2684a5cc3301edb17d5f0f38fc0be52653494167"
+    ],
+    [
+      "pycsdr",
+      "luarvique/pycsdr",
+      "8a0b78c67309bbeb9319ea2dc3f7726df052be78"
+    ]
+  ],
+  "groups": {
+    "dream": [
+      [
+        "dream",
+        "wwek/dream",
+        "fddf0cc69d0085d864d35e43e761de76104cfb17"
+      ]
+    ],
+    "dab": [
+      [
+        "csdr-eti",
+        "luarvique/csdr-eti",
+        "a52651366276c382fbe87131d44c37642de65e7f"
+      ],
+      [
+        "pycsdr-eti",
+        "luarvique/pycsdr-eti",
+        "0bd15e1af1f8f232a2c8e9c4b623e146066113bb"
+      ]
+    ],
+    "voice": [
+      [
+        "codecserver",
+        "jketterl/codecserver",
+        "8caf36aab936c5587fa404572b2c59c6ab7d4339"
+      ],
+      [
+        "digiham",
+        "luarvique/digiham",
+        "beec78229edb8e049f8b82729498def952b79cc1"
+      ],
+      [
+        "pydigiham",
+        "luarvique/pydigiham",
+        "9ab0f239130d3f0aea5ac15d4b209ed7db2b88be"
+      ]
+    ],
+    "skimmer": [
+      [
+        "csdr-skimmer",
+        "luarvique/csdr-skimmer",
+        "b1dc9e3d573bfe05c2532bb45f69d2d3c7d9b51e"
+      ]
+    ],
+    "hd-radio": [
+      [
+        "nrsc5",
+        "luarvique/nrsc5",
+        "7a458e4fdc88022bc620d298152a30490d5376ee"
+      ]
+    ],
+    "aviation": [
+      [
+        "libacars",
+        "luarvique/libacars",
+        "392ab0e5913d973f37e4bacfedb2c2e6921ae3fd"
+      ],
+      [
+        "acarsdec",
+        "luarvique/acarsdec",
+        "dfd62e2c1a3c12866c9bb5d8c51437a5589dbb9d"
+      ],
+      [
+        "dumpvdl2",
+        "luarvique/dumpvdl2",
+        "5843a3aa7532eeb69e30ecd4c8fbd16d8834604d"
+      ],
+      [
+        "dumphfdl",
+        "luarvique/dumphfdl",
+        "17e40b29db13031167d56278bd3ec51fdc3639ec"
+      ]
+    ],
+    "uat": [
+      [
+        "dump978",
+        "luarvique/dump978",
+        "c987379b2f9fbf564bdf6fdd847594a68b684130"
+      ]
+    ],
+    "data": [
+      [
+        "multimon-ng",
+        "luarvique/multimon-ng",
+        "b5a9515a91c0163314566e486458ff9900f3e59b"
+      ],
+      [
+        "js8py",
+        "jketterl/js8py",
+        "830dee8022b2dd6cca76d48ffa25f22402651b4e"
+      ]
+    ],
+    "rds": [
+      [
+        "redsea",
+        "windytan/redsea",
+        "b16943e17f6b954c87a70a35307691fc1bf5b735"
+      ]
+    ]
+  },
+  "needsCore": [
+    "dab",
+    "voice",
+    "skimmer"
+  ],
+  "features": {
+    "drm": "dream",
+    "dream-2-2": "dream",
+    "dab": "dab",
+    "hdradio": "hd-radio",
+    "digital_voice_digiham": "voice",
+    "pocsag": "voice",
+    "skimmer": "skimmer",
+    "hfdl": "aviation",
+    "vdl2": "aviation",
+    "acars": "aviation",
+    "uat": "uat",
+    "page": "data",
+    "selcall": "data",
+    "eas": "data",
+    "js8call": "system+data",
+    "rds": "rds",
+    "wsjt-x": "system",
+    "wsjt-x-2-3": "system",
+    "wsjt-x-2-4": "system",
+    "ism": "system",
+    "png": "system",
+    "mqtt": "system",
+    "rigcontrol": "system",
+    "mp3": "system",
+    "packet": "system+pending",
+    "adsb": "pending",
+    "digital_voice_freedv": "pending",
+    "digital_voice_rade": "pending",
+    "digital_voice_m17": "pending",
+    "msk144": "pending",
+    "tetra": "pending",
+    "wxsat": "pending",
+    "sonde": "pending",
+    "lora": "pending",
+    "meshtastic": "pending",
+    "speech": "external"
+  },
+  "systemPackages": [
+    "dablin",
+    "wsjtx",
+    "direwolf",
+    "rtl-433",
+    "imagemagick",
+    "python3-paho-mqtt",
+    "libhamlib-utils",
+    "lame",
+    "js8call"
+  ],
+  "pending": {
+    "packet": "APRS symbol assets",
+    "adsb": "dump1090 compatible source packaging",
+    "digital_voice_freedv": "freedv_rx executable from codec2",
+    "digital_voice_rade": "webrx_rade_decode",
+    "digital_voice_m17": "m17-demod",
+    "msk144": "msk144decoder",
+    "tetra": "dxlAPRS tetrarx",
+    "wxsat": "SatDump",
+    "sonde": "sonde-decoders",
+    "lora": "dxlAPRS lorarx",
+    "meshtastic": "lorarx + Python Meshtastic",
+    "speech": "external Whisper server"
+  }
+}

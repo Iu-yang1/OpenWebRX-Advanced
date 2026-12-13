@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""Build pinned decoder packages in a disposable Resolute container."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tarfile
+
+ROOT = Path(__file__).resolve().parents[2]
+LOCK = json.loads((ROOT / "ci/native-decoders/sources.json").read_text())
+WORK = ROOT / "native-build"
+DIST = ROOT / "native-dist"
+ENV = {**os.environ, "DEBIAN_FRONTEND": "noninteractive",
+       "DEB_BUILD_OPTIONS": "parallel=2", "CMAKE_POLICY_VERSION_MINIMUM": "3.5"}
+
+
+def run(*args, cwd=None, capture=False):
+    print("+", *args, flush=True)
+    return subprocess.run(args, cwd=cwd, env=ENV, check=True, text=True,
+                          stdout=subprocess.PIPE if capture else None).stdout
+
+
+def validate_target():
+    if os.geteuid() != 0:
+        raise SystemExit("Run inside the root CI container, not on the station.")
+    release = dict(line.strip().split("=", 1) for line in Path("/etc/os-release").read_text().splitlines() if "=" in line)
+    assert release["ID"].strip('"') == "ubuntu"
+    assert release["VERSION_ID"].strip('"') == LOCK["target"]["version"]
+    assert run("dpkg", "--print-architecture", capture=True).strip() == LOCK["target"]["architecture"]
+    assert f"{sys.version_info.major}.{sys.version_info.minor}" == LOCK["target"]["python"]
+
+
+def checkout(spec):
+    name, repo, sha = spec
+    parent = WORK / name
+    parent.mkdir(parents=True, exist_ok=False)
+    source = parent / "source"
+    run("git", "init", str(source))
+    run("git", "remote", "add", "origin", "https://github.com/" + repo + ".git", cwd=source)
+    run("git", "fetch", "--depth=1", "origin", sha, cwd=source)
+    run("git", "checkout", "--detach", "FETCH_HEAD", cwd=source)
+    assert run("git", "rev-parse", "HEAD", cwd=source, capture=True).strip() == sha
+    run("git", "submodule", "update", "--init", "--recursive", cwd=source)
+    return parent, source
+
+
+def adapt(name, source, core):
+    control = source / "debian/control"
+    if not control.is_file():
+        raise RuntimeError(f"{name}: upstream Debian recipe missing")
+    data = control.read_text()
+    if name == "dream":
+        data = data.replace("qt5-default", "qt5-qmake, qtbase5-dev")
+        data = data.replace("libfdk-aac-dev", "libfdk-aac-dev, libspeex-dev, libpulse-dev, libsamplerate0-dev, libfaad-dev, libsndfile1-dev")
+        rules = source / "debian/rules"
+        rules.write_text("#!/usr/bin/make -f\n%:\n\tdh $@\n\noverride_dh_auto_configure:\n\tqmake PREFIX=/usr CONFIG+=console CONFIG+=fdk-aac dream.pro\n")
+    # Exact CSDR versions are built as ABI fixtures, never published in decoder groups.
+    if name in ("csdr", "pycsdr"):
+        version = run("dpkg-parsechangelog", "-SVersion", cwd=source, capture=True).strip()
+        assert version == LOCK["target"]["csdr"], (name, version)
+    if name == "csdr":
+        data = data.replace("Build-Depends:", "Build-Depends: cmake, pkg-config,")
+    control.write_text(data)
+    compat = source / "debian/compat"
+    if compat.is_file() and int(compat.read_text().strip()) < 10:
+        compat.write_text("10\n")
+    if not core:
+        version = run("dpkg-parsechangelog", "-SVersion", cwd=source, capture=True).strip()
+        run("dch", "--newversion", version + "+advanced.resolute1", "--distribution", "resolute",
+            "Rebuild pinned upstream source for Ubuntu 26.04 / OpenWebRX-Advanced.", cwd=source)
+    # Old CMake projects also need the policy floor when debhelper invokes CMake.
+    rules = source / "debian/rules"
+    if rules.is_file():
+        rules.chmod(0o755)
+
+
+def build(spec, core=False):
+    name, repo, sha = spec
+    parent, source = checkout(spec)
+    adapt(name, source, core)
+    run("mk-build-deps", "--install", "--remove", "--tool",
+        "apt-get -y --no-install-recommends", "debian/control", cwd=source)
+    run("dpkg-buildpackage", "-b", "-us", "-uc", cwd=source)
+    packages = sorted(p for p in parent.glob("*.deb") if "-dbgsym_" not in p.name)
+    if not packages:
+        raise RuntimeError(f"{name}: no binary packages")
+    for p in packages:
+        run("dpkg-deb", "--info", str(p))
+    run("apt-get", "install", "-y", "--no-install-recommends", *map(str, packages))
+    if not core:
+        for p in packages:
+            shutil.copy2(p, DIST / p.name)
+        # Include exact patched source (including submodule contents) for redistribution.
+        with tarfile.open(DIST / f"{name}-{sha[:12]}-source.tar.gz", "w:gz") as tar:
+            tar.add(source, arcname=name, filter=lambda info: None if ".git" in Path(info.name).parts else info)
+    return [{"package": run("dpkg-deb", "-f", str(p), "Package", capture=True).strip(),
+             "version": run("dpkg-deb", "-f", str(p), "Version", capture=True).strip(),
+             "file": p.name, "sha256": hashlib.sha256(p.read_bytes()).hexdigest()} for p in packages]
+
+
+def smoke(group):
+    if group == "dream":
+        helptext = subprocess.run(["dream", "--help"], capture_output=True, text=True, timeout=15, check=True)
+        output = helptext.stdout + helptext.stderr
+        for option in ("--status-socket", "--sigsrate", "--audsrate", "--snddevin", "--snddevout"):
+            assert option in output, option
+        linked = run("ldd", shutil.which("dream"), capture=True)
+        assert "libfdk-aac" in linked and "not found" not in linked
+    elif group == "dab":
+        run("/usr/bin/python3", "-c", "from pycsdr.modules import Buffer; from pycsdr.types import Format; from csdreti.modules import EtiDecoder, csdreti_version, version; d=EtiDecoder(); d.setMetaWriter(Buffer(Format.CHAR)); d.setServiceIdFilter([0]); print(csdreti_version,version)")
+        run("apt-get", "install", "-y", "dablin")
+    elif group == "voice":
+        run("/usr/bin/python3", "-c", "from digiham.modules import version,digiham_version,MbeSynthesizer; print(version,digiham_version)")
+    elif group == "skimmer":
+        for executable in ("csdr-cwskimmer", "csdr-rttyskimmer"):
+            assert shutil.which(executable), executable
+    elif group == "hd-radio":
+        assert shutil.which("nrsc5")
+        run("nrsc5", "-v")
+    elif group == "aviation":
+        for executable in ("acarsdec", "dumpvdl2", "dumphfdl"):
+            assert shutil.which(executable), executable
+    elif group == "uat":
+        assert shutil.which("dump978")
+    elif group == "data":
+        assert shutil.which("multimon-ng")
+        run("/usr/bin/python3", "-c", "import js8py")
+    elif group == "rds":
+        run("redsea", "--version")
+    # Verify that each installed Python extension and shared library resolves dependencies.
+    for pkg in DIST.glob("*.deb"):
+        package = run("dpkg-deb", "-f", str(pkg), "Package", capture=True).strip()
+        for line in run("dpkg-query", "-L", package, capture=True).splitlines():
+            p = Path(line)
+            if p.is_file() and not p.is_symlink() and (".so" in p.name):
+                linked = run("ldd", str(p), capture=True)
+                assert "not found" not in linked, (p, linked)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("group", choices=[*LOCK["groups"], "system"])
+    args = parser.parse_args()
+    validate_target()
+    WORK.mkdir(exist_ok=False)
+    DIST.mkdir(exist_ok=False)
+    ENV.update({"DEBFULLNAME": "OpenWebRX-Advanced", "DEBEMAIL": "Iu-yang1@users.noreply.github.com"})
+    report = {"target": LOCK["target"], "group": args.group, "sources": [], "packages": []}
+    if args.group == "system":
+        # Distribution packages are validated, not repackaged or silently installed on the station.
+        for package in LOCK["systemPackages"]:
+            candidate = run("apt-cache", "policy", package, capture=True)
+            report.setdefault("system", {})[package] = candidate
+        (DIST / "build-report.json").write_text(json.dumps(report, indent=2) + "\n")
+        return
+    if args.group in LOCK["needsCore"]:
+        for spec in LOCK["core"]:
+            report.setdefault("core_fixture", []).extend(build(spec, core=True))
+    for spec in LOCK["groups"][args.group]:
+        report["sources"].append(spec)
+        report["packages"].extend(build(spec))
+    smoke(args.group)
+    report["smoke"] = "passed"
+    (DIST / "build-report.json").write_text(json.dumps(report, indent=2) + "\n")
+    (DIST / "SHA256SUMS").write_text("".join(
+        hashlib.sha256(p.read_bytes()).hexdigest() + "  " + p.name + "\n"
+        for p in sorted(DIST.iterdir()) if p.is_file()
+    ))
+
+
+if __name__ == "__main__":
+    main()

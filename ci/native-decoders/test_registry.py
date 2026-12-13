@@ -1,0 +1,32 @@
+import ast
+import json
+from pathlib import Path
+import re
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+LOCK = json.loads((ROOT / "ci/native-decoders/sources.json").read_text())
+
+
+class TestDecoderRegistry(unittest.TestCase):
+    def test_all_optional_features_classified(self):
+        source = (ROOT / "owrx/feature.py").read_text()
+        optional = source.split("# optional features and their requirements", 1)[1].split("    }", 1)[0]
+        features = set(re.findall(r'^\s*"([^"]+)":', optional, re.M))
+        self.assertEqual(features, set(LOCK["features"]))
+        for key, group in LOCK["features"].items():
+            for value in group.split("+"):
+                self.assertIn(value, {*LOCK["groups"], "system", "pending", "external"}, key)
+
+    def test_pinned_sources(self):
+        specs = LOCK["core"] + [s for g in LOCK["groups"].values() for s in g]
+        self.assertEqual(len({s[0] for s in specs}), len(specs))
+        for name, repo, sha in specs:
+            self.assertRegex(repo, r"^[\w.-]+/[\w.-]+$")
+            self.assertRegex(sha, r"^[0-9a-f]{40}$")
+        self.assertTrue(set(LOCK["needsCore"]) <= set(LOCK["groups"]))
+        self.assertEqual(LOCK["target"]["csdr"], "0.18.45")
+        self.assertEqual(LOCK["target"]["python"], "3.14")
+
+    def test_builder_parses(self):
+        ast.parse((ROOT / "ci/native-decoders/build.py").read_text())
