@@ -45,6 +45,8 @@ UI.loadSettings = function() {
 
     if (this.agcProfiles) this.setAgcProfile(LS.has('agc_profile') ? LS.loadStr('agc_profile') : '');
 
+    this.setWaterfallRenderer(LS.has('waterfall_renderer') ? LS.loadStr('waterfall_renderer') : 'canvas');
+
     // Toggle UI sections
     for (section in this.sections) {
         var id = 'openwebrx-section-' + section;
@@ -691,4 +693,12 @@ UI.setAgcProfile = function(profile) {
     if (this.agcProfiles && ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({type: "connectionproperties", params: {agc_profile: profile}}));
     }
+};
+
+UI.setWaterfallRenderer = function(renderer) {
+    if (renderer !== "webgl") renderer = "canvas";
+    $("#openwebrx-waterfall-renderer").val(renderer);
+    LS.save("waterfall_renderer", renderer);
+    setWaterfallRenderer(renderer);
+    if (renderer === "canvas") $("#openwebrx-renderer-status").text("Canvas 2D");
 };
