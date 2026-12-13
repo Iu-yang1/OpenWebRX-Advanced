@@ -25,6 +25,8 @@ UI.opBumped = null;
 UI.sections = {
     'modes'   : true,
     'controls': true,
+    'gain': true,
+    'interference': false,
     'settings': false,
     'display' : true
 };
@@ -45,7 +47,7 @@ UI.loadSettings = function() {
 
     if (this.agcProfiles) this.setAgcProfile(LS.has('agc_profile') ? LS.loadStr('agc_profile') : '');
 
-    this.setWaterfallRenderer(LS.has('waterfall_renderer') ? LS.loadStr('waterfall_renderer') : 'canvas');
+    this.setWaterfallRenderer(LS.has('waterfall_renderer_v2') ? LS.loadStr('waterfall_renderer_v2') : 'webgl');
 
     this.loadInterference();
 
@@ -687,11 +689,13 @@ UI.setAgcProfiles = function(profiles) {
     var select = $("#openwebrx-agc-profile").empty();
     $("<option>").val("").text("Receiver default").appendTo(select);
     profiles.forEach(function(profile) { $("<option>").val(profile).text(profile).appendTo(select); });
+    this.setAgcProfile(LS.has("agc_profile") ? LS.loadStr("agc_profile") : "");
 };
 UI.setAgcProfile = function(profile) {
     if (!this.agcProfiles || (profile !== "" && !this.agcProfiles.includes(profile))) profile = "";
     $("#openwebrx-agc-profile").val(profile);
     LS.save("agc_profile", profile);
+    $("#openwebrx-agc-status").text(this.agcProfiles ? "Per-client · " + (profile || "Receiver default") : "Waiting for AGC profiles");
     if (this.agcProfiles && ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({type: "connectionproperties", params: {agc_profile: profile}}));
     }
@@ -700,21 +704,30 @@ UI.setAgcProfile = function(profile) {
 UI.setWaterfallRenderer = function(renderer) {
     if (renderer !== "webgl") renderer = "canvas";
     $("#openwebrx-waterfall-renderer").val(renderer);
-    LS.save("waterfall_renderer", renderer);
+    LS.save("waterfall_renderer_v2", renderer);
     setWaterfallRenderer(renderer);
     if (renderer === "canvas") $("#openwebrx-renderer-status").text("Canvas 2D");
 };
 
 UI.configureHardwareGain = function(config) {
     if ("runtime_gain_supported" in config) this.hardwareGainSupported = config.runtime_gain_supported;
-    if ("allow_center_freq_changes" in config) this.hardwareGainAllowed = config.allow_center_freq_changes;
-    $("#openwebrx-hardware-gain").toggle(!!this.hardwareGainSupported);
-    $("#openwebrx-hardware-gain :input").prop("disabled", !this.hardwareGainAllowed);
+    if ("allow_hardware_gain_changes" in config) this.hardwareGainAllowed = config.allow_hardware_gain_changes;
+    const enabled = !!this.hardwareGainSupported && !!this.hardwareGainAllowed;
+    $("#openwebrx-hardware-gain :input").prop("disabled", !enabled);
+    if ("runtime_gain_supported" in config || "allow_hardware_gain_changes" in config) {
+        $("#openwebrx-gain-status").text(!this.hardwareGainSupported ?
+            "Selected SDR does not advertise live gain control" :
+            (!this.hardwareGainAllowed ? "Hardware gain disabled in receiver settings" :
+            "Shared hardware · magic key required if configured · no driver readback"));
+    }
     if ("rfgain_sel" in config && config.rfgain_sel != null) $("#openwebrx-rf-state").val(config.rfgain_sel);
-    if ("rf_gain" in config && config.rf_gain != null) $("#openwebrx-ifgr").val(config.rf_gain);
+    if ("rf_gain" in config && config.rf_gain != null) {
+        $("#openwebrx-hardware-agc").val(config.rf_gain === "auto" ? "auto" : "manual");
+        if (config.rf_gain !== "auto") $("#openwebrx-ifgr").val(config.rf_gain);
+    }
 };
 UI.setHardwareGain = function(name, value) {
-    if (!this.hardwareGainSupported || !ws || ws.readyState !== WebSocket.OPEN) return;
+    if (!this.hardwareGainSupported || !this.hardwareGainAllowed || !ws || ws.readyState !== WebSocket.OPEN) return;
     const panel = this.getDemodulatorPanel();
     ws.send(JSON.stringify({type: "sethardwaregain", params: {
         name, value: value === "auto" ? value : Number(value), key: panel.getMagicKey()
