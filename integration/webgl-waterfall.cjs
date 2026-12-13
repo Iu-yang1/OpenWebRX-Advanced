@@ -85,10 +85,10 @@ const path = require('node:path');
         const start = html.indexOf('<div id="openwebrx-section-gain"');
         const end = html.indexOf('<div id="openwebrx-section-settings"',start);
         assert.ok(start >= 0 && end > start);
-        await page.setContent('<div style="width:259px">'+html.slice(start,end)+'</div>');
-        await page.addStyleTag({path:'htdocs/css/openwebrx.css'});
-        await page.addScriptTag({path:'htdocs/lib/jquery-3.7.1.min.js'});
-        await page.addScriptTag({path:'htdocs/lib/UI.js'});
+        const css=fs.readFileSync('htdocs/css/openwebrx.css','utf8');
+        await page.setContent('<style>'+css+'</style><div style="width:259px">'+html.slice(start,end)+'</div>');
+        await page.addScriptTag({content:fs.readFileSync('htdocs/lib/jquery-3.7.1.min.js','utf8')});
+        await page.addScriptTag({content:fs.readFileSync('htdocs/lib/UI.js','utf8')});
         const controls = await page.evaluate(()=>{
             const store = new Map([['waterfall_renderer','canvas'],['agc_profile','slow']]);
             window.LS = {has:k=>store.has(k),loadStr:k=>store.get(k),loadBool:k=>store.get(k),loadInt:k=>store.get(k),save:(k,v)=>store.set(k,v)};
