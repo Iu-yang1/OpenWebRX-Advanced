@@ -231,7 +231,8 @@ class TestNativeReceiver(unittest.TestCase):
         self.assertEqual(len(output), len(x))
         clean = tone[rate:-delay]
         denoised = output[2*rate+delay:]
-        self.assertLess(np.std(denoised-clean), np.std(noise[rate:-delay]))
+        self.assertLess(np.std(denoised-clean), np.std(noise[rate:-delay])*.8)
+        self.assertGreater(np.dot(denoised, clean)/np.dot(clean, clean), .9)
         leveler = Leveler(rate)
         config = {**DEFAULT_AUDIO, "release_ms": 100, "hang_ms": 0}
         output = leveler.process(np.full(rate, .01), config)
@@ -265,6 +266,31 @@ class TestNativeReceiver(unittest.TestCase):
         audio = (.02*np.sin(2*np.pi*700*t)*(1+2j)).astype(np.complex64)
         output = stereo.process(audio)
         np.testing.assert_allclose(output.imag, 2*output.real, atol=1e-6)
+
+    def test_adaptive_anf_auto_iq_and_stereo_notch(self):
+        from csdr.module.advanced_dsp import AdaptiveNR, IfEngine
+        from csdr.module.interference import StereoNotchModule
+        from owrx.advanced_dsp import DEFAULT_IF
+        rate = 12000
+        t = np.arange(rate*3)/rate
+        tone = .5*np.sin(2*np.pi*900*t)
+        canceller = AdaptiveNR(rate)
+        residual = np.concatenate([canceller.process(b, 1., reject=True) for b in np.array_split(tone, 30)])
+        self.assertLess(np.std(residual[-rate:]), np.std(tone[-rate:])*.1)
+        rng = np.random.default_rng(7)
+        i, q = rng.normal(size=rate*4), rng.normal(size=rate*4)
+        phase = np.deg2rad(8)
+        x = i + 1j*10**(2/20)*(q*np.cos(phase)+i*np.sin(phase))
+        engine = IfEngine(rate, {**DEFAULT_IF, "iq_auto": True})
+        y = np.concatenate([engine.process(b) for b in np.array_split(x, 40)])
+        self.assertAlmostEqual(engine.stats()["iq_gain_db"], 2, delta=.4)
+        self.assertAlmostEqual(engine.stats()["iq_phase_deg"], 8, delta=2)
+        self.assertLess(abs(np.corrcoef(y[-rate:].real, y[-rate:].imag)[0,1]), .05)
+        stereo = (tone+1j*tone).astype(np.complex64)
+        notch = StereoNotchModule(rate, {"frequencies": [900], "auto": False, "width": 80})
+        result = transfer(notch, Format.COMPLEX_FLOAT, stereo[:rate], np.complex64)
+        self.assertLess(np.std(result[rate//2:].real), .01)
+        self.assertLess(np.std(result[rate//2:].imag), .01)
 
     def test_advanced_stages_and_native_agc_bypass(self):
         from owrx.advanced_dsp import DEFAULT_AUDIO, DEFAULT_IF

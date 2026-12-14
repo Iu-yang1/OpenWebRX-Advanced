@@ -2,18 +2,19 @@
 import math
 
 DEFAULT_AUDIO = {
-    "nr": "off", "strength": 0.6, "highpass": 0, "lowpass": 0,
+    "nr": "off", "strength": 0.6, "adaptive_anf": False, "anf_strength": 0.8,
+    "highpass": 0, "lowpass": 0,
     "apf": 0, "apf_width": 100, "eq_low": 0, "eq_mid": 0, "eq_high": 0,
     "leveler": False, "target_db": -18, "attack_ms": 10,
     "release_ms": 500, "hang_ms": 100, "max_gain_db": 24,
 }
 DEFAULT_IF = {
-    "dc": False, "iq_gain_db": 0, "iq_phase_deg": 0,
+    "dc": False, "iq_auto": False, "iq_gain_db": 0, "iq_phase_deg": 0,
     "notch": False, "notch_hz": 0, "notch_width": 100,
     "wide_nb": False, "nb_threshold": 20,
 }
 AUDIO_RANGES = {
-    "strength": (0, 1), "highpass": (0, 20000), "lowpass": (0, 24000),
+    "strength": (0, 1), "anf_strength": (0, 1), "highpass": (0, 20000), "lowpass": (0, 24000),
     "apf": (0, 10000), "apf_width": (20, 2000),
     "eq_low": (-12, 12), "eq_mid": (-12, 12), "eq_high": (-12, 12),
     "target_db": (-40, -3), "attack_ms": (1, 200), "release_ms": (20, 5000),
@@ -55,8 +56,8 @@ def valid_if(value):
 
 def audio_enabled(c):
     return c["nr"] != "off" or any(c[k] for k in (
-        "highpass", "lowpass", "apf", "eq_low", "eq_mid", "eq_high", "leveler"))
+        "adaptive_anf", "highpass", "lowpass", "apf", "eq_low", "eq_mid", "eq_high", "leveler"))
 
 
 def if_enabled(c):
-    return any(c[k] for k in ("dc", "iq_gain_db", "iq_phase_deg", "notch", "wide_nb"))
+    return any(c[k] for k in ("dc", "iq_auto", "iq_gain_db", "iq_phase_deg", "notch", "wide_nb"))

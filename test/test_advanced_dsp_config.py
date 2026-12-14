@@ -10,6 +10,8 @@ class TestAdvancedDspConfig(unittest.TestCase):
         self.assertFalse(if_enabled(DEFAULT_IF))
         self.assertTrue(audio_enabled({**DEFAULT_AUDIO, "nr": "spectral"}))
         self.assertTrue(if_enabled({**DEFAULT_IF, "notch": True}))
+        self.assertTrue(if_enabled({**DEFAULT_IF, "iq_auto": True}))
+        self.assertTrue(audio_enabled({**DEFAULT_AUDIO, "adaptive_anf": True}))
         self.assertFalse(valid_audio({**DEFAULT_AUDIO, "nr": "unknown"}))
         self.assertFalse(valid_audio({**DEFAULT_AUDIO, "strength": float("nan")}))
         self.assertFalse(valid_audio({**DEFAULT_AUDIO, "highpass": 3000, "lowpass": 300}))

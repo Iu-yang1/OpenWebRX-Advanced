@@ -933,7 +933,7 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
             "nb": {"requested": config["nb"], "active": nb is not None,
                    **(nb.getStats() if nb is not None else {"samples": 0, "blanked": 0})},
             "notch": {"requested": bool(config["auto"] or config["frequencies"]),
-                      "supported": mono, "active": notch is not None, "auto": config["auto"],
+                      "supported": True, "active": notch is not None, "auto": config["auto"],
                       **(notch.getStats() if notch is not None else {"samples": 0, "auto_frequency": None})},
         }
 

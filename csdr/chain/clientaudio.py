@@ -101,8 +101,12 @@ class Converter(Chain):
         if isStereo(format):
             # we only have an audio resampler for complex float ATM,
             # so if we need to resample, we need to convert
-            if (inputRate != clientRate or enhanced) and format != Format.COMPLEX_FLOAT:
+            if (inputRate != clientRate or enhanced or notch_enabled) and format != Format.COMPLEX_FLOAT:
                 workers += [Convert(format, Format.COMPLEX_FLOAT)]
+            if notch_enabled:
+                from csdr.module.interference import StereoNotchModule
+                self.notches = StereoNotchModule(inputRate, notches)
+                workers.append(self.notches)
             if enhanced:
                 from csdr.module.interference import EnhancementModule
                 self.enhancement = EnhancementModule(Format.COMPLEX_FLOAT, inputRate, enhancement, "audio")
@@ -113,10 +117,10 @@ class Converter(Chain):
                     Limit(Format.COMPLEX_FLOAT),
                     Convert(Format.COMPLEX_FLOAT, Format.COMPLEX_SHORT)
                 ]
-            elif format != Format.COMPLEX_SHORT or enhanced:
+            elif format != Format.COMPLEX_SHORT or enhanced or notch_enabled:
                 if enhanced:
                     workers.append(Limit(Format.COMPLEX_FLOAT))
-                workers += [Convert(Format.COMPLEX_FLOAT if enhanced else format, Format.COMPLEX_SHORT)]
+                workers += [Convert(Format.COMPLEX_FLOAT if enhanced or notch_enabled else format, Format.COMPLEX_SHORT)]
         else:
             # we only have an audio resampler and noise filter for float ATM,
             # so if we need to resample or remove noise, we need to convert
@@ -257,7 +261,7 @@ class ClientAudioChain(Chain):
         enabled = bool(config['auto'] or config['frequencies'])
         if self.converter.notches is not None and enabled:
             self.converter.notches.configure(config)
-        elif not isStereo(self.format) and enabled != (self.converter.notches is not None):
+        elif enabled != (self.converter.notches is not None):
             self._updateConverter()
 
     def setNrEnabled(self, nrEnabled: bool) -> None:

@@ -1,3 +1,11 @@
+openwebrx (1.2.133+advanced.test7.2) bookworm; urgency=medium
+
+  * Add modular IF/IQ and audio DSP controls, streaming enhancement and diagnostics.
+  * Repair station package migration and keep hardware gain authorization.
+  * Preserve existing decoder and plugin paths; new DSP settings default to bypass.
+
+ -- OpenWebRX-Advanced contributors <Iu-yang1@users.noreply.github.com>  Mon, 14 Dec 2026 11:20:00 +0000
+
 openwebrx (1.2.133+advanced.test7.1) bookworm; urgency=medium
 
   * Release retired native DSP bindings on mode changes and receiver teardown.

@@ -358,6 +358,7 @@
                         </fieldset>
                         <fieldset class="dsp-group"><legend>IQ correction</legend>
                             <label class="dsp-field"><span>DC removal</span><input id="dsp-if-dc" type="checkbox"></label>
+                            <label class="dsp-field"><span>Auto IQ (circular input)</span><input id="dsp-if-iq_auto" type="checkbox" title="Use on circular noise/calibration input; coherent signals can bias estimates"></label>
                             <label class="dsp-field"><span>Q gain error dB</span><input id="dsp-if-iq_gain_db" type="number" min="-6" max="6" step="0.1" value="0"></label>
                             <label class="dsp-field"><span>Phase error degrees</span><input id="dsp-if-iq_phase_deg" type="number" min="-20" max="20" step="0.1" value="0"></label>
                         </fieldset>
@@ -382,10 +383,12 @@
                             <label class="dsp-field"><span>NR strength</span><input id="dsp-audio-strength" type="number" min="0" max="1" step="0.05" value="0.6"></label>
                         </fieldset>
                         <fieldset class="dsp-group"><legend>Audio notches</legend>
-                            <label class="dsp-field"><span>Automatic notch (mono)</span><input type="checkbox" id="openwebrx-anf" onchange="UI.setInterference()"></label>
+                            <label class="dsp-field"><span>Persistent-tone ANF</span><input type="checkbox" id="openwebrx-anf" onchange="UI.setInterference()"></label>
                             <label class="dsp-field"><span>Manual notch Hz</span><input type="text" id="openwebrx-notch-frequencies" placeholder="1000, 1500"></label>
                             <label class="dsp-field"><span>Width Hz</span><input type="number" id="openwebrx-notch-width" min="5" max="500" value="50"></label>
                             <button type="button" onclick="UI.setInterference()">Apply notches</button>
+                            <label class="dsp-field"><span>Adaptive predictor ANF</span><input id="dsp-audio-adaptive_anf" type="checkbox"></label>
+                            <label class="dsp-field"><span>Adaptive ANF strength</span><input id="dsp-audio-anf_strength" type="number" min="0" max="1" step="0.05" value="0.8"></label>
                         </fieldset>
                         <fieldset class="dsp-group"><legend>Passband and CW APF</legend>
                             <label class="dsp-field"><span>High-pass Hz (0 off)</span><input id="dsp-audio-highpass" type="number" min="0" max="20000" step="10" value="0"></label>
@@ -407,7 +410,7 @@
                             <label class="dsp-field"><span>Max gain dB</span><input id="dsp-audio-max_gain_db" type="number" min="0" max="60" step="1" value="24"></label>
                         </fieldset>
                         <div class="dsp-actions"><button type="button" onclick="UI.applyEnhancement('audio')">Apply audio</button><button type="button" onclick="UI.resetEnhancement('audio')">Reset audio</button></div>
-                        <div class="advanced-control-status">Enhancement affects listening audio; decoder input remains upstream. New spectral/adaptive filters and EQ support stereo; legacy NR and ANF are mono.</div>
+                        <div class="advanced-control-status">Enhancement affects listening audio; decoder input remains upstream. Spectral/adaptive filters, EQ and notches support stereo; legacy NR remains mono.</div>
                     </div>
                     <div id="openwebrx-section-dsp_diagnostics" class="openwebrx-section-divider" onclick="UI.toggleSection(this);">&blacktriangle;&nbsp;DSP diagnostics</div>
                     <div class="openwebrx-section advanced-receiver-section closed dsp-workspace">

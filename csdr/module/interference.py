@@ -6,6 +6,7 @@ Manual notch and ANF are real mono audio filters, before resampling/encoding.
 import math
 import threading
 import logging
+import time
 
 import numpy as np
 from scipy.signal import iirnotch, lfilter
@@ -218,10 +219,39 @@ class EnhancementModule(InterferenceModule):
         self.extra_stats = {}
 
     def process(self, samples, config):
+        start = time.perf_counter()
         self.processor.configure(config)
         output = self.processor.process(samples)
-        return output, self.processor.stats()
+        elapsed = time.perf_counter()-start
+        power_in = max(float(np.mean(np.abs(samples)**2)), 1e-20)
+        power_out = max(float(np.mean(np.abs(output)**2)), 1e-20)
+        stats = self.processor.stats()
+        stats.update(rms_in_dbfs=10*math.log10(power_in), rms_out_dbfs=10*math.log10(power_out),
+                     processing_ms=1000*elapsed, realtime_factor=elapsed*self.rate/len(samples))
+        return output, stats
 
     def getStats(self):
         with self.lock:
             return {"samples": self.samples_processed, **self.extra_stats}
+
+
+class StereoNotchModule(InterferenceModule):
+    """Independent persistent-tone detectors/notches for stereo audio, not IQ."""
+    def __init__(self, rate, config):
+        super().__init__(Format.COMPLEX_FLOAT, rate, config)
+        self.channels = [AudioNotches(rate), AudioNotches(rate)]
+
+    def process(self, samples, config):
+        outputs = []
+        for channel, data in zip(self.channels, (samples.real, samples.imag)):
+            channel.configure(config["frequencies"], config["auto"], config["width"])
+            outputs.append(channel.process(data))
+        frequencies = [channel.auto_frequency for channel in self.channels]
+        return (outputs[0]+1j*outputs[1]).astype(np.complex64), {
+            "blanked": 0, "auto_frequency": next((f for f in frequencies if f is not None), None),
+            "auto_frequencies": frequencies}
+
+    def getStats(self):
+        with self.lock:
+            return {"samples": self.samples_processed, "blanked": 0,
+                    "auto_frequency": self.detected_frequency, **getattr(self, "extra_stats", {})}

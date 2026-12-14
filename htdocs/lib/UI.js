@@ -798,7 +798,9 @@ UI.updateInterferenceState = function(state) {
     let notchText = notch.active ? "Audio notch: " + notch.samples + " samples processed" :
         (notch.requested ? (notch.supported ? "Audio notch requested; not active" : "Audio notch: mono audio only") : "Audio notch off");
     if (notch.active && notch.auto) {
-        notchText += notch.auto_frequency == null ? " · ANF searching" : " · ANF locked " + notch.auto_frequency.toFixed(1) + " Hz";
+        const frequencies = notch.auto_frequencies || [notch.auto_frequency];
+        const locked = frequencies.filter(f => f != null);
+        notchText += locked.length ? " · ANF locked " + locked.map(f => f.toFixed(1)).join(" / ") + " Hz" : " · ANF searching";
     }
     $("#openwebrx-interference-status").text(nbText + " · " + notchText);
     if (state.advanced) {
@@ -808,6 +810,10 @@ UI.updateInterferenceState = function(state) {
             if (stage.gain_db != null) result += " · AF gain " + stage.gain_db.toFixed(1) + " dB";
             if (stage.nr) result += " · NR " + stage.nr + " · latency " + stage.latency_ms + " ms";
             if (stage.blanked != null) result += " · interpolated " + stage.blanked;
+            if (stage.realtime_factor != null) result += " · DSP/real-time " + (stage.realtime_factor*100).toFixed(1) + "%";
+            if (stage.rms_out_dbfs != null) result += " · RMS " + stage.rms_out_dbfs.toFixed(1) + " dBFS";
+            if (stage.snr_estimate_db != null) result += " · model SNR " + stage.snr_estimate_db.toFixed(1) + " dB";
+            if (name === "front" && stage.iq_gain_db != null) result += " · IQ " + stage.iq_gain_db.toFixed(2) + " dB / " + stage.iq_phase_deg.toFixed(2) + "°";
             return result;
         });
         $("#dsp-advanced-status").text(summary.join(" | "));
@@ -821,7 +827,7 @@ UI.requestInterferenceState = function() {
     }
 };
 
-UI.enhancementDefaults = {audio: {"nr":"off","strength":0.6,"highpass":0,"lowpass":0,"apf":0,"apf_width":100,"eq_low":0,"eq_mid":0,"eq_high":0,"leveler":false,"target_db":-18,"attack_ms":10,"release_ms":500,"hang_ms":100,"max_gain_db":24}, if: {"dc":false,"iq_gain_db":0,"iq_phase_deg":0,"notch":false,"notch_hz":0,"notch_width":100,"wide_nb":false,"nb_threshold":20}};
+UI.enhancementDefaults = {audio: {"nr":"off","strength":0.6,"adaptive_anf":false,"anf_strength":0.8,"highpass":0,"lowpass":0,"apf":0,"apf_width":100,"eq_low":0,"eq_mid":0,"eq_high":0,"leveler":false,"target_db":-18,"attack_ms":10,"release_ms":500,"hang_ms":100,"max_gain_db":24}, if: {"dc":false,"iq_auto":false,"iq_gain_db":0,"iq_phase_deg":0,"notch":false,"notch_hz":0,"notch_width":100,"wide_nb":false,"nb_threshold":20}};
 UI.enhancementField = function(group, key) {
     return document.getElementById("dsp-" + group + "-" + key);
 };

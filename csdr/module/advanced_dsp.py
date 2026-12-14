@@ -2,6 +2,7 @@
 import math
 import numpy as np
 from scipy.signal import butter, sosfilt, iirpeak, tf2sos, lfilter
+from scipy.ndimage import median_filter
 from numpy.lib.stride_tricks import sliding_window_view
 
 
@@ -15,6 +16,8 @@ class SpectralNR:
         self.pending = np.empty(0)
         self.queue = np.zeros(self.hop)
         self.noise = None
+        self.snr_db = None
+        self.noise_dbfs = None
 
     def process(self, x, strength):
         self.pending = np.concatenate((self.pending, x))
@@ -25,12 +28,16 @@ class SpectralNR:
             frame = np.concatenate((self.previous, block))
             spec = np.fft.rfft(frame*self.window)
             power = np.abs(spec)**2
+            # Robust local PSD floor: avoid learning stationary narrow signals
+            # as noise. The exponential periodogram median is ln(2) * mean.
+            floor = median_filter(power, size=9, mode="reflect")/math.log(2)
             if self.noise is None:
-                self.noise = power.copy()
-            # Fast downward tracking and slow upward tracking retain persistent
-            # signal peaks while adapting to changing broadband noise.
-            alpha = np.where(power < self.noise, .2, .002)
-            self.noise += alpha*(power-self.noise)
+                self.noise = floor.copy()
+            self.noise += .04*(floor-self.noise)
+            noise_power = max(float(np.sum(self.noise)), 1e-20)
+            excess = float(np.sum(np.maximum(power-self.noise, 0)))
+            self.snr_db = 10*math.log10(max(excess/noise_power, 1e-12))
+            self.noise_dbfs = 10*math.log10(max(2*noise_power/(2*h*np.sum(self.window**2)), 1e-20))
             gain = np.maximum(1-strength, 1-strength*self.noise/np.maximum(power, 1e-20))
             y = np.fft.irfft(spec*gain, n=2*h)*self.window
             blocks.append(y[:h]+self.overlap)
@@ -50,7 +57,7 @@ class AdaptiveNR:
         self.history = np.zeros(self.delay+self.taps-1)
         self.weights = np.zeros(self.taps)
 
-    def process(self, x, strength):
+    def process(self, x, strength, reject=False):
         data = np.concatenate((self.history, x))
         matrix = sliding_window_view(data, self.taps)[:len(x)]
         result = np.empty(len(x))
@@ -61,7 +68,7 @@ class AdaptiveNR:
             error = target-predicted
             energy = np.sum(rows*rows)+1e-9
             self.weights += .5*(rows.T @ error)/energy
-            result[start:start+len(rows)] = (1-strength)*target+strength*predicted
+            result[start:start+len(rows)] = target-strength*predicted if reject else (1-strength)*target+strength*predicted
         self.history = data[-len(self.history):].copy()
         return result
 
@@ -105,6 +112,7 @@ class AudioChannel:
         self.config = config
         self.nr = {"spectral": SpectralNR, "adaptive": AdaptiveNR}.get(config["nr"])
         self.nr = self.nr(rate) if self.nr else None
+        self.anf = AdaptiveNR(rate) if config["adaptive_anf"] else None
         self.leveler = Leveler(rate)
         self.filters = self._filters(config)
 
@@ -126,6 +134,8 @@ class AudioChannel:
 
     def process(self, x):
         x = np.asarray(x, dtype=np.float64)
+        if self.anf is not None:
+            x = self.anf.process(x, self.config["anf_strength"], reject=True)
         if self.nr is not None:
             x = self.nr.process(x, self.config["strength"])
         for i, (sos, mix, state) in enumerate(self.filters):
@@ -160,8 +170,12 @@ class AudioEngine:
         return y.astype(np.complex64)
 
     def stats(self):
-        return {"gain_db": 20*math.log10(max((self.leveler if self.stereo else self.channels[0].leveler).gain, 1e-12)),
-                "nr": self.config["nr"], "latency_ms": 20 if self.config["nr"] == "spectral" else 0}
+        nr = self.channels[0].nr
+        result = {"gain_db": 20*math.log10(max((self.leveler if self.stereo else self.channels[0].leveler).gain, 1e-12)),
+                  "nr": self.config["nr"], "latency_ms": 2000*nr.hop/self.rate if isinstance(nr, SpectralNR) else 0}
+        if isinstance(nr, SpectralNR):
+            result.update(snr_estimate_db=nr.snr_db, noise_estimate_dbfs=nr.noise_dbfs)
+        return result
 
 
 def suppress_impulses(x, threshold_db):
@@ -184,11 +198,34 @@ class IfEngine:
         self.dc_state = np.zeros(1, dtype=np.complex128)
         self.notch_state = np.zeros(1, dtype=np.complex128)
         self.blanked = 0
+        self.iq_covariance = None
+        self.iq_estimate = (0., 0.)
 
     def configure(self, config):
         if getattr(self, "config", None) != config:
             self.config = dict(config)
             self.notch_state = np.zeros(1, dtype=np.complex128)
+
+    def _correct_iq(self, x):
+        c = self.config
+        gain_db, phase_deg = c["iq_gain_db"], c["iq_phase_deg"]
+        if c["iq_auto"] and len(x) >= 2:
+            centered = x-np.mean(x)
+            i, q = centered.real, centered.imag
+            covariance = np.array([np.mean(i*i), np.mean(q*q), np.mean(i*q)], dtype=np.float64)
+            if self.iq_covariance is None:
+                self.iq_covariance = covariance
+            else:
+                alpha = 1-math.exp(-len(x)/self.rate)
+                self.iq_covariance += alpha*(covariance-self.iq_covariance)
+            vi, vq, cross = self.iq_covariance
+            if vi > 1e-12 and vq > 1e-12:
+                gain_db = float(np.clip(10*np.log10(vq/vi), -6, 6))
+                phase_deg = float(np.clip(np.degrees(np.arcsin(np.clip(cross/np.sqrt(vi*vq), -1, 1))), -20, 20))
+        self.iq_estimate = gain_db, phase_deg
+        phase = math.radians(phase_deg)
+        q = (x.imag/10**(gain_db/20)-x.real*math.sin(phase))/math.cos(phase)
+        return x.real+1j*q
 
     def process(self, x):
         c = self.config
@@ -198,10 +235,8 @@ class IfEngine:
         if c["dc"]:
             pole = math.exp(-2*math.pi*5/self.rate)
             x, self.dc_state = lfilter([1,-1], [1,-pole], x, zi=self.dc_state)
-        if c["iq_gain_db"] or c["iq_phase_deg"]:
-            phase = math.radians(c["iq_phase_deg"])
-            q = (x.imag/10**(c["iq_gain_db"]/20)-x.real*math.sin(phase))/math.cos(phase)
-            x = x.real+1j*q
+        if c["iq_auto"] or c["iq_gain_db"] or c["iq_phase_deg"]:
+            x = self._correct_iq(x)
         if c["notch"] and abs(c["notch_hz"]) < self.rate/2:
             z = np.exp(2j*math.pi*c["notch_hz"]/self.rate)
             pole = math.exp(-math.pi*c["notch_width"]/self.rate)
@@ -209,4 +244,4 @@ class IfEngine:
         return x.astype(np.complex64)
 
     def stats(self):
-        return {"blanked": self.blanked}
+        return {"blanked": self.blanked, "iq_gain_db": self.iq_estimate[0], "iq_phase_deg": self.iq_estimate[1]}
