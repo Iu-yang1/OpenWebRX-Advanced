@@ -45,7 +45,7 @@ jobs:
           apt-get install -y python3-websockets
       - name: Real HTTP / WebSocket / DSP receiver soak
         env:
-          SOAK_SECONDS: ${{ inputs.seconds || '600' }}
+          SOAK_SECONDS: ${{ inputs.seconds || '3600' }}
         run: PYTHONPATH="$PWD" /usr/bin/python3 ci/station-acceptance/receiver_soak.py "$SOAK_SECONDS" receiver-soak.json
       - uses: actions/upload-artifact@v4
         if: always()
