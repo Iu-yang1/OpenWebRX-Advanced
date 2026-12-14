@@ -890,6 +890,7 @@ function on_ws_recv(evt) {
                         var config = json['value'];
 
                         if ('agc_profiles' in config) UI.setAgcProfiles(config.agc_profiles);
+                        if ('rnnoise_available' in config) UI.setRnnoiseAvailable(config.rnnoise_available);
                         UI.configureHardwareGain(config);
 
                         // Configure waterfall min/max levels, etc
@@ -1040,7 +1041,7 @@ function on_ws_recv(evt) {
                     case "hardwaregain":
                         $("#openwebrx-gain-status").text(json.value.accepted ?
                             (json.value.state === "pending" ? "Saved for next SDR start" :
-                            "Connector command sent: " + json.value.name + "=" + json.value.value + " (no hardware readback)") :
+                            "Connector command sent: " + json.value.name + "=" + json.value.value + " (see driver status)") :
                             (json.value.reason || "Gain request not accepted"));
                         break;
                     case "cpuusage":

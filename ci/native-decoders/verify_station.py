@@ -90,3 +90,6 @@ if __name__ == "__main__":
     manifest = json.loads(Path(sys.argv[1]).read_text())
     verify_packages(manifest)
     verify_features(manifest)
+    if "openwebrx-dsp-native" in manifest["packages"]:
+        subprocess.run(["/usr/bin/python3", "-c",
+            "from csdr.module.neural_nr import available; from csdr.module.native_dsp import backend; assert available(); assert backend() != 'numpy'; print('Native DSP:', backend(), 'RNNoise OK')"], check=True)

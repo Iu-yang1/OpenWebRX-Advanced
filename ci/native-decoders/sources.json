@@ -318,7 +318,8 @@
       "python3-csdr",
       "csdr",
       "nmux",
-      "libcsdr-dev"
+      "libcsdr-dev",
+      "openwebrx-dsp-native"
     ],
     "satdump": [
       "satdump",
@@ -338,5 +339,17 @@
         "note": "Original official OpenWebRX+ package, not a Resolute source build. Verify ABI and stream. Matching source and redistribution review before release."
       }
     ]
-  }
+  },
+  "dspNativeSources": [
+    [
+      "rnnoise",
+      "xiph/rnnoise",
+      "cdf196b1e9de2f8ff1003328ebf9a4316477429d"
+    ],
+    [
+      "soapy-gain",
+      "luarvique/owrx_connector",
+      "5b014234cf0f1f49b01ec85f8b29d04c471d28ac"
+    ]
+  ]
 }

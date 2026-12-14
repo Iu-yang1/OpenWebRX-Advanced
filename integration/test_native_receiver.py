@@ -208,6 +208,119 @@ class TestNativeReceiver(unittest.TestCase):
         self.assertLess(window[500], window[850] * 0.01)
         self.assertGreater(window[850], 500)
 
+    def test_gain_query_fragmentation_and_stale_reply(self):
+        import socket
+        import json
+        from owrx.source.gain_query import GainQuery
+        client, server = socket.socketpair()
+        def respond():
+            with server:
+                request = b""
+                while b"\n" not in request:
+                    request += server.recv(1024)
+                nonce = request.strip().split(b":", 1)[1]
+                server.sendall(b'old:{"supported":false}\n')
+                response = nonce+b":"+json.dumps({"supported":True,"gains":{"RFGR":{"value":2,"min":0,"max":3}}}).encode()+b"\n"
+                server.sendall(response[:7])
+                server.sendall(response[7:])
+        thread = threading.Thread(target=respond)
+        thread.start()
+        with client:
+            state = GainQuery().read(client)
+        thread.join(2)
+        self.assertEqual(state["gains"]["RFGR"]["max"], 3)
+
+    def test_private_soapy_driver_readback(self):
+        import os
+        import socket
+        import subprocess
+        import time
+        import tempfile
+        from owrx.source.gain_query import GainQuery
+        plugin = os.environ.get("OWRX_SOAPY_TEST_PLUGIN")
+        if not plugin:
+            self.skipTest("Native Soapy driver fixture is built in core package job")
+        binary = "/usr/lib/openwebrx-advanced/soapy_connector_advanced"
+        def port():
+            with socket.socket() as sock:
+                sock.bind(("127.0.0.1", 0))
+                return sock.getsockname()[1]
+        control, data = port(), port()
+        with tempfile.TemporaryFile() as log:
+            proc = subprocess.Popen([binary, "-d", "driver=owrxgain_test", "-p", str(data),
+                "-c", str(control), "-f", "145000000", "-s", "250000", "-g", "IFGR=40"],
+                stdout=log, stderr=log, env={**os.environ, "SOAPY_SDR_PLUGIN_PATH":plugin})
+            try:
+                sock = None
+                for _ in range(60):
+                    if proc.poll() is not None:
+                        break
+                    try:
+                        sock = socket.create_connection(("127.0.0.1", control), timeout=.2)
+                        break
+                    except OSError:
+                        time.sleep(.1)
+                if sock is None:
+                    log.seek(0)
+                    self.fail(log.read().decode(errors="replace"))
+                with sock:
+                    query = GainQuery()
+                    state = query.read(sock, timeout=2)
+                    self.assertTrue(state["supported"], state)
+                    self.assertEqual(state["hardware"], "Synthetic-RSP1")
+                    self.assertEqual(state["gains"]["RFGR"]["max"], 3)
+                    sock.sendall(b"rf_gain:auto\nrf")
+                    sock.sendall(b"gr:2\nsettings:agc_setpoint=-40\n")
+                    state = query.read(sock, timeout=2)
+                    self.assertTrue(state["agc"], state)
+                    self.assertEqual(state["gains"]["RFGR"]["value"], 2)
+                    self.assertEqual(state["settings"]["agc_setpoint"]["value"], "-40")
+                    sock.sendall(b"rf_gain:IFGR=35\ncenter_freq:7000000\n")
+                    state = query.read(sock, timeout=2)
+                    self.assertFalse(state["agc"])
+                    self.assertEqual(state["gains"]["IFGR"]["value"], 35)
+                    self.assertEqual(state["gains"]["RFGR"]["max"], 4)
+            finally:
+                proc.terminate()
+                try:
+                    proc.wait(3)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+
+    def test_native_simd_and_rnnoise(self):
+        import os
+        import time
+        from csdr.module.native_dsp import correct_iq, backend, kernels
+        from csdr.module.neural_nr import NeuralNR, available
+        if not kernels() or not available():
+            if os.environ.get("OWRX_REQUIRE_NATIVE_DSP") == "1":
+                self.fail("Required packaged native DSP library missing")
+            self.skipTest("Optional native libraries not installed")
+        rng = np.random.default_rng(73)
+        x = (rng.normal(size=1000003)+1j*rng.normal(size=1000003)).astype(np.complex64)
+        reference = correct_iq(x, 2, 7, reference=True)
+        start = time.perf_counter()
+        result = correct_iq(x, 2, 7)
+        speed = len(x)/(time.perf_counter()-start)
+        np.testing.assert_allclose(result, reference, rtol=1e-6, atol=1e-6)
+        self.assertGreater(speed, 2e6)
+        print("Native IQ backend", backend(), "samples/s", speed)
+        for rate in (12000, 44100, 48000):
+            t = np.arange(rate*2)/rate
+            audio = (.15*np.sin(2*np.pi*180*t)+.03*rng.normal(size=t.size)).astype(np.float32)
+            nr = NeuralNR(rate)
+            self.assertIsNone(nr.error)
+            dry = np.concatenate([nr.process(b, 0.) for b in np.array_split(audio, 137)])
+            delay = round(rate*nr.delay_ms/1000)
+            np.testing.assert_array_equal(dry[delay:], audio[:-delay])
+            nr = NeuralNR(rate)
+            wet = np.concatenate([nr.process(b, 1.) for b in np.array_split(audio, 137)])
+            self.assertEqual(wet.size, audio.size)
+            self.assertTrue(np.all(np.isfinite(wet)))
+            self.assertGreater(np.std(wet[rate:]), 1e-6)
+            self.assertTrue(0 <= nr.vad <= 1)
+
     def test_native_agc_custom_actual_gain(self):
         from owrx.advanced_dsp import DEFAULT_AGC, agc_coefficients
         from csdr.chain.analog import select_receiver_agc

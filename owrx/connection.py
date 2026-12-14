@@ -277,7 +277,8 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
         from pycsdr.types import AgcProfile
         from pycsdr.modules import Agc
         custom = ["Custom"] if hasattr(Agc, "configure") else []
-        writeConfig({**globalConfig.__dict__(), "agc_profiles": ["Off", *[p.value for p in AgcProfile], *custom]})
+        from csdr.module.neural_nr import available as rnnoise_available
+        writeConfig({**globalConfig.__dict__(), "rnnoise_available": rnnoise_available(), "agc_profiles": ["Off", *[p.value for p in AgcProfile], *custom]})
 
     def onStateChange(self, state: SdrSourceState):
         if state is SdrSourceState.RUNNING:
@@ -364,9 +365,7 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
                         self.send({"type": "hardwaregain", "value": {"accepted": False, "reason": ("Unsupported SDR source" if self.sdr is None or not hasattr(self.sdr, "setRuntimeGain") else "Hardware gain disabled in receiver settings" if not self.stack["allow_hardware_gain_changes"] else "Magic Key required or incorrect")}})
 
                 elif message["type"] == "dspstatus":
-                    with self.dspLock:
-                        if self.dsp is not None:
-                            self.send({"type": "dspstatus", "value": self.dsp.getInterferenceState()})
+                    self.writeDspStatus()
 
                 elif message["type"] == "connectionproperties":
                     if "params" in message:
@@ -393,6 +392,16 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
 
         except json.JSONDecodeError:
             logger.warning("message is not json: {0}".format(message))
+
+    def writeDspStatus(self):
+        with self.dspLock:
+            state = self.dsp.getInterferenceState() if self.dsp is not None else None
+        if state is None:
+            return
+        source = self.sdr
+        if hasattr(source, "getRuntimeGainStatus"):
+            state["hardware_gain"] = source.getRuntimeGainStatus()
+        self.send({"type": "dspstatus", "value": state})
 
     def setProfile(self, sdr: str, profile: str, allowed: bool = False):
         # Set new SDR source

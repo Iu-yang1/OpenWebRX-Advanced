@@ -732,7 +732,7 @@ UI.configureHardwareGain = function(config) {
         $("#openwebrx-gain-status").text(!this.hardwareGainSupported ?
             "Selected SDR does not advertise live gain control" :
             (!this.hardwareGainAllowed ? "Hardware gain disabled in receiver settings" :
-            "Shared hardware · magic key required if configured · no driver readback"));
+            "Shared hardware · magic key required if configured"));
     }
     if ("agc_setpoint" in config && config.agc_setpoint != null) $("#openwebrx-agc-setpoint").val(config.agc_setpoint);
     if ("rfgain_sel" in config && config.rfgain_sel != null) $("#openwebrx-rf-state").val(config.rfgain_sel);
@@ -788,6 +788,7 @@ UI.setInterference = function() {
 };
 
 UI.updateInterferenceState = function(state) {
+    if (state.hardware_gain) this.updateHardwareReadback(state.hardware_gain);
     if (state.native_agc) {
         const gain = state.native_agc.gain;
         $("#dsp-native-agc-meter").text(gain == null ? "Native gain unavailable / bypass" :
@@ -820,6 +821,9 @@ UI.updateInterferenceState = function(state) {
             let result = name + ": " + (stage.samples || 0) + " samples";
             if (stage.gain_db != null) result += " · AF gain " + stage.gain_db.toFixed(1) + " dB";
             if (stage.nr) result += " · NR " + stage.nr + " · latency " + stage.latency_ms + " ms";
+            if (stage.nr_error) result += " · " + stage.nr_error;
+            if (stage.vad != null) result += " · speech probability " + stage.vad.toFixed(2);
+            if (stage.iq_backend) result += " · kernel " + stage.iq_backend;
             if (stage.blanked != null) result += " · interpolated " + stage.blanked;
             if (stage.realtime_factor != null) result += " · DSP/real-time " + (stage.realtime_factor*100).toFixed(1) + "%";
             if (stage.rms_out_dbfs != null) result += " · RMS " + stage.rms_out_dbfs.toFixed(1) + " dBFS";
@@ -860,6 +864,12 @@ UI.loadEnhancements = function() {
         this.populateEnhancement(group, config);
         this.applyEnhancement(group);
     });
+};
+UI.setRnnoiseAvailable = function(available) {
+    const field = document.getElementById("dsp-audio-nr");
+    const option = field.querySelector('option[value="rnnoise"]');
+    option.disabled = !available;
+    option.textContent = available ? "RNNoise (speech)" : "RNNoise (native library unavailable)";
 };
 UI.applyEnhancement = function(group) {
     const defaults = this.enhancementDefaults[group];
@@ -907,4 +917,25 @@ UI.applyDspPassband = function() {
     demod.setBandpass({low_cut:lo, high_cut:hi});
     this.readDspPassband();
     status.textContent = "Requested " + lo + " to " + hi + " Hz";
+};
+
+UI.updateHardwareReadback = function(state) {
+    const output = document.getElementById("dsp-hardware-readback");
+    if (!state.supported) {
+        output.textContent = state.reason || state.error || "Driver readback unavailable";
+        return;
+    }
+    const parts = [state.hardware || "SDR", state.agc === undefined ? "AGC unknown" : "AGC " + (state.agc ? "Auto" : "Manual")];
+    const gains = state.gains || {};
+    for (const [name, field] of [["RFGR", "openwebrx-rf-state"], ["IFGR", "openwebrx-ifgr"]]) {
+        const gain = gains[name];
+        if (!gain) continue;
+        const input = document.getElementById(field);
+        input.min = gain.min;
+        input.max = gain.max;
+        parts.push(name + " " + gain.value + " [" + gain.min + "–" + gain.max + "]");
+    }
+    const target = state.settings && state.settings.agc_setpoint;
+    if (target && target.value != null) parts.push("Target " + target.value + " dBFS");
+    output.textContent = "Driver-reported · " + parts.join(" · ");
 };

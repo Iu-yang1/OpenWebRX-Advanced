@@ -45,7 +45,7 @@ def valid_section(value, defaults, ranges, enums):
 
 
 def valid_audio(value):
-    return valid_section(value, DEFAULT_AUDIO, AUDIO_RANGES, {"nr": ("off", "spectral", "adaptive")}) and (
+    return valid_section(value, DEFAULT_AUDIO, AUDIO_RANGES, {"nr": ("off", "spectral", "adaptive", "rnnoise")}) and (
         not value["highpass"] or not value["lowpass"] or value["highpass"] < value["lowpass"]
     )
 

@@ -77,7 +77,7 @@ async def session(uri, duration, number):
     advanced = number != 0
     settings = {"output_rate": 12000, "hd_output_rate": 48000}
     if advanced:
-        algorithm = "adaptive" if number == 2 else "spectral"
+        algorithm = {2: "adaptive", "reconnect": "rnnoise"}.get(number, "spectral")
         settings.update(audio_enhancement={**DEFAULT_AUDIO, "nr": algorithm, "highpass": 200,
                                            "lowpass": 4500, "eq_mid": 3, "leveler": True},
                         if_enhancement={**DEFAULT_IF, "dc": True, "wide_nb": number == 2,

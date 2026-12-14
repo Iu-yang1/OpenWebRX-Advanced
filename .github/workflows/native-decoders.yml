@@ -5,6 +5,7 @@ on:
     branches: [feature/p0-p2-receiver, master]
     paths:
       - 'ci/native-decoders/**'
+      - 'native/dsp/**'
       - '.github/workflows/native-decoders.yml'
       - '.github/workflows/satellite-replay.yml'
       - 'ci/station-acceptance/satellite_replay.py'
@@ -14,6 +15,7 @@ on:
   pull_request:
     paths:
       - 'ci/native-decoders/**'
+      - 'native/dsp/**'
       - '.github/workflows/native-decoders.yml'
 permissions:
   contents: read

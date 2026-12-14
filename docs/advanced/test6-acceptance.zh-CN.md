@@ -88,3 +88,9 @@
 - 原生 Custom 设置单独保存，切换回 native profile 时恢复模式初始化；旧版 native 库不宣称支持 Custom。新增独立 AF Leveler 不变。
 - SAM 增加可选复数载波跟踪、低通相位补偿及弱载波包络回退；默认仍为原生 AFC。新增偏频、fade 有限性、模式/采样率切换测试。
 - 多客户端 soak 增加真实启用 spectral/adaptive NR、IF/IQ、native AGC、SAM、AF leveler 的状态采样，保留之前 PSS/ring/FD/thread 阈值。尚待本次 CI 确认。
+
+## Test7.3 原生 DSP 扩展
+- 新增隔离包 openwebrx-dsp-native：RNNoise v0.1（固定 cdf196b1，含原始模型）、私有 Soapy connector（固定 luarvique/owrx_connector 5b014234）、IQ 校正 C++ scalar/AVX2/NEON 自动分派。二进制与 upstream license 隔离安装，不覆盖现有 Soapy 驱动或系统 connector；对应源码归档随 core artifact。
+- 私有 connector 新增带请求编号的 gain_query，修复 TCP 分段，直接调用当前设备的 Soapy getGain/getGainRange/getGainMode/getSettingInfo/readSetting；UI 显示 driver-reported 值及范围。驱动报告可能是缓存参数，不能等同于独立 RF 硬件测量。RFGR named gain 更新不改变 AGC，若驱动仍提供 rfgain_sel 保留旧路径。动态范围以 driver API 为准，尚未验证所有型号/频段。
+- RNNoise 使用 10 ms 帧、浮点 PCM 缩放、双向有上下文的多相重采样、对齐干湿混合和每声道独立状态。默认关闭，缺库或非整数 10ms 帧显示不可用，不影响其他算法；仅听音后处理。神经降噪选 RNNoise 而非同时集成 DeepFilterNet。
+- 原生测试覆盖请求碎片/过期回复、Soapy 合成设备的实际控制 socket + driver 状态回读、IQ SIMD/标量等价性与实时吞吐、RNNoise 多采样率和任意 block 分割。ARM NEON 代码仍需独立 ARM CI，真实台站与复杂语音性能仍待验证。 

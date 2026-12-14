@@ -4,6 +4,8 @@ import numpy as np
 from scipy.signal import butter, sosfilt, iirpeak, tf2sos, lfilter
 from scipy.ndimage import median_filter
 from numpy.lib.stride_tricks import sliding_window_view
+from csdr.module.neural_nr import NeuralNR
+from csdr.module.native_dsp import correct_iq, backend as iq_backend
 
 
 class SpectralNR:
@@ -110,7 +112,7 @@ class AudioChannel:
     def __init__(self, rate, config):
         self.rate = rate
         self.config = config
-        self.nr = {"spectral": SpectralNR, "adaptive": AdaptiveNR}.get(config["nr"])
+        self.nr = {"spectral": SpectralNR, "adaptive": AdaptiveNR, "rnnoise": NeuralNR}.get(config["nr"])
         self.nr = self.nr(rate) if self.nr else None
         self.anf = AdaptiveNR(rate) if config["adaptive_anf"] else None
         self.leveler = Leveler(rate)
@@ -175,6 +177,9 @@ class AudioEngine:
                   "nr": self.config["nr"], "latency_ms": 2000*nr.hop/self.rate if isinstance(nr, SpectralNR) else 0}
         if isinstance(nr, SpectralNR):
             result.update(snr_estimate_db=nr.snr_db, noise_estimate_dbfs=nr.noise_dbfs)
+        if isinstance(nr, NeuralNR):
+            result.update(nr_error=nr.error, latency_ms=0 if nr.error else nr.delay_ms,
+                          vad=nr.vad, nr_active=nr.error is None)
         return result
 
 
@@ -223,9 +228,7 @@ class IfEngine:
                 gain_db = float(np.clip(10*np.log10(vq/vi), -6, 6))
                 phase_deg = float(np.clip(np.degrees(np.arcsin(np.clip(cross/np.sqrt(vi*vq), -1, 1))), -20, 20))
         self.iq_estimate = gain_db, phase_deg
-        phase = math.radians(phase_deg)
-        q = (x.imag/10**(gain_db/20)-x.real*math.sin(phase))/math.cos(phase)
-        return x.real+1j*q
+        return correct_iq(x, gain_db, phase_deg)
 
     def process(self, x):
         c = self.config
@@ -244,4 +247,5 @@ class IfEngine:
         return x.astype(np.complex64)
 
     def stats(self):
-        return {"blanked": self.blanked, "iq_gain_db": self.iq_estimate[0], "iq_phase_deg": self.iq_estimate[1]}
+        return {"blanked": self.blanked, "iq_gain_db": self.iq_estimate[0], "iq_phase_deg": self.iq_estimate[1],
+                "iq_backend": iq_backend()}

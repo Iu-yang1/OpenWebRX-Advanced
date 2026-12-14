@@ -4,20 +4,65 @@ from owrx.form.input.device import BiasTeeInput, GainInput
 from owrx.form.input.validator import Range, RangeValidator
 from typing import List
 from owrx.property import PropertyLayer
+from owrx.source.gain_query import GainQuery
+import os
+import time
 
 
 class SdrplaySource(SoapyConnectorSource):
+    ADVANCED_CONNECTOR = "/usr/lib/openwebrx-advanced/soapy_connector_advanced"
+
     def __init__(self, id, props):
+        self.advancedConnector = os.access(self.ADVANCED_CONNECTOR, os.X_OK)
+        self.gainQuery = GainQuery()
+        self.gainStatus = {}
+        self.gainStatusTime = 0.
         super().__init__(id, props)
         self.deviceGainDefaults = props
         self.runtimeGains = PropertyLayer()
         self.props.addLayer(-1, self.runtimeGains)
 
+    def getCommandMapper(self):
+        mapper = super().getCommandMapper()
+        if getattr(self, "advancedConnector", False):
+            mapper.setBase(self.ADVANCED_CONNECTOR)
+        return mapper
+
+    def postStart(self):
+        super().postStart()
+        self.gainQuery = GainQuery()
+        self.gainStatus = {}
+        self.gainStatusTime = 0.
+
+    def getRuntimeGainStatus(self):
+        if not getattr(self, "advancedConnector", False):
+            return {"supported": False, "reason": "Legacy connector: no driver readback"}
+        with self.modificationLock:
+            if self.controlSocket is None or self.monitor is None:
+                return {"supported": False, "reason": "SDR not running"}
+            now = time.monotonic()
+            if self.gainStatusTime and now-self.gainStatusTime < 1.5:
+                return self.gainStatus
+            try:
+                state = self.gainQuery.read(self.controlSocket)
+            except (OSError, ValueError) as exc:
+                state = {"supported": False, "reason": str(exc)}
+            self.gainStatus = state
+            self.gainStatusTime = time.monotonic()
+            return state
+
     def setRuntimeGain(self, name, value):
         # RFGR is a state index; IFGR is a named gain reduction in dB.
         with self.modificationLock:
             if name == "rfgain_sel" and type(value) is int and 0 <= value <= 27:
-                command = {"settings": "rfgain_sel={}".format(value)}
+                status = getattr(self, "gainStatus", {})
+                gains = status.get("gains") or {}
+                settings = status.get("settings") or {}
+                limits = gains.get("RFGR") or {}
+                if limits and not limits["min"] <= value <= limits["max"]:
+                    raise ValueError("RFGR outside driver-advertised range")
+                command = {"rfgr": value} if limits and "rfgain_sel" not in settings else {
+                    "settings": "rfgain_sel={}".format(value)}
             elif name == "agc_setpoint" and type(value) is int and -60 <= value <= 0:
                 command = {"settings": "agc_setpoint={}".format(value)}
             elif name == "rf_gain" and (value == "auto" or type(value) is int and 20 <= value <= 59):
@@ -30,6 +75,7 @@ class SdrplaySource(SoapyConnectorSource):
             sent = self.monitor is not None and self.controlSocket is not None
             if sent:
                 self.sendControlMessage(command)
+            self.gainStatusTime = 0.
             self._runtimeGainDispatch = name
             try:
                 self.runtimeGains[name] = value
