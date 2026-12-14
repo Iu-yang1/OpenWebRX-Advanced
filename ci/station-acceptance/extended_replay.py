@@ -10,7 +10,6 @@ import sys
 import tempfile
 import urllib.request
 import wave
-import zipfile
 
 from replay import fetch, run
 
@@ -30,18 +29,18 @@ def download(url, target, expected_sha256=None):
 
 
 def wsjt(root, mode):
-    filename = {"ft8": "210703_133430.wav", "ft4": "190106_000115.wav",
+    filename = {"ft8": "210703_133430.wav", "ft4": "000000_000002.wav",
                 "wspr": "150426_0918.wav"}[mode]
     wav = root / filename
-    report = download(f"https://downloads.sourceforge.net/project/wsjt/samples/{mode.upper()}/{filename}", wav)
+    report = download(f"https://downloads.sourceforge.net/project/wsjt/samples/{mode.upper()}/{filename}", wav, "9feb99c275770a6618538026da7decc6b09eb6cf63121e5168fa86dcdf00c2f5" if mode == "ft8" else None)
     with wave.open(str(wav), "rb") as audio:
         if (audio.getframerate(), audio.getsampwidth(), audio.getnchannels()) != (12000, 2, 1):
             raise ValueError("Unexpected WSJT WAV format")
     args = ["wsprd", "-d", str(wav)] if mode == "wspr" else ["jt9", "--" + mode, "-d", "3", str(wav)]
     output = run(args, root)
     if mode == "wspr":
-        # WSPR records contain a timestamp, SNR, DT, frequency, call, locator and power.
-        matches = re.findall(r"(?m)^\s*\d{4}\s+[-+]?\d+(?:\.\d+)?\s+[-+]?\d+(?:\.\d+)?\s+[\d.]+\s+([A-Z0-9/]+)\s+([A-R]{2}\d{2})\s+\d+", output)
+        # WSPR records contain a timestamp, SNR, DT, frequency, drift, call, locator and power.
+        matches = re.findall(r"(?m)^\s*\d{4}\s+[-+]?\d+(?:\.\d+)?\s+[-+]?\d+(?:\.\d+)?\s+[\d.]+\s+[-+]?\d+\s+([A-Z0-9/]+)\s+([A-R]{2}\d{2})\s+\d+", output)
     else:
         marker = "~" if mode == "ft8" else "+"
         matches = re.findall(r"(?m)^\s*\d{6}\s+[-+]?\d+\s+[-+]?\d+(?:\.\d+)?\s+\d+\s+" + re.escape(marker) + r"\s+\S.*$", output)
@@ -123,8 +122,15 @@ def adsb(root):
     data = np.frombuffer(iq.read_bytes(), dtype=np.uint8).reshape(-1, 2).astype(np.float32)
     data = resample_poly((data - 127.5) * 256, 6, 5, axis=0)
     pcm = np.clip(data, -32768, 32767).astype("<i2").tobytes()
-    output = run(["dump1090", "--ifile", "-", "--iformat", "SC16",
-                  "--lat", "0", "--lon", "0", "--modeac", "--metric", "--raw"], root, pcm)
+    recording = root / "modes.sc16"
+    recording.write_bytes(pcm + bytes(2400000 * 4))
+    result = subprocess.run(["dump1090", "--ifile", str(recording), "--iformat", "SC16",
+                             "--lat", "0", "--lon", "0", "--modeac", "--metric", "--raw"],
+                            cwd=root, capture_output=True, text=True, timeout=90)
+    output = result.stdout
+    print(result.stderr[-2000:], output[-4000:], flush=True)
+    if result.returncode:
+        raise RuntimeError(f"dump1090 exit {result.returncode}")
     frames = re.findall(r"(?m)^\*[0-9a-fA-F]{14}(?:[0-9a-fA-F]{14})?;$", output)
     if not frames:
         raise AssertionError("ADS-B: no Mode S frames")
@@ -165,30 +171,17 @@ def ais(root):
 
 
 def aprs(root):
-    archive = root / "no84.zip"
-    report = download("https://www.sdrangel.org/iq/no84.zip", archive)
-    with zipfile.ZipFile(archive) as zf:
-        names = [x for x in zf.namelist() if x.lower().endswith(".wav")]
-        if len(names) != 1:
-            raise ValueError(f"Expected one IQ WAV: {names}")
-        with wave.open(zf.open(names[0]), "rb") as wav:
-            rate = wav.getframerate()
-            if (rate, wav.getnchannels(), wav.getsampwidth()) != (24000, 2, 2):
-                raise ValueError("Unexpected NO-84 IQ format")
-            raw = np.frombuffer(wav.readframes(wav.getnframes()), dtype="<i2").astype(np.float32).reshape(-1, 2)
-    iq = raw[:, 0] + 1j*raw[:, 1]
-    demod = np.angle(iq[1:] * np.conj(iq[:-1]))
-    pcm = np.clip(resample_poly(demod, 2, 1) / np.pi * 30000, -32768, 32767).astype("<i2")
+    wav = root / "afsk.wav"
+    report = fetch(("ktauchathuranga/aprs-rx", "a4c1963fa022d90e2aaf7690931c43889f1f0c83"),
+                   "AFSK_1200_baud.wav", "b5dc5888959ebada9dc8100108c732cb22addc74", wav)
     audio = root / "packet.wav"
-    with wave.open(str(audio), "wb") as wav:
-        wav.setparams((1, 2, 48000, 0, "NONE", "not compressed"))
-        wav.writeframes(pcm.tobytes())
+    subprocess.run(["sox", str(wav), "-r", "48000", "-c", "1", "-b", "16", str(audio)], check=True, timeout=60)
     output = run(["atest", "-B", "1200", str(audio)], root)
     print(output[-4000:], flush=True)
     counts = re.findall(r"(?im)(\d+)\s+packets?\s+decoded", output)
     if not counts or max(map(int, counts)) == 0:
         raise AssertionError("APRS: no valid packet decoded")
-    report.update(decoded=max(map(int, counts)), boundary="RF fixture + FM + Direwolf; KISS/UI not covered")
+    report.update(decoded=max(map(int, counts)), boundary="Public AFSK audio, provenance of RF capture unverified; KISS/UI not covered")
     return report
 
 
