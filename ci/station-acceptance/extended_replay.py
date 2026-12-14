@@ -1,0 +1,217 @@
+"""Exercise exact installed decoder binaries using public upstream fixtures."""
+import hashlib
+import json
+import lzma
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import urllib.request
+import wave
+import zipfile
+
+from replay import fetch, run
+
+import numpy as np
+from scipy.signal import resample_poly
+
+
+def download(url, target, expected_sha256=None):
+    with urllib.request.urlopen(url, timeout=90) as response:
+        with target.open("wb") as out:
+            while chunk := response.read(1024 * 1024):
+                out.write(chunk)
+    digest = hashlib.file_digest(target.open("rb"), "sha256").hexdigest()
+    if expected_sha256 and digest != expected_sha256:
+        raise ValueError(f"Fixture SHA256 mismatch: {url}")
+    return {"source": url, "sha256": digest, "bytes": target.stat().st_size}
+
+
+def wsjt(root, mode):
+    filename = {"ft8": "210703_133430.wav", "ft4": "190106_000115.wav",
+                "wspr": "150426_0918.wav"}[mode]
+    wav = root / filename
+    report = download(f"https://downloads.sourceforge.net/project/wsjt/samples/{mode.upper()}/{filename}", wav)
+    with wave.open(str(wav), "rb") as audio:
+        if (audio.getframerate(), audio.getsampwidth(), audio.getnchannels()) != (12000, 2, 1):
+            raise ValueError("Unexpected WSJT WAV format")
+    args = ["wsprd", "-d", str(wav)] if mode == "wspr" else ["jt9", "--" + mode, "-d", "3", str(wav)]
+    output = run(args, root)
+    if mode == "wspr":
+        # WSPR records contain a timestamp, SNR, DT, frequency, call, locator and power.
+        matches = re.findall(r"(?m)^\s*\d{4}\s+[-+]?\d+(?:\.\d+)?\s+[-+]?\d+(?:\.\d+)?\s+[\d.]+\s+([A-Z0-9/]+)\s+([A-R]{2}\d{2})\s+\d+", output)
+    else:
+        marker = "~" if mode == "ft8" else "+"
+        matches = re.findall(r"(?m)^\s*\d{6}\s+[-+]?\d+\s+[-+]?\d+(?:\.\d+)?\s+\d+\s+" + re.escape(marker) + r"\s+\S.*$", output)
+    print(output[-4000:], flush=True)
+    if not matches:
+        raise AssertionError(f"{mode}: no valid decoded message")
+    report.update(decoded=len(matches), verification="structured CLI output")
+    return report
+
+
+def msk144(root):
+    source = ("openwebrx/msk144decoder-debian", "6a1d3fca2c2ec7c81d70e2367750fd5c67793b29")
+    wav = root / "000000_000001.wav"
+    report = fetch(source, "demo/000000_000001.wav", "18cd0fe33d3624b8c26eb8c5563a6d20f8a2e512", wav)
+    pcm = subprocess.check_output(["sox", str(wav), "-t", "s16", "-r", "12000", "-c", "1", "-L", "-"], timeout=60)
+    # The stream CLI synchronizes with UTC slots; pad a whole interval and
+    # allow a decoder result before closing the stream.
+    output = run(["msk144decoder"], root, pcm + bytes(12000 * 2 * 15))
+    messages = [line for line in output.splitlines() if line.startswith("*** ")]
+    if not messages:
+        raise AssertionError("MSK144: no decoded streaming messages")
+    report.update(decoded=len(messages))
+    return report
+
+
+def rds(root):
+    wav = root / "sample.flac"
+    report = download("https://media.githubusercontent.com/media/windytan/redsea/b16943e17f6b954c87a70a35307691fc1bf5b735/test/resources/mpx-testfile-yksi.flac", wav,
+                      "c92b9c72f132e37cbe253a19a6ae17c52f17f5318672c391ce7f3b9657320eb1")
+    pcm = subprocess.check_output(["sox", str(wav), "-t", "s16", "-r", "171000", "-c", "1", "-L", "-"], timeout=60)
+    output = run(["redsea", "--input", "mpx", "--samplerate", "171000"], root, pcm)
+    groups = json_records(output, "pi")
+    if not groups:
+        raise AssertionError("RDS: no valid PI groups")
+    report.update(decoded=len(groups), pi=sorted({str(x["pi"]) for x in groups}))
+    return report
+
+
+def json_records(output, key):
+    records = []
+    for line in output.splitlines():
+        try:
+            value = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(value, dict) and key in value:
+            records.append(value)
+    return records
+
+
+def hd_radio(root):
+    archive, iq, audio = root / "sample.xz", root / "sample.iq", root / "audio.wav"
+    report = fetch(("luarvique/nrsc5", "7a458e4fdc88022bc620d298152a30490d5376ee"),
+                   "support/sample.xz", "815c143b7faca5262beb2865a169352704b80542", archive)
+    with lzma.open(archive, "rb") as src, iq.open("wb") as dst:
+        import shutil
+        shutil.copyfileobj(src, dst)
+    result = subprocess.run(["nrsc5", "-r", str(iq), "-o", str(audio), "0"], cwd=root,
+                            capture_output=True, timeout=180)
+    print(result.stderr.decode(errors="replace")[-4000:], flush=True)
+    if result.returncode != 0:
+        raise RuntimeError(f"nrsc5 exit {result.returncode}")
+    with wave.open(str(audio), "rb") as data:
+        samples = np.frombuffer(data.readframes(data.getnframes()), dtype="<i2")
+        rate, channels = data.getframerate(), data.getnchannels()
+    if len(samples) < rate * channels or not np.any(samples):
+        raise AssertionError("HD Radio: insufficient nonzero PCM")
+    report.update(samples=int(samples.size), rate=rate, channels=channels,
+                  rms=float(np.sqrt(np.mean(samples.astype(float)**2))))
+    return report
+
+
+def adsb(root):
+    iq = root / "modes1.bin"
+    report = fetch(("antirez/dump1090", "efe64db3c6ba1520291331628a33c1e208e851a6"),
+                   "testfiles/modes1.bin", "62f7f97e41c0ad19d03f7bfd16da920c9b6b096b", iq)
+    # Upstream capture: interleaved 2 MS/s unsigned bytes. Production decoder:
+    # 2.4 MS/s signed int16 IQ. Resample I and Q separately.
+    data = np.frombuffer(iq.read_bytes(), dtype=np.uint8).reshape(-1, 2).astype(np.float32)
+    data = resample_poly((data - 127.5) * 256, 6, 5, axis=0)
+    pcm = np.clip(data, -32768, 32767).astype("<i2").tobytes()
+    output = run(["dump1090", "--ifile", "-", "--iformat", "SC16",
+                  "--lat", "0", "--lon", "0", "--modeac", "--metric", "--raw"], root, pcm)
+    frames = re.findall(r"(?m)^\*[0-9a-fA-F]{14}(?:[0-9a-fA-F]{14})?;$", output)
+    if not frames:
+        raise AssertionError("ADS-B: no Mode S frames")
+    report.update(decoded=len(frames), source_rate=2000000, input_rate=2400000)
+    return report
+
+
+def ism(root):
+    iq = root / "weather.cu8"
+    report = fetch(("merbanan/rtl_433_tests", "38fe4dabbe6e7646941f0e0802bf886796e3fc74"),
+                   "tests/acurite/Acurite_00275rm/ext.cu8",
+                   "215e7844534e77f61f92e336841a4a3138d7e134", iq)
+    data = (np.frombuffer(iq.read_bytes(), dtype=np.uint8).astype("<f4") - 127.5) / 127.5
+    output = run(["rtl_433", "-r", "cf32:-", "-s", "250000", "-M", "time:unix",
+                  "-F", "json", "-A", "-Y", "autolevel"], root, data.tobytes())
+    records = json_records(output, "model")
+    models = sorted({str(x["model"]) for x in records})
+    if not any("Acurite" in model for model in models):
+        raise AssertionError("rtl_433: expected Acurite model not decoded")
+    report.update(decoded=len(records), models=models)
+    return report
+
+
+def ais(root):
+    wav = root / "ais.wav"
+    report = fetch(("tpainter/pyAIS", "a5f7d50324f0b9c90df2611590db863fda35ffcd"),
+                   "recordings/long-beach-160-messages.wav", "b89b0a0a303f218e659b2694356bc500d0821413", wav)
+    audio = root / "ais48.wav"
+    subprocess.run(["sox", str(wav), "-r", "48000", "-c", "1", "-b", "16", str(audio)], check=True, timeout=60)
+    output = run(["atest", "-B", "AIS", str(audio)], root)
+    print(output[-4000:], flush=True)
+    # Direwolf's AIS decoder emits NMEA AIVDM sentences.
+    frames = re.findall(r"!AIVDM,[^\r\n]+", output)
+    if not frames:
+        raise AssertionError("AIS: no decoded NMEA sentences")
+    report.update(decoded=len(frames), boundary="Direwolf file decoder; KISS/UI not covered")
+    return report
+
+
+def aprs(root):
+    archive = root / "no84.zip"
+    report = download("https://www.sdrangel.org/iq/no84.zip", archive)
+    with zipfile.ZipFile(archive) as zf:
+        names = [x for x in zf.namelist() if x.lower().endswith(".wav")]
+        if len(names) != 1:
+            raise ValueError(f"Expected one IQ WAV: {names}")
+        with wave.open(zf.open(names[0]), "rb") as wav:
+            rate = wav.getframerate()
+            if (rate, wav.getnchannels(), wav.getsampwidth()) != (24000, 2, 2):
+                raise ValueError("Unexpected NO-84 IQ format")
+            raw = np.frombuffer(wav.readframes(wav.getnframes()), dtype="<i2").astype(np.float32).reshape(-1, 2)
+    iq = raw[:, 0] + 1j*raw[:, 1]
+    demod = np.angle(iq[1:] * np.conj(iq[:-1]))
+    pcm = np.clip(resample_poly(demod, 2, 1) / np.pi * 30000, -32768, 32767).astype("<i2")
+    audio = root / "packet.wav"
+    with wave.open(str(audio), "wb") as wav:
+        wav.setparams((1, 2, 48000, 0, "NONE", "not compressed"))
+        wav.writeframes(pcm.tobytes())
+    output = run(["atest", "-B", "1200", str(audio)], root)
+    print(output[-4000:], flush=True)
+    counts = re.findall(r"(?im)(\d+)\s+packets?\s+decoded", output)
+    if not counts or max(map(int, counts)) == 0:
+        raise AssertionError("APRS: no valid packet decoded")
+    report.update(decoded=max(map(int, counts)), boundary="RF fixture + FM + Direwolf; KISS/UI not covered")
+    return report
+
+
+TESTS = {"ft8": lambda root: wsjt(root, "ft8"), "ft4": lambda root: wsjt(root, "ft4"),
+         "wspr": lambda root: wsjt(root, "wspr"), "msk144": msk144, "rds": rds,
+         "hd-radio": hd_radio, "adsb": adsb, "ism": ism, "ais": ais, "aprs": aprs}
+
+
+def main():
+    output = Path(sys.argv[1]).resolve()
+    names = sys.argv[2:] or list(TESTS)
+    report = {}
+    for name in names:
+        try:
+            with tempfile.TemporaryDirectory(prefix="owrx-fixture-") as tmp:
+                report[name] = {"status": "passed", **TESTS[name](Path(tmp))}
+        except Exception as exc:
+            report[name] = {"status": "failed", "error": str(exc)}
+        print(name, json.dumps(report[name]), flush=True)
+        output.write_text(json.dumps(report, indent=2) + "\n")
+    if any(x["status"] != "passed" for x in report.values()):
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

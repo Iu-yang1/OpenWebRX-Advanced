@@ -57,7 +57,9 @@ def js8(root):
         audio = root / "261214_000000.wav"
         report = fetch(JS8, "media/tests/" + name, blob, audio)
         # A timestamp-compatible filename mirrors AudioChopper output.
-        out = run(["owrx-js8", "--js8", "-b", mode, "-d", depth, str(audio)], root)
+        case = root / name.removesuffix(".wav")
+        case.mkdir()
+        out = run(["owrx-js8", "--js8", "-b", mode, "-d", depth, str(audio)], case)
         matches = re.findall(r"<DecodeFinished>\s+(\d+)", out)
         decoded = int(matches[-1]) if matches else None
         frames = []
@@ -78,6 +80,16 @@ def js8(root):
         print("JS8", name, status, "expected", expected, "decoded", decoded, "parsed", len(frames), flush=True)
         if status == "failed":
             print("JS8 decoder diagnostic:", out[-3000:], flush=True)
+            # Compare configured production depth 3 and depth 1 separately;
+            # never convert the upstream known-answer failure into a pass.
+            report["diagnostic_depths"] = {}
+            for alternative in ("1", "3"):
+                probe = case / ("depth-" + alternative)
+                probe.mkdir()
+                trial = run(["owrx-js8", "--js8", "-b", mode, "-d", alternative, str(audio)], probe)
+                found = re.findall(r"<DecodeFinished>\s+(\d+)", trial)
+                report["diagnostic_depths"][alternative] = int(found[-1]) if found else None
+            print("JS8 depth comparison", name, report["diagnostic_depths"], flush=True)
     return reports
 
 
