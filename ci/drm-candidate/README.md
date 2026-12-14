@@ -16,3 +16,7 @@ python3 ci/drm-candidate/build.py candidate-work --jobs 2
 python3 ci/drm-candidate/acceptance.py candidate-work/build/dream /path/to/FMGold_xHE_ModeB_9khz.flac candidate-report
 ```
 The fixture is from https://sourceforge.net/projects/drm/files/samples/DRM%20sample%20recordings/ . Record the SHA256; the file is not copied into this repository. The candidate is not selected automatically; retain the working Dream wrapper and package until acceptance. Live CNR-1 and all metadata/data services still need station acceptance. If any candidate check fails the existing decoder remains unchanged.
+
+## Local activation (explicit)
+
+Re-run current acceptance.py to record the binary hash, then use `python3 ci/drm-candidate/activate.py verify candidate-work candidate-report`. With root privileges, `python3 ci/drm-candidate/activate.py activate candidate-work candidate-report` installs the exact verified binary under a hash-specific directory, writes only 91-drm-rafael.conf and restarts OpenWebRX. `python3 ci/drm-candidate/activate.py rollback` restores that override. Existing 90-drm-full-fdk.conf, distro packages, existing manually installed candidate and user settings remain untouched. The activation command does not prove live reception; real DRM playback is still an explicit station test. Existing installations that already work need not be reactivated.

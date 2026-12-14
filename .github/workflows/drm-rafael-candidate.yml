@@ -19,6 +19,8 @@ jobs:
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl git python3 build-essential cmake pkg-config qt5-qmake qtbase5-dev libfftw3-dev zlib1g-dev libpcap-dev libpulse-dev libsndfile1-dev libhamlib-dev libopus-dev libspeexdsp-dev libspeex-dev libsamplerate0-dev libfaad-dev libgps-dev
+      - name: Validate local activation and rollback logic
+        run: python3 -m unittest discover -s ci/drm-candidate -p 'test_*.py' -v
       - name: Build Rafael core with minimal OpenWebRX adapter and run upstream codec tests
         run: python3 ci/drm-candidate/build.py candidate-work --jobs 2
       - name: Obtain real public DRM xHE-AAC capture
@@ -30,6 +32,8 @@ jobs:
           sha256sum fixtures/FMGold_xHE_ModeB_9khz.flac
       - name: Verify anonymous IQ pipe, status JSON, and actual xHE-AAC audio
         run: python3 ci/drm-candidate/acceptance.py candidate-work/build/dream fixtures/FMGold_xHE_ModeB_9khz.flac candidate-report
+      - name: Verify exact locally compiled candidate
+        run: python3 ci/drm-candidate/activate.py verify candidate-work candidate-report
       - name: Upload reports only (upstream FDK binary redistribution caveat)
         uses: actions/upload-artifact@v4
         if: always()

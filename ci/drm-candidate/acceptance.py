@@ -141,6 +141,7 @@ def main():
         if result["xhe_services"] and not result["status_errors"] and result["audible_seconds"]>=5:
             (root/"acceptance.json").write_text(json.dumps({"pipe":pipe,
                 "fixture_sha256":hashlib.sha256(fixture.read_bytes()).hexdigest(),
+                "binary_sha256":hashlib.sha256(binary.read_bytes()).hexdigest(),
                 "real_xhe_replay":result,"station":"pending"},indent=2)+"\n")
             return
     raise SystemExit("No independently verified xHE-AAC audible PCM from the public fixture")
