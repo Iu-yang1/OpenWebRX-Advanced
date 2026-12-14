@@ -78,14 +78,26 @@ def prepare_apt_iq(root, info):
     return target
 
 
+def configure_replay(root):
+    # Raw signal/product acceptance deliberately excludes georeferencing.
+    # Override the TLE registry with a local empty file so startup cannot
+    # block on CelesTrak, regardless of CI runner egress or shared HOME.
+    tle = root / "replay.tle"
+    tle.write_text("")
+    (root / "settings.json").write_text(json.dumps({
+        "satdump_general": {"auto_process_products": {"value": False},
+                            "tle_update_interval": {"value": "Never"}}
+    }))
+    return tle
+
+
 def live_once(root, payload, idle_seconds):
     root.mkdir()
     output = root / "output"
+    tle = configure_replay(root)
     args = live_command("noaa_apt", 50000, 137100000, output,
-                        {"satellite_number": 19, "start_timestamp": 1453457820})
-    (root / "settings.json").write_text(json.dumps({
-        "satdump_general": {"auto_process_products": {"value": False}}
-    }))
+                        {"satellite_number": 19, "start_timestamp": 1453457820,
+                         "tle_override": str(tle)})
     errors = []
     log = root / "satdump.log"
     with log.open("w") as f:
@@ -102,7 +114,7 @@ def live_once(root, payload, idle_seconds):
             try:
                 feeder.join(30)
                 if feeder.is_alive() or errors:
-                    raise RuntimeError(f"Live IQ input failed: {errors}")
+                    raise RuntimeError(f"Live IQ input failed: feeder_alive={feeder.is_alive()}, process_exit={proc.poll()}, errors={errors}")
                 time.sleep(idle_seconds)
                 if proc.poll() is None:
                     proc.terminate()
@@ -172,9 +184,7 @@ def decode(root, mode, info):
     # The receiver's boundary is raw demodulation/decoding. Historical
     # map projections need a valid TLE from the recording epoch.
     # SatDump 1.2.2 loads a settings.json from its working directory.
-    (root/"settings.json").write_text(json.dumps({
-        "satdump_general":{"auto_process_products":{"value":False}}
-    }))
+    args.extend(["--tle_override", str(configure_replay(root))])
     print("SatDump command:",args,flush=True)
     log=root/"satdump.log"
     timed_out = False

@@ -154,6 +154,8 @@ class TestNativeReceiver(unittest.TestCase):
 
     def test_satellite_service_mode_and_sample_rate(self):
         from unittest.mock import patch
+        from tempfile import TemporaryDirectory
+        from owrx.config.core import CoreConfig
         from owrx.modes import Modes
         from owrx.service import ServiceHandler
         from csdr.satdump import live_command
@@ -162,16 +164,22 @@ class TestNativeReceiver(unittest.TestCase):
         cases = (("meteor-lrpt", 150000, "meteor_m2-x_lrpt"),
                  ("meteor-lrpt-80k", 200000, "meteor_m2-x_lrpt_80k"),
                  ("elektro-lrit", 1000000, "elektro_lrit"))
-        with patch("csdr.chain.satellite.SatDumpModule") as module:
-            for key, rate, pipeline in cases:
-                mode = next(m for m in Modes.getModes() if m.modulation == key)
-                self.assertTrue(mode.is_service())
-                self.assertGreaterEqual(mode.get_bandwidth(), rate)
-                decoder = handler._getSecondaryDemodulator(key)
-                self.assertEqual(decoder.getFixedAudioRate(), rate)
-                self.assertEqual(module.call_args.kwargs["mode"], pipeline)
-                self.assertEqual(module.call_args.kwargs["sampleRate"], rate)
-                decoder.stop()
+        with TemporaryDirectory() as directory, patch.object(CoreConfig, "sharedConfig", None):
+            config = Path(directory) / "core.conf"
+            config.write_text(f"[core]\ndata_directory={directory}\ntemporary_directory={directory}\n")
+            CoreConfig.load(config)
+            with patch("csdr.chain.satellite.SatDumpModule") as module:
+                for key, rate, pipeline in cases:
+                    mode = next(m for m in Modes.getModes() if m.modulation == key)
+                    self.assertTrue(mode.is_service())
+                    self.assertGreaterEqual(mode.get_bandwidth(), rate)
+                    decoder = handler._getSecondaryDemodulator(key)
+                    self.assertEqual(decoder.getFixedAudioRate(), rate)
+                    self.assertEqual(module.call_args.kwargs["mode"], pipeline)
+                    self.assertEqual(module.call_args.kwargs["sampleRate"], rate)
+                    self.assertTrue(Path(module.call_args.kwargs["outFolder"]).is_relative_to(directory))
+                    self.assertGreater(module.call_args.kwargs["options"]["start_timestamp"], 0)
+                    decoder.stop()
         command = live_command("meteor_m2-x_lrpt_80k", 200000, 137900000, "/tmp/replay")
         self.assertEqual(command[command.index("--file_path") + 1], "/dev/stdin")
         self.assertEqual(command[command.index("--baseband_type") + 1], "cf32")

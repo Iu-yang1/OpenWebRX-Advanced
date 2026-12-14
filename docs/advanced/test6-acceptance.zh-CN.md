@@ -48,3 +48,9 @@
 - SatDump b79af48 FileSource 对 FIFO 重读且 BasebandReader 返回请求长度而非实际 gcount。限制修复为生产 CF32 管道；EOF 后不伪造样本，正常文件行为保留。包版本 owrx2；生产命令明确 baseband_type=cf32。增加真实 APT 管道两种 EOF 空闲时长、像素 SHA256 相等验收。
 - Meteor 80 ksym/s 服务独立入口，200 kS/s；Elektro LRIT 上游 294 ksym/s BPSK、RRC alpha=0.5，441 kHz 信号带宽大于原 400 kS/s，修正为 1 MS/s、±250 kHz 通带。无真实 M2-x/Elektro IQ 仍不宣称实收通过。
 - 新增独立 Rust 编码器固定源码的现代 Meteor 72k 软件回环（非实际卫星接收），比对 3 个图像通道相关性及 CADU。SatDump 新版必须由同次构建的回放工作流通过后才能进入 Test7.1 完整包，不能沿用已过期或不匹配的旧二进制。
+
+## 2026-12-14 Test7.1 复验与 CI 修正
+- [独立卫星工作流](https://github.com/Iu-yang1/OpenWebRX-Advanced/actions/runs/49242879607) 6/6 通过。APT 实时管道回放 205000 个复数样本，2/7 秒 EOF 空闲后均输出 2080×8 原始图及 909×8 双通道，三张图像像素哈希一致。独立现代 Meteor 72k OQPSK 软件回环恢复 315392 字节 CADU（308 帧），3 通道 1568×760，相关系数 0.99998879/0.99998674/0.99989607；不是实际卫星 RF。
+- 600 秒整机压力测试四次独立通过，稳态 PSS 增长 92/72/76/380 KiB，断开后均仅保留 2 个映射、4096 KiB 虚拟环形空间；3600 秒最终结果待核验。
+- 三个 core/native job 同因新增测试未加载 CoreConfig 而失败，补齐临时真实配置并隔离全局状态；生产 UTC 时间戳改用 timezone-aware datetime，避免非 UTC 主机错误解释时间。
+- 完整包的 APT live 在 CelesTrak 下载阶段卡住（而独立工作流已成功），所有卫星回放通过本地 TLE override 隔离联网、明确不验收地理投影，生产 TLE 更新行为不改。未放宽 IQ、图像、内存阈值。完整包必须重新通过验收。

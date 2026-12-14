@@ -12,7 +12,7 @@ import tempfile
 import numpy as np
 from PIL import Image
 
-from satellite_replay import iq_wav
+from satellite_replay import iq_wav, configure_replay
 
 ENCODER_REV = "3a0a2f5e0478ae4a1641cf944b9f07012777bd81"
 
@@ -66,12 +66,10 @@ def replay(root, encoder, report):
         report["iq_sha256"] = hashlib.file_digest(stream, "sha256").hexdigest()
     output = root / "output"
     output.mkdir()
-    (root / "settings.json").write_text(json.dumps({
-        "satdump_general": {"auto_process_products": {"value": False}}
-    }))
+    tle = configure_replay(root)
     subprocess.run(["satdump", "meteor_m2-x_lrpt", "baseband", str(iq), str(output),
                     "--samplerate", "150000", "--baseband_format", "cf32",
-                    "--satellite_number", "M2-4"], cwd=root, check=True, timeout=180)
+                    "--satellite_number", "M2-4", "--tle_override", str(tle)], cwd=root, check=True, timeout=180)
     report["cadu_bytes"] = sum(p.stat().st_size for p in output.rglob("*.cadu"))
     if report["cadu_bytes"] < 32*1024 or report["cadu_bytes"] % 1024:
         raise AssertionError("M2-x did not recover sufficient whole CADUs")
