@@ -18,10 +18,29 @@ def port(source: Path):
     // sleep so finite streams and shutdown cannot lose their final wakeup.
     condition.wait_for(lk, std::chrono::milliseconds(100));""")
     replace(ringbuffer, '#include "ringbuffer.hpp"', '#include "ringbuffer.hpp"\n#include <chrono>')
+    port_ringbuffer_mapping(ringbuffer)
     port_child_start(cpp)
     port_output_pump(cpp)
     port_child_shutdown(cpp)
     port_input_pump(cpp)
+
+
+def port_ringbuffer_mapping(path):
+    replace(path, """        addr = static_cast<unsigned char*>(::mremap(addr, 2 * bytes, bytes, 0));
+        if (addr == MAP_FAILED) {
+            continue;
+        }
+
+""", """        // Keep both halves reserved until the alias replaces our own second half.
+        // Shrinking first permits another allocator to occupy the target address.
+""")
+    replace(path, """        if (addr2 == MAP_FAILED) {
+            ::munmap(addr, bytes);
+            continue;
+        }""", """        if (addr2 == MAP_FAILED) {
+            ::munmap(addr, 2 * bytes);
+            continue;
+        }""")
 
 
 def port_child_start(cpp):

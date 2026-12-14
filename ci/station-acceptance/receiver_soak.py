@@ -62,6 +62,12 @@ def proc_stats(pid):
     metrics.update({line.split(":")[0]: int(line.split()[1])
                     for line in memory.splitlines()
                     if line.startswith(("Pss:", "Private_Dirty:", "Anonymous:"))})
+    shared_maps = [line.split() for line in Path(f"/proc/{pid}/maps").read_text().splitlines()
+                   if "rw-s" in line and "/dev/zero" in line]
+    metrics["ring_mappings"] = len(shared_maps)
+    metrics["ring_virtual_kib"] = sum(
+        (int(row[0].split("-")[1], 16) - int(row[0].split("-")[0], 16)) // 1024
+        for row in shared_maps)
     return metrics
 
 

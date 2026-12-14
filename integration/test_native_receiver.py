@@ -1,10 +1,12 @@
 import threading
+import gc
+from pathlib import Path
 import unittest
 import logging
 from unittest.mock import Mock
 
 import numpy as np
-from pycsdr.modules import Buffer, Agc, ExecModule
+from pycsdr.modules import Buffer, Agc, ExecModule, Squelch
 from csdr.chain import Chain
 from csdr.module import PopenModule
 import sys
@@ -52,6 +54,43 @@ def transfer(module, format, samples, dtype, output_format=None, output_count=No
 
 
 class TestNativeReceiver(unittest.TestCase):
+    def test_squelch_releases_power_writer(self):
+        writer = Buffer(Format.FLOAT)
+        before = sys.getrefcount(writer)
+        for _ in range(64):
+            squelch = Squelch(Format.COMPLEX_FLOAT, 1024, 1, 0, 5120, 1)
+            squelch.setPowerWriter(writer)
+            self.assertEqual(sys.getrefcount(writer), before + 1)
+            squelch.stop()
+            del squelch
+        gc.collect()
+        self.assertEqual(sys.getrefcount(writer), before)
+
+    def test_mirrored_buffer_wrap_and_release(self):
+        def mapped_bytes():
+            total = 0
+            for line in Path("/proc/self/maps").read_text().splitlines():
+                fields = line.split()
+                if fields[1] == "rw-s" and "/dev/zero" in line:
+                    first, last = fields[0].split("-")
+                    total += int(last, 16) - int(first, 16)
+            return total
+
+        size = 65536
+        block = bytes(range(256)) * 100
+        gc.collect()
+        before = mapped_bytes()
+        for _ in range(64):
+            buf = Buffer(Format.CHAR, size)
+            reader = buf.getReader()
+            for _ in range(4):
+                buf.write(block)
+                self.assertEqual(bytes(reader.read()), block)
+            reader.stop()
+            del reader, buf
+        gc.collect()
+        self.assertEqual(mapped_bytes(), before)
+
     def test_if_noise_blanking_buffer(self):
         rng = np.random.default_rng(42)
         samples = (rng.normal(size=4096) + 1j*rng.normal(size=4096)).astype(np.complex64)

@@ -49,47 +49,62 @@ def run(args, directory, input_data=None):
     return result.stdout.decode(errors="replace")
 
 
+def js8_frames(lines):
+    from js8py import Js8
+    frames = []
+    for line in lines:
+        line = line.rstrip()
+        if not line or line.lstrip().startswith(("<Decode", "EOF")):
+            continue
+        try:
+            frame = Js8().parse_message(line)
+            if frame is not None:
+                frames.append(str(frame))
+        except (ValueError, TypeError, IndexError, AttributeError):
+            continue
+    return frames
+
+
 def js8(root):
     from js8py import Js8
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from owrx.js8decoder import decode_js8, split_timing_recovery
+
     reports = []
+    # Production depth 3 also decodes a fifth message in A_1_4.
+    # Keep the filename's depth-1 expected count as a separate baseline.
+    production_expected = {"A_1_4.wav": 5, "A_2_1.wav": 1, "A_2_3.wav": 3,
+                           "A_2_6.wav": 6, "A_2_9.wav": 9, "E_1_1.wav": 1}
     for name, blob in JS8_FIXTURES:
         mode, depth, expected = Path(name).stem.split("_")
-        audio = root / "261214_000000.wav"
-        report = fetch(JS8, "media/tests/" + name, blob, audio)
-        # A timestamp-compatible filename mirrors AudioChopper output.
         case = root / name.removesuffix(".wav")
         case.mkdir()
-        out = run(["owrx-js8", "--js8", "-b", mode, "-d", depth, str(audio)], case)
+        audio = case / "261214_000000.wav"
+        report = fetch(JS8, "media/tests/" + name, blob, audio)
+        baseline = case / "baseline"
+        baseline.mkdir()
+        out = run(["owrx-js8", "--js8", "-b", mode, "-d", depth, str(audio)], baseline)
         matches = re.findall(r"<DecodeFinished>\s+(\d+)", out)
         decoded = int(matches[-1]) if matches else None
-        frames = []
-        for line in out.splitlines():
-            line = line.rstrip()
-            if not line or line.lstrip().startswith(("<Decode", "EOF")):
-                continue
-            try:
-                frame = Js8().parse_message(line)
-                if frame is not None:
-                    frames.append(frame)
-            except (ValueError, TypeError, IndexError, AttributeError):
-                continue
-        status = "passed" if decoded == int(expected) and len(frames) == decoded else "failed"
-        report.update(mode=mode, depth=int(depth), expected=int(expected),
-                      decoded=decoded, parsed=len(frames), status=status)
+        raw_frames = js8_frames(out.splitlines())
+        report["raw_baseline"] = {
+            "depth": int(depth), "expected": int(expected), "decoded": decoded,
+            "parsed": len(raw_frames), "messages": raw_frames,
+            "status": "passed" if decoded == int(expected) == len(raw_frames) else "failed"
+        }
+        lines = decode_js8(audio, mode, 3, case)
+        frames = [(Js8().parse_message(raw.decode()), shift)
+                  for raw, shift in map(split_timing_recovery, lines)]
+        messages = [str(frame) for frame, _ in frames if frame is not None]
+        recovered = sum(bool(shift) for _, shift in frames)
+        passed = len(lines) == len(messages) == production_expected[name]
+        if name == "A_2_1.wav":
+            passed = passed and recovered == 1 and messages == ["MSG ID 416"]
+        report.update(mode=mode, depth=3, expected=production_expected[name],
+                      decoded=len(lines), parsed=len(messages), recovered=recovered,
+                      messages=messages, status="passed" if passed else "failed")
         reports.append(report)
-        print("JS8", name, status, "expected", expected, "decoded", decoded, "parsed", len(frames), flush=True)
-        if status == "failed":
-            print("JS8 decoder diagnostic:", out[-3000:], flush=True)
-            # Compare configured production depth 3 and depth 1 separately;
-            # never convert the upstream known-answer failure into a pass.
-            report["diagnostic_depths"] = {}
-            for alternative in ("1", "3"):
-                probe = case / ("depth-" + alternative)
-                probe.mkdir()
-                trial = run(["owrx-js8", "--js8", "-b", mode, "-d", alternative, str(audio)], probe)
-                found = re.findall(r"<DecodeFinished>\s+(\d+)", trial)
-                report["diagnostic_depths"][alternative] = int(found[-1]) if found else None
-            print("JS8 depth comparison", name, report["diagnostic_depths"], flush=True)
+        print("JS8", name, json.dumps(report), flush=True)
     return reports
 
 

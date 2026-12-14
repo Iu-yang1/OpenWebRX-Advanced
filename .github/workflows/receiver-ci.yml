@@ -63,6 +63,7 @@ jobs:
       - name: Build pinned CSDR and PyCSDR
         run: |
           python ci/native-decoders/csdr_exec.py vendor/csdr
+          python ci/native-decoders/pycsdr_lifetime.py vendor/pycsdr
           cmake -S vendor/csdr -B vendor/csdr/build -DCMAKE_BUILD_TYPE=Release
           cmake --build vendor/csdr/build -j2
           sudo cmake --install vendor/csdr/build
