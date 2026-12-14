@@ -87,7 +87,7 @@ jobs:
           (cd system && sha256sum -c SHA256SUMS)
           apt-get install -y --no-install-recommends ./system/satdump_*.deb ./system/satdump-data_*.deb
           (cd encoder && cargo build --release -j2)
-      - run: /usr/bin/python3 ci/station-acceptance/satellite_m2x.py encoder meteor-m2x-report.json
+      - run: PYTHONPATH="$PWD" /usr/bin/python3 ci/station-acceptance/satellite_m2x.py encoder meteor-m2x-report.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -152,6 +152,30 @@ class TestNativeReceiver(unittest.TestCase):
         gc.collect()
         self.assertEqual(mapped_bytes(), before)
 
+    def test_satellite_service_mode_and_sample_rate(self):
+        from unittest.mock import patch
+        from owrx.modes import Modes
+        from owrx.service import ServiceHandler
+        from csdr.satdump import live_command
+
+        handler = ServiceHandler.__new__(ServiceHandler)
+        cases = (("meteor-lrpt", 150000, "meteor_m2-x_lrpt"),
+                 ("meteor-lrpt-80k", 200000, "meteor_m2-x_lrpt_80k"),
+                 ("elektro-lrit", 1000000, "elektro_lrit"))
+        with patch("csdr.chain.satellite.SatDumpModule") as module:
+            for key, rate, pipeline in cases:
+                mode = next(m for m in Modes.getModes() if m.modulation == key)
+                self.assertTrue(mode.is_service())
+                self.assertGreaterEqual(mode.get_bandwidth(), rate)
+                decoder = handler._getSecondaryDemodulator(key)
+                self.assertEqual(decoder.getFixedAudioRate(), rate)
+                self.assertEqual(module.call_args.kwargs["mode"], pipeline)
+                self.assertEqual(module.call_args.kwargs["sampleRate"], rate)
+                decoder.stop()
+        command = live_command("meteor_m2-x_lrpt_80k", 200000, 137900000, "/tmp/replay")
+        self.assertEqual(command[command.index("--file_path") + 1], "/dev/stdin")
+        self.assertEqual(command[command.index("--baseband_type") + 1], "cf32")
+
     def test_if_noise_blanking_buffer(self):
         rng = np.random.default_rng(42)
         samples = (rng.normal(size=4096) + 1j*rng.normal(size=4096)).astype(np.complex64)

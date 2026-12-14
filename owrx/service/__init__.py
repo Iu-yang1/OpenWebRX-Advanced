@@ -409,9 +409,9 @@ class ServiceHandler(SdrSourceEventClient):
         elif mod == "sonde-m20":
             from csdr.chain.sonde import M20Demodulator
             return M20Demodulator(service=True)
-        elif mod == "meteor-lrpt":
+        elif mod in ("meteor-lrpt", "meteor-lrpt-80k"):
             from csdr.chain.satellite import MeteorLrptDemodulator
-            return MeteorLrptDemodulator(service=True)
+            return MeteorLrptDemodulator(symbolrate=80 if mod.endswith("80k") else 72, service=True)
         elif mod == "elektro-lrit":
             from csdr.chain.satellite import ElektroLritDemodulator
             return ElektroLritDemodulator(service=True)
