@@ -1,5 +1,6 @@
 from owrx.audio import AudioChopperProfile, ConfigWiredProfileSource
 from owrx.audio.chopper import AudioChopperParser
+from owrx.js8decoder import js8_executable
 import re
 from js8py import Js8
 from js8py.frames import Js8FrameHeartbeat, Js8FrameCompound
@@ -29,7 +30,7 @@ class Js8Profile(AudioChopperProfile, metaclass=ABCMeta):
         return "%y%m%d_%H%M%S"
 
     def decoder_commandline(self, file):
-        return ["js8", "--js8", "-b", self.get_sub_mode(), "-d", str(self.decoding_depth()), file]
+        return [js8_executable(), "--js8", "-b", self.get_sub_mode(), "-d", str(self.decoding_depth()), file]
 
     @abstractmethod
     def get_sub_mode(self):

@@ -1,3 +1,10 @@
+openwebrx (1.2.133+advanced.test6) bookworm; urgency=medium
+
+  * Validate and package the standalone JS8 WAV decoder separately from JS8Call.
+  * Retain DRM PCM and common decoder process lifecycle fixes.
+
+ -- OpenWebRX-Advanced contributors <Iu-yang1@users.noreply.github.com>  Mon, 14 Dec 2026 05:00:00 +0000
+
 openwebrx (1.2.133+advanced.test5) bookworm; urgency=medium
 
   * Expand native decoder inventory and anonymous stream tests.

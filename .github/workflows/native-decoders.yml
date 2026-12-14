@@ -82,12 +82,12 @@ jobs:
           python3 ci/native-decoders/bundle.py inputs station-bundle
           bash -n station-bundle/install.sh
           (cd station-bundle && sha256sum -c SHA256SUMS)
-          tar -czf openwebrx-advanced-test5-resolute-amd64.tar.gz -C station-bundle .
+          tar -czf openwebrx-advanced-test6-resolute-amd64.tar.gz -C station-bundle .
           kind=$(python3 -c 'import json; print("full" if json.load(open("station-bundle/manifest.json"))["complete"] else "candidate")')
           echo "kind=$kind" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
-          name: openwebrx-advanced-test5-resolute-amd64-${{ steps.bundle.outputs.kind }}
-          path: openwebrx-advanced-test5-resolute-amd64.tar.gz
+          name: openwebrx-advanced-test6-resolute-amd64-${{ steps.bundle.outputs.kind }}
+          path: openwebrx-advanced-test6-resolute-amd64.tar.gz
           if-no-files-found: error
           retention-days: 30

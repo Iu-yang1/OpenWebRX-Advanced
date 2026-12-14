@@ -206,7 +206,7 @@
     "page": "data",
     "selcall": "data",
     "eas": "data",
-    "js8call": "system+data",
+    "js8call": "data",
     "rds": "rds",
     "wsjt-x": "system",
     "wsjt-x-2-3": "system",
@@ -238,7 +238,6 @@
     "python3-paho-mqtt",
     "libhamlib-utils",
     "lame",
-    "js8call",
     "codec2",
     "satdump",
     "satdump-data",
@@ -283,7 +282,8 @@
     ],
     "data": [
       "multimon-ng",
-      "python3-js8py"
+      "python3-js8py",
+      "openwebrx-js8-decoder"
     ],
     "rds": [
       "redsea"

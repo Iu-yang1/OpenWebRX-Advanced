@@ -16,6 +16,7 @@ import urllib.request
 from compat import port_dump978, replace_required, port_dump1090, port_digiham
 from stream_probe import probe_stream, probe_nrsc5, probe_codecserver
 from extra_recipes import prepare_extra_recipe
+from js8_legacy import build_js8, smoke_js8
 from csdr_exec import port as port_csdr_exec
 from dream_audio import port_dream_audio
 from dream_xhe import port_xhe_framing
@@ -305,6 +306,7 @@ def smoke(group):
     elif group == "data":
         assert shutil.which("multimon-ng")
         run("/usr/bin/python3", "-c", "import js8py")
+        smoke_js8()
         probe_stream(["multimon-ng", "-", "-v0", "-c", "-a", "POCSAG512"], rate=44100)
     elif group == "rds":
         run("redsea", "--version")
@@ -396,6 +398,8 @@ def main():
         run("dpkg", "-i", str(target))
         report.setdefault("upstream_binaries", []).append(item)
         report["packages"].append({k: item[k] for k in ("package", "version", "file", "sha256")})
+    if args.group == "data":
+        report["packages"].append(build_js8(run, WORK, DIST))
     smoke(args.group)
     report["smoke"] = "passed"
     (DIST / "build-report.json").write_text(json.dumps(report, indent=2) + "\n")

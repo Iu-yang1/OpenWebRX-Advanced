@@ -8,6 +8,7 @@ import inspect
 from owrx.config.core import CoreConfig
 from owrx.config import Config
 import shlex
+from owrx.js8decoder import js8_available
 import os
 from datetime import datetime, timedelta
 
@@ -579,16 +580,12 @@ class FeatureDetector(object):
 
     def has_js8(self):
         """
-        OpenWebRX uses the [JS8Call](http://js8call.com/) software
-        to decode JS8 communications. The `js8call` package is
-        available in most Linux distributions.
-
-        Please note that the `js8` command line decoder is not added
-        to the $PATH variable by some JS8Call package builds. You may
-        have to make a link to it from the `/usr/bin` folder or add
-        its location to the $PATH variable.
+        OpenWebRX requires a standalone JS8 WAV decoder supporting
+        --js8, --sub-mode and --depth. Install openwebrx-js8-decoder
+        or provide a compatible js8 executable on PATH. The JS8Call
+        desktop application alone does not provide this interface.
         """
-        return self.command_is_runnable("js8")
+        return js8_available()
 
     def has_js8py(self):
         """
