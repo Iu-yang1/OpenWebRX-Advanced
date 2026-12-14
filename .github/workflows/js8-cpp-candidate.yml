@@ -1,0 +1,40 @@
+name: P0 JS8 C++ core comparison
+on:
+  push:
+    branches: [feature/p0-p2-receiver]
+    paths: ['ci/js8-cpp-candidate/**', '.github/workflows/js8-cpp-candidate.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04
+    timeout-minutes: 25
+    steps:
+      - run: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git ca-certificates python3 build-essential cmake pkg-config qt6-base-dev libboost-dev libfftw3-dev
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: js8call/js8call
+          ref: df7522c062d0aacd7c135c2735365964fce35994
+          path: vendor/js8
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: '49215303839'
+          github-token: ${{ github.token }}
+          name: resolute-amd64-data
+          path: data
+      - run: |
+          (cd data && sha256sum -c SHA256SUMS)
+          apt-get install -y --no-install-recommends ./data/openwebrx-js8-decoder_*.deb ./data/python3-js8py_*.deb
+          python3 ci/js8-cpp-candidate/prepare.py vendor/js8
+          cmake -S ci/js8-cpp-candidate -B build-js8 -DJS8_SOURCE="$PWD/vendor/js8" -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-js8 -j2
+          /usr/bin/python3 ci/js8-cpp-candidate/compare.py build-js8/owrx-js8-cpp js8-comparison.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: js8-core-comparison
+          path: js8-comparison.json
