@@ -1,0 +1,57 @@
+name: P2 native DSP architecture and speech replay
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/p0-p2-receiver, master]
+    paths:
+      - 'native/dsp/**'
+      - 'csdr/module/native_dsp.py'
+      - 'csdr/module/neural_nr.py'
+      - 'ci/native-decoders/dsp_architecture.py'
+      - '.github/workflows/native-dsp-architecture.yml'
+  pull_request:
+    paths:
+      - 'native/dsp/**'
+      - 'csdr/module/native_dsp.py'
+      - 'csdr/module/neural_nr.py'
+      - 'ci/native-decoders/dsp_architecture.py'
+      - '.github/workflows/native-dsp-architecture.yml'
+permissions:
+  contents: read
+jobs:
+  architecture:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build and test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++ make autoconf automake libtool python3-numpy python3-scipy
+      - name: Build portable IQ kernel and pinned RNNoise
+        run: |
+          c++ -O3 -std=c++11 -fPIC -shared -ffp-contract=off native/dsp/kernels.cpp -o /tmp/libowrx_dsp.so
+          git init /tmp/rnnoise
+          git -C /tmp/rnnoise remote add origin https://github.com/xiph/rnnoise.git
+          git -C /tmp/rnnoise fetch --depth 1 origin cdf196b1e9de2f8ff1003328ebf9a4316477429d
+          git -C /tmp/rnnoise checkout --detach FETCH_HEAD
+          cd /tmp/rnnoise
+          bash autogen.sh
+          ./configure --disable-examples --disable-doc
+          make -j2
+      - name: Replay public speech sample with deterministic noise
+        env:
+          OWRX_DSP_KERNELS: /tmp/libowrx_dsp.so
+          OWRX_RNNOISE_LIB: /tmp/rnnoise/.libs/librnnoise.so
+        run: |
+          curl -fL --retry 3 --max-time 120 https://download.pytorch.org/torchaudio/tutorial-assets/ctc-decoding/1688-142285-0007.wav -o /tmp/speech.wav
+          /usr/bin/python3 ci/native-decoders/dsp_architecture.py /tmp/speech.wav
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: native-dsp-report-${{ matrix.runner }}
+          path: dsp-architecture-report.json
