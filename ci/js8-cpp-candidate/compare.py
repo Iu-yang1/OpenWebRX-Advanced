@@ -2,7 +2,6 @@
 import json
 from pathlib import Path
 import re
-import subprocess
 import sys
 import tempfile
 from js8py import Js8

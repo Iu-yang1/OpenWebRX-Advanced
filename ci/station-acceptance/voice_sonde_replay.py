@@ -9,10 +9,10 @@ import sys
 import tempfile
 import threading
 import time
-import wave
 
 import numpy as np
 from scipy.signal import resample_poly
+from scipy.io import wavfile
 from replay import fetch, run
 
 DSD = ("f4exb/dsdcc", "f27b32d2df131ae3a376fe72d3fb880ae1f9ede1")
@@ -58,12 +58,21 @@ def collect(reader, destination):
         destination.extend(block)
 
 
+class MetadataUnpickler(pickle.Unpickler):
+    # Native metadata consists solely of built-in primitive values. Reject globals.
+    def find_class(self, module, name):
+        raise pickle.UnpicklingError(f"Unexpected global {module}.{name}")
+
+    def persistent_load(self, pid):
+        raise pickle.UnpicklingError("Unexpected persistent ID")
+
+
 def decode_metadata(data):
     stream = io.BytesIO(data)
     records = []
     while stream.tell() < len(data):
         try:
-            value = pickle.load(stream)
+            value = MetadataUnpickler(stream).load()
         except (EOFError, pickle.UnpicklingError):
             break
         if isinstance(value, dict):
@@ -144,15 +153,26 @@ def sonde(root, mode):
     if mode == "rs41":
         # Original RS recording is demodulated audio. Test native frame/CRC/GPS,
         # not the IQ front end; the DFM fixture below exercises the IQ interface.
-        command = ["rs41mod", "--ptu2", "--json", str(audio)]
-        output = run(command, root)
+        rate, values = wavfile.read(audio)
+        print(f"RS41 WAV: {rate} Hz, shape={values.shape}, dtype={values.dtype}", flush=True)
+        # Test both discriminator polarities; the original archive documents this.
+        outputs = [run(["rs41mod", "--ecc", "--crc", "--json", *polarity, str(audio)], root)
+                   for polarity in ([], ["-i"])]
+        output = "\n".join(outputs)
         boundary = "recorded discriminator WAV into production rs41mod"
     else:
-        with wave.open(str(audio), "rb") as wav:
-            rate = wav.getframerate()
-            if wav.getnchannels() != 2 or wav.getsampwidth() != 2:
-                raise ValueError("unexpected DFM IQ WAV format")
-            values = np.frombuffer(wav.readframes(wav.getnframes()), dtype="<i2").reshape(-1, 2).astype(np.float32)/32768
+        rate, raw = wavfile.read(audio)
+        print(f"DFM WAV: {rate} Hz, shape={raw.shape}, dtype={raw.dtype}", flush=True)
+        if raw.ndim != 2 or raw.shape[1] != 2:
+            raise ValueError("expected two-channel I/Q recording")
+        if raw.dtype == np.uint8:
+            values = (raw.astype(np.float32) - 128) / 128
+        elif np.issubdtype(raw.dtype, np.signedinteger):
+            values = raw.astype(np.float32) / float(-np.iinfo(raw.dtype).min)
+        elif np.issubdtype(raw.dtype, np.floating):
+            values = raw.astype(np.float32)
+        else:
+            raise ValueError(f"unsupported IQ sample dtype: {raw.dtype}")
         from math import gcd
         divisor = gcd(48000, rate)
         iq = resample_poly(values, 48000//divisor, rate//divisor, axis=0).astype("<f4")
@@ -167,6 +187,7 @@ def sonde(root, mode):
         if isinstance(record, dict) and "id" in record and "lat" in record and "lon" in record:
             records.append(record)
     if not records:
+        print("Decoder stdout tail:", output[-5000:], flush=True)
         raise AssertionError(f"{mode}: no decoded GPS telemetry")
     report.update(decoded=len(records), serials=sorted({str(x["id"]) for x in records}), boundary=boundary)
     return report
