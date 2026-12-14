@@ -262,6 +262,8 @@ class WebSocketConnection(object):
             logger.warning("unsupported opcode: %s", opcode)
 
     def read_loop(self):
+        if not self.open:
+            return
         pending = bytearray()
         # Drain HTTP's buffered stream before select, including bytes already read
         # together with the upgrade request. Retain incomplete TCP frames.

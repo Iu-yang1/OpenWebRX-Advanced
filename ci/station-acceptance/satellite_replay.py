@@ -21,6 +21,13 @@ SOURCES = {
 }
 
 
+SHA256 = {
+    "apt-iq": "fe3de7d3767a705997fd21d62060befe2c68bc8ef7373847d22e0ebe067db680",
+    "apt-audio": "959d345850c3b573611ad9cfd4750a0cbdb3b0e26bf80fb924326ba412afc6bc",
+    "meteor-legacy": "527682376b52f54cbb7fc120842a5c1e9d700863e0bd7eae610dc72f057bc211",
+}
+
+
 def download(url, path):
     h = hashlib.sha256()
     request = urllib.request.Request(url, headers={"User-Agent":"OpenWebRX-replay/1.0"})
@@ -83,14 +90,20 @@ def decode(root, mode, info):
         info["iq"]=iq_wav(wav,target,150000)
         args=["satdump","meteor_m2_lrpt","baseband",str(target),str(output),"--samplerate","150000",
               "--baseband_format","cf32","--dc_block"]
+    if info["fixture"]["sha256"] != SHA256[mode]:
+        raise ValueError("Public fixture SHA256 differs from first recorded run")
+    # The receiver's boundary is raw demodulation/decoding. Historical
+    # map projections need a valid TLE from the recording epoch.
+    # SatDump 1.2.2 loads a settings.json from its working directory.
+    (root/"settings.json").write_text(json.dumps({
+        "satdump_general":{"auto_process_products":{"value":False}}
+    }))
     print("SatDump command:",args,flush=True)
     log=root/"satdump.log"
     with log.open("w") as f:
-        proc=subprocess.run(args,stdout=f,stderr=subprocess.STDOUT,timeout=480,check=False)
+        proc=subprocess.run(args,cwd=root,stdout=f,stderr=subprocess.STDOUT,timeout=480,check=False)
     info["exit_code"]=proc.returncode
     print(log.read_text(errors="replace")[-10000:],flush=True)
-    if proc.returncode:
-        raise AssertionError(f"SatDump exited {proc.returncode}")
     images=[]
     for path in output.rglob("*.png"):
         with Image.open(path) as image:
@@ -99,12 +112,14 @@ def decode(root, mode, info):
                 images.append({"file":str(path.relative_to(output)),"width":image.width,"height":image.height})
     info["images"]=images
     info["cadu_bytes"]=sum(p.stat().st_size for p in output.rglob("*.cadu"))
+    if proc.returncode:
+        raise AssertionError(f"SatDump exited {proc.returncode}; recovered products retained in report")
     if mode.startswith("apt"):
         if not any("raw_sync" in p["file"] and p["width"]>=2000 and p["height"]>=2 for p in images):
             raise AssertionError("No valid synchronized APT image")
     elif not images or info["cadu_bytes"]<1024:
         raise AssertionError("No decoded Meteor images and CADU frames")
-    info["boundary"]="Offline SatDump CLI; current Meteor M2-x and live pipe are not covered by the legacy fixture"
+    info["boundary"]="Offline raw signal and image decoding; georeferencing and current Meteor M2-x/live pipe excluded"
 
 
 def main():
