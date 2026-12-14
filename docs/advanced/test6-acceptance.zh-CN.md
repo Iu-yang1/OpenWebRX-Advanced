@@ -94,3 +94,11 @@
 - 私有 connector 新增带请求编号的 gain_query，修复 TCP 分段，直接调用当前设备的 Soapy getGain/getGainRange/getGainMode/getSettingInfo/readSetting；UI 显示 driver-reported 值及范围。驱动报告可能是缓存参数，不能等同于独立 RF 硬件测量。RFGR named gain 更新不改变 AGC，若驱动仍提供 rfgain_sel 保留旧路径。动态范围以 driver API 为准，尚未验证所有型号/频段。
 - RNNoise 使用 10 ms 帧、浮点 PCM 缩放、双向有上下文的多相重采样、对齐干湿混合和每声道独立状态。默认关闭，缺库或非整数 10ms 帧显示不可用，不影响其他算法；仅听音后处理。神经降噪选 RNNoise 而非同时集成 DeepFilterNet。
 - 原生测试覆盖请求碎片/过期回复、Soapy 合成设备的实际控制 socket + driver 状态回读、IQ SIMD/标量等价性与实时吞吐、RNNoise 多采样率和任意 block 分割。ARM NEON 代码仍需独立 ARM CI，真实台站与复杂语音性能仍待验证。 
+
+## Test7.4 DeepFilterNet3
+- 保留 RNNoise、Spectral、Adaptive 等后端，新增 deepfilternet，默认关闭；只用于听音后处理，不改变数字解码输入。
+- 固定 Rikorose/DeepFilterNet v0.5.6（978576aa8400552a4ce9730838c635aa30db5e61），使用 Rust/Tract、内嵌标准 DFN3 ONNX 模型。独立 openwebrx-deepfilternet 包，不依赖 Python torch/onnxruntime 或运行时下载；构建固定 Rust 1.75.0 和 upstream Cargo.lock。
+- 每个客户端/声道独立推理状态；首次在音频工作线程初始化。C ABI 捕获 Rust panic/错误、明确报告不可用，运行中失败保持延迟并回退 dry audio。保留真实 strength 混合，延迟由模型 STFT/Lookahead、重采样及队列共同计算；支持 11025/22050 非整数 10ms 采样率。
+- CI 新增实际模型推理、分块不变性、静音状态推进、干湿对齐、独立声道、配置变化不重建模型、安装后服务账号推理。四客户端压力测试必须收到 neural_active 和 DeepFilterNet inference_frames，不能把 bypass 当成成功。保留原有内存增长门限。
+- 语音评估使用公开语音记录 + 可复现的 300–2700 Hz AWGN/单音/脉冲混合，比较 RNNoise、DFN3 在 -5/0/+5 dB 的 SNR、SI-SDR、RTF；并非真实短波空口录音。所有新测试结果需等待对应 CI，不提前宣称通过。
+- 上游代码双许可 MIT/Apache-2.0；权重来自上游固定源，发布前核对模型与 Rust 依赖再分发要求。

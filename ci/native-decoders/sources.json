@@ -319,7 +319,8 @@
       "csdr",
       "nmux",
       "libcsdr-dev",
-      "openwebrx-dsp-native"
+      "openwebrx-dsp-native",
+      "openwebrx-deepfilternet"
     ],
     "satdump": [
       "satdump",
@@ -351,5 +352,10 @@
       "luarvique/owrx_connector",
       "5b014234cf0f1f49b01ec85f8b29d04c471d28ac"
     ]
+  ],
+  "deepfilterNativeSource": [
+    "deepfilternet",
+    "Rikorose/DeepFilterNet",
+    "978576aa8400552a4ce9730838c635aa30db5e61"
   ]
 }

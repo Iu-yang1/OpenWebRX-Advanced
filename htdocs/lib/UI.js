@@ -822,6 +822,8 @@ UI.updateInterferenceState = function(state) {
             if (stage.gain_db != null) result += " · AF gain " + stage.gain_db.toFixed(1) + " dB";
             if (stage.nr) result += " · NR " + stage.nr + " · latency " + stage.latency_ms + " ms";
             if (stage.nr_error) result += " · " + stage.nr_error;
+            if (stage.nr_initializing) result += " · initializing model";
+            if (stage.model) result += " · " + stage.model + " · frames " + (stage.inference_frames || 0);
             if (stage.vad != null) result += " · speech probability " + stage.vad.toFixed(2);
             if (stage.iq_backend) result += " · kernel " + stage.iq_backend;
             if (stage.blanked != null) result += " · interpolated " + stage.blanked;
@@ -870,6 +872,11 @@ UI.setRnnoiseAvailable = function(available) {
     const option = field.querySelector('option[value="rnnoise"]');
     option.disabled = !available;
     option.textContent = available ? "RNNoise (speech)" : "RNNoise (native library unavailable)";
+};
+UI.setDeepfilterAvailable = function(available) {
+    const option = document.getElementById("dsp-audio-nr").querySelector('option[value="deepfilternet"]');
+    option.disabled = !available;
+    option.textContent = available ? "DeepFilterNet3 (speech)" : "DeepFilterNet3 (native library unavailable)";
 };
 UI.applyEnhancement = function(group) {
     const defaults = this.enhancementDefaults[group];

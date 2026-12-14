@@ -31,9 +31,9 @@ def available():
 
 class FrameResampler:
     """Three adjacent 10 ms frames; resample the middle with both boundaries."""
-    def __init__(self, source, target):
-        self.source = source//100
-        self.target = target//100
+    def __init__(self, source, target, segments_per_second=100):
+        self.source = source//segments_per_second
+        self.target = target//segments_per_second
         divisor = math.gcd(source, target)
         self.up, self.down = target//divisor, source//divisor
         self.history = np.zeros(self.source*2, np.float32)
@@ -71,6 +71,12 @@ class NeuralNR:
         self.dry = np.zeros(round(rate*self.delay_ms/1000), np.float32)
         self.up = FrameResampler(rate, 48000) if not self.error else None
         self.down = FrameResampler(48000, rate) if not self.error else None
+
+    def close(self):
+        if self.state:
+            self.finalizer()
+            self.state = None
+        self.error = "RNNoise state released"
 
     def process(self, x, strength):
         if self.error:

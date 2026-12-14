@@ -891,6 +891,7 @@ function on_ws_recv(evt) {
 
                         if ('agc_profiles' in config) UI.setAgcProfiles(config.agc_profiles);
                         if ('rnnoise_available' in config) UI.setRnnoiseAvailable(config.rnnoise_available);
+                        if ('deepfilter_available' in config) UI.setDeepfilterAvailable(config.deepfilter_available);
                         UI.configureHardwareGain(config);
 
                         // Configure waterfall min/max levels, etc

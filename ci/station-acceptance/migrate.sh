@@ -12,6 +12,14 @@ printf '#!/bin/sh\nexit 101\n' >/usr/sbin/policy-rc.d
 chmod +x /usr/sbin/policy-rc.d
 (cd "$core" && sha256sum -c SHA256SUMS)
 apt-get install -y --no-install-recommends "$core"/libcsdr0_*.deb "$core"/libcsdr-dev_*.deb "$core"/python3-csdr_*.deb "$core"/nmux_*.deb "$core"/csdr_*.deb
+# Soak builds current native packages but migrates from historical Test6 app.
+# Actual candidate bundle still installs every package from its own manifest.
+shopt -s nullglob
+extensions=("$core"/openwebrx-dsp-native_*.deb "$core"/openwebrx-deepfilternet_*.deb)
+if (( ${#extensions[@]} )); then
+    apt-get install -y --no-install-recommends "${extensions[@]}"
+fi
+shopt -u nullglob
 # Build real connector dependency, not a fake Provides package.
 work=$(mktemp -d)
 git clone https://github.com/luarvique/owrx_connector.git "$work/source"

@@ -7,6 +7,8 @@ on:
       - 'native/dsp/**'
       - 'csdr/module/native_dsp.py'
       - 'csdr/module/neural_nr.py'
+      - 'csdr/module/deepfilter_nr.py'
+      - 'ci/native-decoders/deepfilter_native.py'
       - 'ci/native-decoders/dsp_architecture.py'
       - '.github/workflows/native-dsp-architecture.yml'
   pull_request:
@@ -14,6 +16,8 @@ on:
       - 'native/dsp/**'
       - 'csdr/module/native_dsp.py'
       - 'csdr/module/neural_nr.py'
+      - 'csdr/module/deepfilter_nr.py'
+      - 'ci/native-decoders/deepfilter_native.py'
       - 'ci/native-decoders/dsp_architecture.py'
       - '.github/workflows/native-dsp-architecture.yml'
 permissions:
@@ -25,7 +29,7 @@ jobs:
       matrix:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v4
       - name: Install build and test dependencies
@@ -43,10 +47,20 @@ jobs:
           bash autogen.sh
           ./configure --disable-examples --disable-doc
           make -j2
+      - name: Build pinned native DeepFilterNet3
+        run: |
+          rustup toolchain install 1.75.0 --profile minimal
+          git init /tmp/deepfilternet
+          git -C /tmp/deepfilternet remote add origin https://github.com/Rikorose/DeepFilterNet.git
+          git -C /tmp/deepfilternet fetch --depth 1 origin 978576aa8400552a4ce9730838c635aa30db5e61
+          git -C /tmp/deepfilternet checkout --detach FETCH_HEAD
+          python3 ci/native-decoders/deepfilter_native.py /tmp/deepfilternet
       - name: Replay public speech sample with deterministic noise
         env:
           OWRX_DSP_KERNELS: /tmp/libowrx_dsp.so
           OWRX_RNNOISE_LIB: /tmp/rnnoise/.libs/librnnoise.so
+          OWRX_DEEPFILTER_LIB: /tmp/deepfilternet/target/release/libdf.so
+          OWRX_REQUIRE_DEEPFILTER: '1'
         run: |
           curl -fL --retry 3 --max-time 120 https://download.pytorch.org/torchaudio/tutorial-assets/ctc-decoding/1688-142285-0007.wav -o /tmp/speech.wav
           /usr/bin/python3 ci/native-decoders/dsp_architecture.py /tmp/speech.wav

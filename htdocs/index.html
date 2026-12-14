@@ -397,7 +397,7 @@
                             <output id="openwebrx-nr-value">0 dB</output>
                         </div>
                         <div id="openwebrx-nr-status" class="advanced-control-status" aria-live="polite">Waiting for DSP</div>
-                            <label class="dsp-field"><span>Additional NR algorithm</span><select id="dsp-audio-nr"><option value="off">Off</option><option value="spectral">Spectral Wiener</option><option value="adaptive">Adaptive block NLMS</option><option value="rnnoise">RNNoise (speech)</option></select></label>
+                            <label class="dsp-field"><span>Additional NR algorithm</span><select id="dsp-audio-nr"><option value="off">Off</option><option value="spectral">Spectral Wiener</option><option value="adaptive">Adaptive block NLMS</option><option value="rnnoise">RNNoise (speech)</option><option value="deepfilternet">DeepFilterNet3 (speech)</option></select></label>
                             <label class="dsp-field"><span>NR strength</span><input id="dsp-audio-strength" type="number" min="0" max="1" step="0.05" value="0.6"></label>
                         </fieldset>
                         <fieldset class="dsp-group"><legend>Audio notches</legend>
@@ -428,7 +428,7 @@
                             <label class="dsp-field"><span>Max gain dB</span><input id="dsp-audio-max_gain_db" type="number" min="0" max="60" step="1" value="24"></label>
                         </fieldset>
                         <div class="dsp-actions"><button type="button" onclick="UI.applyEnhancement('audio')">Apply audio</button><button type="button" onclick="UI.resetEnhancement('audio')">Reset audio</button></div>
-                        <div class="advanced-control-status">Enhancement affects listening audio; decoder input remains upstream. Spectral/adaptive and RNNoise, EQ and notches support stereo; legacy NR remains mono. RNNoise is speech-oriented, not for CW or digital modulation.</div>
+                        <div class="advanced-control-status">Enhancement affects listening audio; decoder input remains upstream. Spectral, adaptive and neural NR support stereo; legacy NR remains mono. RNNoise and DeepFilterNet3 are speech-oriented, not for CW or digital modulation.</div>
                     </div>
                     <div id="openwebrx-section-dsp_diagnostics" class="openwebrx-section-divider" onclick="UI.toggleSection(this);">&blacktriangle;&nbsp;DSP diagnostics</div>
                     <div class="openwebrx-section advanced-receiver-section closed dsp-workspace">

@@ -278,7 +278,9 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
         from pycsdr.modules import Agc
         custom = ["Custom"] if hasattr(Agc, "configure") else []
         from csdr.module.neural_nr import available as rnnoise_available
-        writeConfig({**globalConfig.__dict__(), "rnnoise_available": rnnoise_available(), "agc_profiles": ["Off", *[p.value for p in AgcProfile], *custom]})
+        from csdr.module.deepfilter_nr import available as deepfilter_available
+        writeConfig({**globalConfig.__dict__(), "rnnoise_available": rnnoise_available(),
+                     "deepfilter_available": deepfilter_available(), "agc_profiles": ["Off", *[p.value for p in AgcProfile], *custom]})
 
     def onStateChange(self, state: SdrSourceState):
         if state is SdrSourceState.RUNNING:

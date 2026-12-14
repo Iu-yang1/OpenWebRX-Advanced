@@ -5,6 +5,7 @@ from scipy.signal import butter, sosfilt, iirpeak, tf2sos, lfilter
 from scipy.ndimage import median_filter
 from numpy.lib.stride_tricks import sliding_window_view
 from csdr.module.neural_nr import NeuralNR
+from csdr.module.deepfilter_nr import DeepFilterNR
 from csdr.module.native_dsp import correct_iq, backend as iq_backend
 
 
@@ -109,11 +110,13 @@ class Leveler:
 
 
 class AudioChannel:
-    def __init__(self, rate, config):
+    def __init__(self, rate, config, previous=None):
         self.rate = rate
         self.config = config
-        self.nr = {"spectral": SpectralNR, "adaptive": AdaptiveNR, "rnnoise": NeuralNR}.get(config["nr"])
-        self.nr = self.nr(rate) if self.nr else None
+        factory = {"spectral": SpectralNR, "adaptive": AdaptiveNR, "rnnoise": NeuralNR,
+                   "deepfilternet": DeepFilterNR}.get(config["nr"])
+        self.nr = (previous.nr if previous is not None and previous.config["nr"] == config["nr"]
+                   else factory(rate) if factory else None)
         self.anf = AdaptiveNR(rate) if config["adaptive_anf"] else None
         self.leveler = Leveler(rate)
         self.filters = self._filters(config)
@@ -159,8 +162,20 @@ class AudioEngine:
         if getattr(self, "config", None) != config:
             self.config = dict(config)
             channel_config = {**config, "leveler": False} if self.stereo else config
-            self.channels = [AudioChannel(self.rate, channel_config) for _ in range(2 if self.stereo else 1)]
+            previous = getattr(self, "channels", [])
+            self.channels = [AudioChannel(self.rate, channel_config, previous[i] if i < len(previous) else None)
+                             for i in range(2 if self.stereo else 1)]
+            retained = {id(channel.nr) for channel in self.channels}
+            for channel in previous:
+                if id(channel.nr) not in retained and hasattr(channel.nr, "close"):
+                    channel.nr.close()
             self.leveler = Leveler(self.rate)
+
+    def close(self):
+        for channel in self.channels:
+            if hasattr(channel.nr, "close"):
+                channel.nr.close()
+        self.channels = []
 
     def process(self, x):
         if not self.stereo:
@@ -180,6 +195,14 @@ class AudioEngine:
         if isinstance(nr, NeuralNR):
             result.update(nr_error=nr.error, latency_ms=0 if nr.error else nr.delay_ms,
                           vad=nr.vad, nr_active=nr.error is None)
+        if isinstance(nr, DeepFilterNR):
+            channels = [channel.nr for channel in self.channels]
+            result.update(nr_error=next((n.error for n in channels if n.error), None),
+                          latency_ms=max(n.delay_ms for n in channels),
+                          nr_active=all(n.active for n in channels),
+                          nr_initializing=any(not n.initialized for n in channels),
+                          model="DeepFilterNet3", snr_estimate_db=nr.snr_db,
+                          inference_frames=sum(n.frames for n in channels))
         return result
 
 

@@ -73,11 +73,11 @@ def proc_stats(pid):
 
 async def session(uri, duration, number):
     from owrx.advanced_dsp import DEFAULT_AUDIO, DEFAULT_IF, DEFAULT_AGC, DEFAULT_SAM
-    counts = {"fft": 0, "audio": 0, "nonzero_audio": 0, "switches": 0, "active_dsp_status": 0}
+    counts = {"fft": 0, "audio": 0, "nonzero_audio": 0, "switches": 0, "active_dsp_status": 0, "neural_active_status": 0, "deepfilter_frames": 0}
     advanced = number != 0
     settings = {"output_rate": 12000, "hd_output_rate": 48000}
     if advanced:
-        algorithm = {2: "adaptive", "reconnect": "rnnoise"}.get(number, "spectral")
+        algorithm = {2: "adaptive", "reconnect": "deepfilternet", 1: "rnnoise"}.get(number, "spectral")
         settings.update(audio_enhancement={**DEFAULT_AUDIO, "nr": algorithm, "highpass": 200,
                                            "lowpass": 4500, "eq_mid": 3, "leveler": True},
                         if_enhancement={**DEFAULT_IF, "dc": True, "wide_nb": number == 2,
@@ -132,6 +132,14 @@ async def session(uri, duration, number):
                     stages = payload["value"]["advanced"]
                     if all(stages[name]["active"] and stages[name].get("samples", 0) > 0 for name in ("audio", "front", "if")):
                         counts["active_dsp_status"] += 1
+                    audio = stages["audio"]
+                    if advanced and algorithm in ("deepfilternet", "rnnoise"):
+                        if audio.get("nr_error"):
+                            raise AssertionError(f"Client {number}: neural backend failed: {audio}")
+                        if audio.get("nr") == algorithm and audio.get("nr_active"):
+                            counts["neural_active_status"] += 1
+                            if algorithm == "deepfilternet":
+                                counts["deepfilter_frames"] = max(counts["deepfilter_frames"], audio.get("inference_frames", 0))
             if isinstance(message, bytes) and message:
                 if message[0] == 1:
                     counts["fft"] += 1
@@ -146,6 +154,10 @@ async def session(uri, duration, number):
                 raise AssertionError(f"Client {number}: audio or FFT stalled: {counts}")
         if advanced and not counts["active_dsp_status"]:
             raise AssertionError(f"Client {number}: no active DSP sample telemetry")
+        if advanced and algorithm in ("deepfilternet", "rnnoise") and not counts["neural_active_status"]:
+            raise AssertionError(f"Client {number}: neural backend was never active: {counts}")
+        if advanced and algorithm == "deepfilternet" and not counts["deepfilter_frames"]:
+            raise AssertionError(f"Client {number}: DeepFilterNet never inferred a frame")
         if min(counts["fft"], counts["audio"], counts["nonzero_audio"]) == 0:
             raise AssertionError(f"Client {number}: missing data: {counts}")
     print(f"client {number}: {counts}", flush=True)

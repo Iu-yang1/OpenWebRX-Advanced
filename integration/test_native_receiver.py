@@ -321,6 +321,73 @@ class TestNativeReceiver(unittest.TestCase):
             self.assertGreater(np.std(wet[rate:]), 1e-6)
             self.assertTrue(0 <= nr.vad <= 1)
 
+    def test_deepfilter_native_stream_and_state(self):
+        import os
+        from csdr.module.deepfilter_nr import DeepFilterNR, available
+        from csdr.module.advanced_dsp import AudioEngine
+        from owrx.advanced_dsp import DEFAULT_AUDIO
+        if not available():
+            if os.environ.get("OWRX_REQUIRE_DEEPFILTER") == "1":
+                self.fail("Required DeepFilterNet native library is missing")
+            self.skipTest("Optional DeepFilterNet native library not installed")
+        rng = np.random.default_rng(73)
+        for rate in (11025, 12000, 22050, 44100, 48000):
+            t = np.arange(rate)/rate
+            audio = (.15*np.sin(2*np.pi*180*t)*(.5+.5*np.sin(2*np.pi*3*t))
+                     + .02*rng.normal(size=len(t))).astype(np.float32)
+            audio[rate//3:rate//2] = 0
+            nr = DeepFilterNR(rate)
+            wet = np.concatenate([nr.process(b, 1.) for b in np.array_split(audio, 89)])
+            self.assertTrue(nr.active, nr.error)
+            self.assertEqual(nr.frames, 100)
+            self.assertEqual(len(wet), len(audio))
+            self.assertTrue(np.isfinite(wet).all())
+            self.assertGreater(nr.delay_samples, 0)
+            dry_nr = DeepFilterNR(rate)
+            dry = np.concatenate([dry_nr.process(b, 0.) for b in np.array_split(audio, 37)])
+            self.assertTrue(dry_nr.active, dry_nr.error)
+            self.assertEqual(nr.delay_samples, dry_nr.delay_samples)
+            delay = nr.delay_samples
+            np.testing.assert_array_equal(dry[delay:], audio[:-delay])
+        rate = 12000
+        audio = rng.normal(0, .05, size=rate).astype(np.float32)
+        config = {**DEFAULT_AUDIO, "nr": "deepfilternet", "strength": 1.}
+        engine = AudioEngine(rate, True, config)
+        x = audio.astype(np.complex64)
+        result = engine.process(x)
+        left, right = [channel.nr for channel in engine.channels]
+        self.assertTrue(left.active and right.active, engine.stats())
+        self.assertIsNot(left, right)
+        self.assertNotEqual(left.state, right.state)
+        self.assertTrue(np.isfinite(result).all())
+        self.assertTrue(np.allclose(result.imag, 0, atol=1e-6))
+        engine.configure({**config, "strength": .4, "eq_mid": 3})
+        self.assertIs(engine.channels[0].nr, left)
+        self.assertIs(engine.channels[1].nr, right)
+        self.assertEqual(engine.stats()["inference_frames"], 200)
+        engine.configure({**DEFAULT_AUDIO, "nr": "off"})
+        self.assertIsNone(engine.channels[0].nr)
+        self.assertIsNone(left.state)
+        self.assertIsNone(right.state)
+        from csdr.module.interference import EnhancementModule
+        module = EnhancementModule(Format.FLOAT, rate, config, "audio")
+        module.process(audio, config)
+        retained = module.processor.channels[0].nr
+        self.assertTrue(retained.active)
+        module.stop()
+        self.assertIsNone(retained.state)
+        self.assertIsNone(module.processor)
+
+    def test_deepfilter_optional_library_bypass(self):
+        from unittest.mock import patch
+        from csdr.module.deepfilter_nr import DeepFilterNR
+        with patch("csdr.module.deepfilter_nr.library", return_value=None):
+            nr = DeepFilterNR(12000)
+            x = np.linspace(-.1,.1,123,dtype=np.float32)
+            np.testing.assert_array_equal(nr.process(x, 1.), x)
+            self.assertFalse(nr.active)
+            self.assertIsNotNone(nr.error)
+
     def test_native_agc_custom_actual_gain(self):
         from owrx.advanced_dsp import DEFAULT_AGC, agc_coefficients
         from csdr.chain.analog import select_receiver_agc

@@ -21,7 +21,7 @@ class TestDecoderRegistry(unittest.TestCase):
                 self.assertIn(value, {*LOCK["groups"], "system", "pending", "external"}, key)
 
     def test_pinned_sources(self):
-        specs = LOCK["core"] + [s for g in LOCK["groups"].values() for s in g]
+        specs = LOCK["core"] + [s for g in LOCK["groups"].values() for s in g] + LOCK["dspNativeSources"] + [LOCK["deepfilterNativeSource"]]
         self.assertEqual(len({s[0] for s in specs}), len(specs))
         for name, repo, sha in specs:
             self.assertRegex(repo, r"^[\w.-]+/[\w.-]+$")
@@ -32,6 +32,7 @@ class TestDecoderRegistry(unittest.TestCase):
 
     def test_builder_parses(self):
         ast.parse((ROOT / "ci/native-decoders/build.py").read_text())
+        ast.parse((ROOT / "ci/native-decoders/deepfilter_native.py").read_text())
 
     def test_required_compatibility_anchor(self):
         with tempfile.TemporaryDirectory() as tmp:

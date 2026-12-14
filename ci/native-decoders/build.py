@@ -20,6 +20,7 @@ from js8_legacy import build_js8, smoke_js8
 from csdr_exec import port as port_csdr_exec
 from pycsdr_lifetime import port as port_pycsdr_lifetime
 from receiver_dsp_native import build_extensions
+from deepfilter_native import station_package as build_deepfilter
 from dream_audio import port_dream_audio
 from dream_xhe import port_xhe_framing
 from dream_pcm_probe import port_dream_pcm_probe, RESAMPLER_TEST
@@ -367,6 +368,9 @@ def main():
             report["packages"].extend(build(spec, core=False))
         report["sources"].extend(LOCK["dspNativeSources"])
         report["packages"].append(build_extensions(ROOT, WORK, DIST, LOCK, checkout, run))
+        report["sources"].append(LOCK["deepfilterNativeSource"])
+        report["packages"].append(build_deepfilter(ROOT, WORK, DIST, LOCK, checkout, run))
+        ENV["OWRX_REQUIRE_DEEPFILTER"] = "1"
         ENV["OWRX_REQUIRE_NATIVE_DSP"] = "1"
         ENV["OWRX_SOAPY_TEST_PLUGIN"] = str(WORK / "soapy-test")
         run("/usr/bin/python3", "-m", "unittest", "discover", "-s", "integration",

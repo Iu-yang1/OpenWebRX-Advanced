@@ -33,7 +33,7 @@ jobs:
     needs: inventory
     runs-on: ubuntu-24.04
     container: ubuntu:26.04
-    timeout-minutes: 50
+    timeout-minutes: 65
     strategy:
       fail-fast: false
       matrix:
@@ -126,13 +126,13 @@ jobs:
           python3 ci/native-decoders/bundle.py inputs station-bundle
           bash -n station-bundle/install.sh
           (cd station-bundle && sha256sum -c SHA256SUMS)
-          tar -czf openwebrx-advanced-test7.3-resolute-amd64.tar.gz -C station-bundle .
+          tar -czf openwebrx-advanced-test7.4-resolute-amd64.tar.gz -C station-bundle .
           kind=$(python3 -c 'import json; print("full" if json.load(open("station-bundle/manifest.json"))["complete"] else "candidate")')
           echo "kind=$kind" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
-          name: openwebrx-advanced-test7.3-resolute-amd64-${{ steps.bundle.outputs.kind }}
-          path: openwebrx-advanced-test7.3-resolute-amd64.tar.gz
+          name: openwebrx-advanced-test7.4-resolute-amd64-${{ steps.bundle.outputs.kind }}
+          path: openwebrx-advanced-test7.4-resolute-amd64.tar.gz
           if-no-files-found: error
           retention-days: 30
 
@@ -159,15 +159,17 @@ jobs:
           path: core
       - uses: actions/download-artifact@v4
         with:
-          name: openwebrx-advanced-test7.3-resolute-amd64-full
+          name: openwebrx-advanced-test7.4-resolute-amd64-full
           path: candidate
-      - name: Test5 to exact current-run Test7.3 upgrade
+      - name: Test5 to exact current-run Test7.4 upgrade
         run: |
           mkdir old new
           tar -xzf baseline/*.tar.gz -C old
           tar -xzf candidate/*.tar.gz -C new
           bash ci/station-acceptance/migrate.sh old new core
-          test "$(dpkg-query -W -f='${Version}' openwebrx)" = '1.2.133+advanced.test7.3'
+          test "$(dpkg-query -W -f='${Version}' openwebrx)" = '1.2.133+advanced.test7.4'
           test "$(dpkg-query -W -f='${Version}' libcsdr0)" = '0.18.45+advanced.resolute3'
           test "$(dpkg-query -W -f='${Version}' python3-csdr)" = '0.18.45+advanced.resolute4'
           test "$(dpkg-query -W -f='${Version}' satdump)" = '1.2.2+gb79af48-2+owrx2'
+          test "$(dpkg-query -W -f='${Version}' openwebrx-deepfilternet)" = '0.5.6+advanced.resolute1'
+          /usr/bin/python3 -c 'import numpy as np; from csdr.module.deepfilter_nr import DeepFilterNR; nr=DeepFilterNR(12000); nr.process(np.full(1200,.01,np.float32),1); assert nr.active and nr.frames == 10, nr.error'

@@ -8,6 +8,8 @@ on:
       - 'ci/native-decoders/pycsdr_lifetime.py'
       - 'ci/native-decoders/agc_native.py'
       - 'ci/native-decoders/receiver_dsp_native.py'
+      - 'ci/native-decoders/deepfilter_native.py'
+      - 'csdr/module/deepfilter_nr.py'
       - 'ci/native-decoders/soapy_gain.py'
       - 'native/dsp/**'
       - 'ci/native-decoders/build.py'
@@ -19,7 +21,7 @@ jobs:
   core:
     runs-on: ubuntu-24.04
     container: ubuntu:26.04
-    timeout-minutes: 25
+    timeout-minutes: 65
     steps:
       - run: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates git build-essential cmake pkg-config dpkg-dev debhelper dh-python python3 python3-all-dev python3-setuptools python3-packaging python3-wheel python3-numpy python3-scipy devscripts equivs libfftw3-dev libsamplerate0-dev
       - uses: actions/checkout@v4

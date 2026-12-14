@@ -11,7 +11,7 @@ import time
 
 import numpy as np
 from scipy.io import wavfile
-from scipy.signal import resample_poly
+from scipy.signal import resample_poly, butter, sosfilt, correlate, correlation_lags
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -26,6 +26,7 @@ def load(name, relative):
 
 native = load("csdr.module.native_dsp", "csdr/module/native_dsp.py")
 neural = load("csdr.module.neural_nr", "csdr/module/neural_nr.py")
+deepfilter = load("csdr.module.deepfilter_nr", "csdr/module/deepfilter_nr.py")
 
 
 def iq_test():
@@ -96,8 +97,83 @@ def speech_test(path):
             "chunk_invariant": True}
 
 
+def compare_speech(path):
+    """Known speech with controlled HF-like interference, not an RF recording."""
+    assert deepfilter.available(), "DeepFilterNet library did not load"
+    rate, raw = wavfile.read(path)
+    clean = raw.astype(np.float64)
+    if clean.ndim > 1:
+        clean = clean.mean(axis=1)
+    g = math.gcd(rate, 12000)
+    clean = resample_poly(clean, 12000//g, rate//g)
+    sos = butter(4, (300,2700), btype="bandpass", fs=12000, output="sos")
+    clean = sosfilt(sos, clean)
+    clean = (clean*.32/max(np.max(np.abs(clean)),1e-12)).astype(np.float32)
+    rng = np.random.default_rng(73)
+    t = np.arange(len(clean))/12000
+    noise = sosfilt(sos, rng.standard_normal(len(clean))).astype(np.float32)
+    impulse = np.zeros_like(clean)
+    impulse[::997] = 1
+    interference = noise + .4*np.sin(2*np.pi*1700*t) + 2*sosfilt(sos, impulse)
+    def scores(reference, signal):
+        snr = 10*np.log10(np.sum(reference**2)/max(np.sum((signal-reference)**2),1e-12))
+        ref = reference-np.mean(reference)
+        est = signal-np.mean(signal)
+        projection = ref*np.dot(ref,est)/max(np.dot(ref,ref),1e-12)
+        si = 10*np.log10(max(np.sum(projection**2),1e-12)/max(np.sum((est-projection)**2),1e-12))
+        return {"snr_db":float(snr),"si_sdr_db":float(si)}
+    def evaluate(factory, noisy, chunk, strength=1.):
+        init = time.perf_counter()
+        nr = factory(12000)
+        nr.process(np.empty(0,np.float32),strength)
+        init = time.perf_counter()-init
+        assert nr.error is None, nr.error
+        delay = round(nr.delay_ms*12)
+        padded = np.pad(noisy,(0,delay))
+        start = time.perf_counter()
+        y = np.concatenate([nr.process(padded[i:i+chunk],strength)
+                            for i in range(0,len(padded),chunk)])
+        factor = (time.perf_counter()-start)*12000/len(padded)
+        assert nr.error is None and np.isfinite(y).all()
+        if isinstance(nr,deepfilter.DeepFilterNR):
+            assert nr.active and nr.frames >= len(noisy)//120
+            assert factor < 1., ("DeepFilterNet cannot keep up in mono",factor)
+        return y[delay:delay+len(noisy)], {"delay_ms":nr.delay_ms,
+                "initialization_seconds":init,"realtime_factor":factor}
+    results = []
+    for input_snr in (-5,0,5):
+        noise = interference*np.sqrt(np.mean(clean**2)/np.mean(interference**2))*10**(-input_snr/20)
+        noisy = (clean+noise).astype(np.float32)
+        # Keep the input inside normalized PCM without changing the target SNR.
+        peak = max(1.,float(np.max(np.abs(noisy))))
+        noisy, reference = noisy/peak, clean/peak
+        row = {"input": scores(reference,noisy), "target_snr_db": input_snr}
+        for name,factory in (("rnnoise",neural.NeuralNR),("deepfilternet",deepfilter.DeepFilterNR)):
+            y, perf = evaluate(factory,noisy,480)
+            row[name] = {**scores(reference,y), **perf}
+            assert np.sqrt(np.mean(y**2)) > 1e-6, (name,"silent output")
+            if input_snr == 0 and name == "deepfilternet":
+                other,_ = evaluate(factory,noisy,113)
+                np.testing.assert_allclose(y,other,atol=2e-6,rtol=2e-5)
+                dry,_ = evaluate(factory,noisy,173,0.)
+                np.testing.assert_array_equal(dry,noisy)
+                # Measure the residual lag on actual speech independently of
+                # the theoretical STFT+lookahead+resampler latency.
+                c = correlate(y,reference,mode="full",method="fft")
+                lags = correlation_lags(len(y),len(reference),mode="full")
+                mask = np.abs(lags) <= 240
+                row[name]["residual_lag_samples"] = int(lags[mask][np.argmax(np.abs(c[mask]))])
+                row[name]["chunk_invariant"] = True
+        results.append(row)
+    return {"source_sha256":hashlib.sha256(path.read_bytes()).hexdigest(),
+            "rate_hz":12000,"passband_hz":[300,2700],
+            "interference":"band-limited AWGN + tone + impulses","cases":results}
+
+
 if __name__ == "__main__":
     report = {"architecture": platform.machine(), "iq": iq_test(),
               "speech": speech_test(Path(sys.argv[1]))}
+    if os.environ.get("OWRX_REQUIRE_DEEPFILTER") == "1" or deepfilter.available():
+        report["speech_comparison"] = compare_speech(Path(sys.argv[1]))
     Path("dsp-architecture-report.json").write_text(json.dumps(report, indent=2)+"\n")
     print(json.dumps(report, indent=2))

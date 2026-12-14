@@ -93,3 +93,12 @@ if __name__ == "__main__":
     if "openwebrx-dsp-native" in manifest["packages"]:
         subprocess.run(["/usr/bin/python3", "-c",
             "from csdr.module.neural_nr import available; from csdr.module.native_dsp import backend; assert available(); assert backend() != 'numpy'; print('Native DSP:', backend(), 'RNNoise OK')"], check=True)
+    if "openwebrx-deepfilternet" in manifest["packages"]:
+        user = pwd.getpwnam("openwebrx")
+        code = ("import numpy as np; from csdr.module.deepfilter_nr import DeepFilterNR; "
+                "nr=DeepFilterNR(12000); y=nr.process(np.full(1200,.01,np.float32),1.); "
+                "assert nr.active and nr.frames == 10 and np.isfinite(y).all(), nr.error; "
+                "print('DeepFilterNet3 inference OK:',nr.delay_ms,'ms')")
+        subprocess.run(["setpriv", f"--reuid={user.pw_uid}", f"--regid={user.pw_gid}",
+                        "--init-groups", "/usr/bin/python3", "-c", code],
+                       env=service_environment(), cwd="/tmp", timeout=120, check=True)

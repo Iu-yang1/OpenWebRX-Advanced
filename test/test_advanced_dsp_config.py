@@ -9,6 +9,8 @@ class TestAdvancedDspConfig(unittest.TestCase):
         self.assertFalse(audio_enabled(DEFAULT_AUDIO))
         self.assertFalse(if_enabled(DEFAULT_IF))
         self.assertTrue(audio_enabled({**DEFAULT_AUDIO, "nr": "spectral"}))
+        self.assertTrue(valid_audio({**DEFAULT_AUDIO, "nr": "deepfilternet"}))
+        self.assertTrue(audio_enabled({**DEFAULT_AUDIO, "nr": "deepfilternet"}))
         self.assertTrue(if_enabled({**DEFAULT_IF, "notch": True}))
         self.assertTrue(if_enabled({**DEFAULT_IF, "iq_auto": True}))
         self.assertTrue(audio_enabled({**DEFAULT_AUDIO, "adaptive_anf": True}))

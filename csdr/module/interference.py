@@ -218,8 +218,21 @@ class EnhancementModule(InterferenceModule):
                           if stage == "audio" else IfEngine(rate, config))
         self.extra_stats = {}
 
+    def stop(self):
+        with self.lifecycle:
+            super().stop()
+            # Release large recurrent model states after the worker is joined,
+            # even when a retired graph is still referenced by another object.
+            if hasattr(self.processor, "close"):
+                self.processor.close()
+            self.processor = None
+
     def process(self, samples, config):
         start = time.perf_counter()
+        if self.processor is None:
+            from csdr.module.advanced_dsp import AudioEngine, IfEngine
+            self.processor = (AudioEngine(self.rate, self.format == Format.COMPLEX_FLOAT, config)
+                              if self.stage == "audio" else IfEngine(self.rate, config))
         self.processor.configure(config)
         output = self.processor.process(samples)
         elapsed = time.perf_counter()-start
