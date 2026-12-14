@@ -1,3 +1,10 @@
+openwebrx (1.2.133+advanced.test7) bookworm; urgency=medium
+
+  * Include validated JS8 recovery, native core lifetime fixes and LoRa CLI compatibility.
+  * Bundle the verified patched SatDump and versioned native core packages.
+
+ -- OpenWebRX-Advanced contributors <Iu-yang1@users.noreply.github.com>  Mon, 14 Dec 2026 07:30:00 +0000
+
 openwebrx (1.2.133+advanced.test6) bookworm; urgency=medium
 
   * Validate and package the standalone JS8 WAV decoder separately from JS8Call.

@@ -7,7 +7,6 @@ import tempfile
 import threading
 import time
 import zipfile
-from urllib.error import HTTPError
 
 import numpy as np
 from scipy.io import wavfile
@@ -16,16 +15,13 @@ from voice_sonde_replay import collect, decode_metadata
 
 SOURCE = "https://www.sdrangel.org/iq/dab.zip"
 MIRROR = "https://github.com/williamyang98/DAB-Radio/releases/download/raw-iq-data/uk_baseband_dab_sdrangel.zip"
+MIRROR_SHA256 = "3c1c13ee739736e098c792c3dcf557bd122d14bcf3ab8ab7bd496e12073b45e1"
 RATE = 2048000
 
 
 def capture(root):
     archive = root / "dab.zip"
-    try:
-        report = download(MIRROR, archive)
-    except HTTPError as exc:
-        print(f"DAB mirror unavailable: {exc}", flush=True)
-        report = download(SOURCE, archive)
+    report = download(MIRROR, archive, MIRROR_SHA256)
     with zipfile.ZipFile(archive) as z:
         entries = [entry for entry in z.infolist() if entry.filename.lower().endswith((".wav", ".raw"))
                    and not entry.filename.startswith("__MACOSX")]
@@ -43,7 +39,7 @@ def capture(root):
         rate, raw = wavfile.read(path, mmap=True)
     if rate != RATE or raw.ndim != 2 or raw.shape[1] != 2 or raw.dtype not in (np.int16, np.uint8):
         raise ValueError(f"Unexpected DAB input: {rate}, {raw.shape}, {raw.dtype}")
-    report.update(source_rate=rate, complex_samples=len(raw), fixture_pin="First-run SHA256 recorded; subsequent pin required")
+    report.update(source_rate=rate, complex_samples=len(raw))
     return raw, report
 
 

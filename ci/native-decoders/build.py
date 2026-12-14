@@ -120,7 +120,7 @@ def adapt(name, source, core):
         compat.write_text("10\n")
     if not core:
         version = run("dpkg-parsechangelog", "-SVersion", cwd=source, capture=True).strip()
-        run("dch", "--newversion", version + {"msk144decoder": "+advanced.resolute2", "rade": "+advanced.resolute2", "dream": "+advanced.resolute5", "dump1090": "+advanced.resolute4", "digiham": "+advanced.resolute2", "dxlaprs-lora": "+advanced.resolute2", "dump978": "+advanced.resolute3", "dumpvdl2": "+advanced.resolute2", "dumphfdl": "+advanced.resolute2"}.get(name, "+advanced.resolute1"), "--distribution", "resolute",
+        run("dch", "--newversion", version + {"msk144decoder": "+advanced.resolute2", "rade": "+advanced.resolute2", "dream": "+advanced.resolute5", "dump1090": "+advanced.resolute4", "csdr": "+advanced.resolute2", "pycsdr": "+advanced.resolute2", "digiham": "+advanced.resolute2", "dxlaprs-lora": "+advanced.resolute2", "dump978": "+advanced.resolute3", "dumpvdl2": "+advanced.resolute2", "dumphfdl": "+advanced.resolute2"}.get(name, "+advanced.resolute1"), "--distribution", "resolute",
             "Rebuild pinned upstream source for Ubuntu 26.04 / OpenWebRX-Advanced.", cwd=source)
     # Old CMake projects also need the policy floor when debhelper invokes CMake.
     rules = source / "debian/rules"
@@ -373,7 +373,7 @@ def main():
             candidate = run("apt-cache", "policy", package, capture=True)
             report.setdefault("system", {})[package] = candidate
             run("apt-get", "download", package, cwd=DIST)
-        run("apt-get", "install", "-y", "--no-install-recommends", *LOCK["systemPackages"])
+        run("apt-get", "install", "-y", "--no-install-recommends", *LOCK["systemPackages"], "satdump")
         probe_stream(["rtl_433", "-r", "cf32:-", "-s", "250000", "-M", "time:utc", "-F", "kv", "-A", "-Y", "autolevel"], rate=2000000)
         probe_stream(["lame", "-r", "-m", "m", "--signed", "--bitwidth", "16", "-s", "24", "-b", "128", "-", "-"], rate=48000)
         for executable in ("jt9", "wsprd", "direwolf", "satdump"):

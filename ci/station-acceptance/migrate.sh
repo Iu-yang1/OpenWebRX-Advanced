@@ -47,6 +47,9 @@ sys.path.insert(0, sys.argv[2])
 from verify_station import verify_packages
 verify_packages(json.load(open(sys.argv[1])))
 PY
+# Repeated install must retain the newly installed candidate package versions.
+# This also catches a migration accidentally reverting to the original CSDR.
+dpkg-query -W libcsdr0 python3-csdr satdump satdump-data
 # Repeat the real package transaction to verify idempotence.
 (cd "$new" && bash install.sh --packages-only)
 sha256sum -c "$work/protected.sha"

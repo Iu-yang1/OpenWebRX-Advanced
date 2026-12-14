@@ -23,7 +23,12 @@ def acquire(root, path):
     try:
         return download(SOURCE, path, SHA256)
     except HTTPError as exc:
-        print(f"LoRa LFS unavailable: {exc}; trying author archive", flush=True)
+        if exc.code not in (403, 404):
+            raise
+        return acquire_archive(root, path)
+
+
+def acquire_archive(root, path):
     archive = root / "upstream.zip"
     report = download(ARCHIVE, archive)
     with zipfile.ZipFile(archive) as z:
@@ -55,7 +60,7 @@ def replay(root):
     samples *= np.exp(1j*phase).astype(np.complex64)
     iq = resample_poly(samples, 1, 10).astype("<c8")
     output = run(["lorarx", "-i", "/dev/stdin", "-r", "1000000", "-f", "f32",
-                  "-v", "-N", "-Q", "-H", "5", "-b", "7", "-s", "7", "-s", "-7",
+                  "-v", "-N", "-Q", "-H", "-b", "7", "-s", "7", "-s", "-7",
                   "-j", "/dev/stdout"], root, iq.tobytes())
     frames = json_records(output, "payload")
     matches = [frame for frame in frames if frame.get("crc") == 1 and frame.get("sf") == 7

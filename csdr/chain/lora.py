@@ -38,7 +38,7 @@ class LoraWanDemodulator(LoraDemodulator):
         pm = Config().get()
         bw = pm["lorawan_bw"]
         super().__init__(sampleRate, [
-            "-H", "5", "-b", str(bw),
+            "-H", "-b", str(bw),
             "-s", "12", "-s", "11", "-s", "10", "-s", "9", "-s", "8",
             "-s", "7", "-s", "-12", "-s", "-11", "-s", "-10",
             "-s", "-9", "-s", "-8", "-s", "-7"
@@ -48,14 +48,14 @@ class LoraWanDemodulator(LoraDemodulator):
 class LoraAprsDemodulator(LoraDemodulator):
     def __init__(self, sampleRate: int = 1000000, service: bool = False):
         super().__init__(sampleRate, [
-            "-H", "5", "-W", "50", "-b", "7", "-s", "9", "-s", "12"
+            "-H", "-W", "50", "-b", "7", "-s", "9", "-s", "12"
         ], LoraParser(service))
 
 
 class LoraFanetDemodulator(LoraDemodulator):
     def __init__(self, sampleRate: int = 1000000, service: bool = False):
         super().__init__(sampleRate, [
-            "-H", "5", "-b", "8", "-s", "7"
+            "-H", "-b", "8", "-s", "7"
         ], LoraParser(service))
 
 
@@ -64,7 +64,7 @@ class MeshtasticDemodulator(LoraDemodulator):
         pm = Config().get()
         bw = pm["meshtastic_bw"]
         super().__init__(sampleRate, [
-            "-H", "5", "-W", "50", "-b", str(bw), "-s", "7", "-s", "8",
+            "-H", "-W", "50", "-b", str(bw), "-s", "7", "-s", "8",
             "-s", "9", "-s", "10", "-s", "11"
         ], MeshtasticParser(service))
 
@@ -74,7 +74,7 @@ class MeshcoreDemodulator(LoraDemodulator):
         pm = Config().get()
         bw = pm["meshcore_bw"]
         super().__init__(sampleRate, [
-            "-H", "5", "-W", "50", "-b", str(bw), "-s", "7", "-s", "8"
+            "-H", "-W", "50", "-b", str(bw), "-s", "7", "-s", "8"
         ], LoraParser(service))
 
 
@@ -83,5 +83,5 @@ class MeshComDemodulator(LoraDemodulator):
         pm = Config().get()
         bw = pm["meshcom_bw"]
         super().__init__(sampleRate, [
-            "-H", "1", "-W", "50", "-b", str(bw), "-s", "10", "-s", "11"
+            "-H", "-W", "50", "-b", str(bw), "-s", "10", "-s", "11"
         ], LoraParser(service))

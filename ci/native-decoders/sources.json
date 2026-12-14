@@ -239,8 +239,6 @@
     "libhamlib-utils",
     "lame",
     "codec2",
-    "satdump",
-    "satdump-data",
     "python3-meshtastic",
     "python3-pycryptodome"
   ],
@@ -314,6 +312,16 @@
     ],
     "freedv": [
       "openwebrx-freedv-rx"
+    ],
+    "core-hotfix": [
+      "libcsdr0",
+      "python3-csdr",
+      "csdr",
+      "nmux"
+    ],
+    "satdump": [
+      "satdump",
+      "satdump-data"
     ]
   },
   "upstreamBinaryPackages": {

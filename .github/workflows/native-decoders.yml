@@ -12,6 +12,7 @@ on:
       - '.github/workflows/native-decoders.yml'
 permissions:
   contents: read
+  actions: read
 jobs:
   inventory:
     runs-on: ubuntu-24.04
@@ -29,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [dream, dab, voice, skimmer, hd-radio, aviation, uat, data, rds, aprs, m17, msk144, adsb, rade, sonde, lora, tetra, freedv, system]
+        group: [core-hotfix, dream, dab, voice, skimmer, hd-radio, aviation, uat, data, rds, aprs, m17, msk144, adsb, rade, sonde, lora, tetra, freedv, system]
     steps:
       - name: Prepare native toolchain
         run: |
@@ -62,8 +63,44 @@ jobs:
           name: bundle-application
           path: app-dist/
           if-no-files-found: error
+  satdump:
+    needs: inventory
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      # Exact binary artifact from successful source build and all three RF replays.
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: '49226870026'
+          github-token: ${{ github.token }}
+          name: satdump-cli-hotfix
+          path: native-dist
+      - name: Verify approved patched SatDump package provenance
+        run: |
+          (cd native-dist && sha256sum -c SHA256SUMS)
+          python3 - <<'PY'
+          import json, pathlib, subprocess
+          root = pathlib.Path('native-dist')
+          expected = '1.2.2+gb79af48-2+owrx1'
+          names = {}
+          for path in root.glob('*.deb'):
+              name, version = (subprocess.check_output(['dpkg-deb','-f',str(path),field],text=True).strip() for field in ('Package','Version'))
+              if version != expected:
+                  raise ValueError(f'Unexpected SatDump version: {name} {version}')
+              names[name] = version
+          if set(names) != {'satdump','satdump-data'}:
+              raise ValueError(f'Unexpected SatDump package set: {names}')
+          target = json.loads(pathlib.Path('ci/native-decoders/sources.json').read_text())['target']
+          (root/'build-report.json').write_text(json.dumps(dict(group='satdump',target=target,smoke='passed',source_run=49226870026,packages=names),indent=2)+'\n')
+          PY
+          (cd native-dist && sha256sum *.deb *.patch build-report.json > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: resolute-amd64-satdump
+          path: native-dist/
+          if-no-files-found: error
   station-bundle:
-    needs: [build, application]
+    needs: [build, application, satdump]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -82,12 +119,12 @@ jobs:
           python3 ci/native-decoders/bundle.py inputs station-bundle
           bash -n station-bundle/install.sh
           (cd station-bundle && sha256sum -c SHA256SUMS)
-          tar -czf openwebrx-advanced-test6-resolute-amd64.tar.gz -C station-bundle .
+          tar -czf openwebrx-advanced-test7-resolute-amd64.tar.gz -C station-bundle .
           kind=$(python3 -c 'import json; print("full" if json.load(open("station-bundle/manifest.json"))["complete"] else "candidate")')
           echo "kind=$kind" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
-          name: openwebrx-advanced-test6-resolute-amd64-${{ steps.bundle.outputs.kind }}
-          path: openwebrx-advanced-test6-resolute-amd64.tar.gz
+          name: openwebrx-advanced-test7-resolute-amd64-${{ steps.bundle.outputs.kind }}
+          path: openwebrx-advanced-test7-resolute-amd64.tar.gz
           if-no-files-found: error
           retention-days: 30
