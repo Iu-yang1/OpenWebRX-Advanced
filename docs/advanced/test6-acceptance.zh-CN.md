@@ -26,3 +26,13 @@
 | TETRA、当前 Meteor、Elektro-L | 尚缺可验证的对应样本 / 完整源代码与再分发依据，不将已有其他卫星或实验信号冒充目标验收。 |
 
 发布条件：新原生核心构建与回归、四客户端 3600 秒压力测试、SatDump 回放、未覆盖信号的验证及 TETRA 许可证审查。保留现有 Rafael DRM 配置；不修改线上站点，不提前合并或发布。
+
+## Test7 收敛：2026-12-14
+- [JS8 生产回放与 Test5→Test6 迁移](https://github.com/Iu-yang1/OpenWebRX-Advanced/actions/runs/49228913121) 两项通过；六个 A/E 录音 25/25，保留原始 depth 对照失败项。
+- [DAB 实收回放](https://github.com/Iu-yang1/OpenWebRX-Advanced/actions/runs/49229150797/job/151448703728)：BBC National DAB，11 个业务，9,854,976 字节 ETI，3,585,024 PCM 样本；镜像 SHA256 固定。
+- [LoRa 实验室 RF](https://github.com/Iu-yang1/OpenWebRX-Advanced/actions/runs/49236009446/job/151470896091)：4/4 CRC 正确且目标载荷匹配。修复全部相关生产调用的 -H 参数（锁定版本为无参数开关）；上层 Mesh/APRS 业务验收另计。
+- [SatDump 源码重建](https://github.com/Iu-yang1/OpenWebRX-Advanced/actions/runs/49226870026)：构建和 APT IQ / APT audio / legacy LRPT 全部通过，正常退出码 0。短 IQ 不覆盖辐射校准；现代 M2-x、Elektro-L、实时管道及地理投影仍独立验收。
+- [原生集成](https://github.com/Iu-yang1/OpenWebRX-Advanced/actions/runs/49229150914/job/151448704918)：14 项通过（含 Squelch 引用计数、环形缓冲映射释放）；4 路 120 秒共 4315 循环，FD 6→6、线程 7→1。
+- Test7 app 1.2.133+advanced.test7；CSDR / PyCSDR 0.18.45+advanced.resolute2（避免相同版本导致升级遗漏）；SatDump 1.2.2+gb79af48-2+owrx1 取已验证构建。新包纳入 core-hotfix、libcsdr-dev 及 SatDump；同一构建的实际 Test5→Test7 升级和重复安装必须通过。
+- [质量差分](https://github.com/Iu-yang1/OpenWebRX-Advanced/actions/runs/49236009410) 通过；不等同历史债务清零。
+- 整机 3600 秒验收仍待完成；TETRA 对应源码和公开/获授权测试信号、现代 Meteor M2-x 和 Elektro-L 原始 IQ 尚未确认。未触碰现有 Rafael DRM 站点，未发布正式版。

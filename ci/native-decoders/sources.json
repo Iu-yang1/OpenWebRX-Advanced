@@ -317,7 +317,8 @@
       "libcsdr0",
       "python3-csdr",
       "csdr",
-      "nmux"
+      "nmux",
+      "libcsdr-dev"
     ],
     "satdump": [
       "satdump",

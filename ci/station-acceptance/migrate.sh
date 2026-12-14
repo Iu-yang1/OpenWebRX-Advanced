@@ -55,4 +55,4 @@ dpkg-query -W libcsdr0 python3-csdr satdump satdump-data
 sha256sum -c "$work/protected.sha"
 apt-get check
 test -z "$(dpkg --audit)"
-echo "Actual Test5 -> Test6 DEB migration and repeated install passed; service/RF acceptance remains on station."
+echo "Actual Test5 -> candidate DEB migration and repeated install passed; service/RF acceptance remains on station."

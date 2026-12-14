@@ -35,7 +35,7 @@ jobs:
       - name: Prepare native toolchain
         run: |
           apt-get update
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates git build-essential cmake pkg-config dpkg-dev debhelper dh-python python3 python3-all-dev python3-setuptools python3-packaging python3-wheel devscripts equivs libfftw3-dev libsamplerate0-dev
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates git build-essential cmake pkg-config dpkg-dev debhelper dh-python python3 python3-all-dev python3-setuptools python3-packaging python3-wheel python3-numpy python3-scipy devscripts equivs libfftw3-dev libsamplerate0-dev
       - uses: actions/checkout@v4
       - name: Prevent service startup in build container
         run: |
@@ -128,3 +128,39 @@ jobs:
           path: openwebrx-advanced-test7-resolute-amd64.tar.gz
           if-no-files-found: error
           retention-days: 30
+
+  station-migration:
+    needs: station-bundle
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04
+    timeout-minutes: 45
+    steps:
+      - run: apt-get update && apt-get install -y ca-certificates git
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: '49214333506'
+          github-token: ${{ github.token }}
+          name: openwebrx-advanced-test5-resolute-amd64-full
+          path: baseline
+      # Install the old core with the baseline, then upgrade from the same-run bundle.
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: '49215303782'
+          github-token: ${{ github.token }}
+          name: csdr-core-hotfix-resolute-amd64
+          path: core
+      - uses: actions/download-artifact@v4
+        with:
+          name: openwebrx-advanced-test7-resolute-amd64-full
+          path: candidate
+      - name: Test5 to exact current-run Test7 upgrade
+        run: |
+          mkdir old new
+          tar -xzf baseline/*.tar.gz -C old
+          tar -xzf candidate/*.tar.gz -C new
+          bash ci/station-acceptance/migrate.sh old new core
+          test "$(dpkg-query -W -f='${Version}' openwebrx)" = '1.2.133+advanced.test7'
+          test "$(dpkg-query -W -f='${Version}' libcsdr0)" = '0.18.45+advanced.resolute2'
+          test "$(dpkg-query -W -f='${Version}' python3-csdr)" = '0.18.45+advanced.resolute2'
+          test "$(dpkg-query -W -f='${Version}' satdump)" = '1.2.2+gb79af48-2+owrx1'
