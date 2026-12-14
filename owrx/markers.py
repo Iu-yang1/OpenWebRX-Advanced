@@ -90,8 +90,8 @@ class Markers(object):
             self.fileList += [ markersDir + "/" + file
                 for file in os.listdir(markersDir) if file.endswith(".json")
             ]
-        except FileNotFoundError:
-            logger.debug("No additional marker directory: %s", markersDir)
+        except FileNotFoundError as exc:
+            logger.debug("No additional marker directory %s: %s", markersDir, exc)
         except OSError:
             logger.exception("Cannot read additional marker directory: %s", markersDir)
 
