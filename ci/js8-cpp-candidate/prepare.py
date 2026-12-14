@@ -9,8 +9,8 @@ if source.count(anchor) != 1:
     raise RuntimeError("Pinned worker constructor changed")
 source = source.replace(anchor, """        static void runHeadless(struct dec_data & data, Event::Emitter emitEvent)
         {
-            Impl impl(data);
-            impl(emitEvent);
+            auto impl = std::make_unique<Impl>(data);
+            (*impl)(emitEvent);
         }
 
 """ + anchor, 1)
