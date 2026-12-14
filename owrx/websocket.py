@@ -215,68 +215,89 @@ class WebSocketConnection(object):
                     if self in WebSocketConnection.connections:
                         WebSocketConnection.connections.remove(self)
 
-    def read_loop(self):
-        def protected_read(num):
-            data = self.handler.rfile.read(num)
-            if data is None:
-                raise Drained()
-            if len(data) != num:
-                raise IncompleteRead()
-            return data
+    def _extract_frame(self, pending):
+        if len(pending) < 2:
+            return None
+        opcode, size = pending[0] & 0x0F, pending[1] & 0x7F
+        mask = bool(pending[1] & 0x80)
+        offset = 2
+        if size in (126, 127):
+            width = 2 if size == 126 else 8
+            if len(pending) < offset + width:
+                return None
+            size = int.from_bytes(pending[offset:offset + width], "big")
+            offset += width
+        if mask:
+            if len(pending) < offset + 4:
+                return None
+            key = bytes(pending[offset:offset + 4])
+            offset += 4
+        if len(pending) < offset + size:
+            return None
+        data = bytes(pending[offset:offset + size])
+        del pending[:offset + size]
+        if mask:
+            data = bytes(b ^ key[i % 4] for i, b in enumerate(data))
+        return opcode, data
 
+    def _handle_frame(self, opcode, data):
+        if opcode == OPCODE_TEXT_MESSAGE:
+            try:
+                self.messageHandler.handleTextMessage(self, data.decode("utf-8"))
+            except Exception:
+                logger.exception("Exception in websocket handler handleTextMessage()")
+        elif opcode == OPCODE_BINARY_MESSAGE:
+            try:
+                self.messageHandler.handleBinaryMessage(self, data)
+            except Exception:
+                logger.exception("Exception in websocket handler handleBinaryMessage()")
+        elif opcode == OPCODE_PING:
+            self.sendPong(data)
+        elif opcode == OPCODE_PONG:
+            return
+        elif opcode == OPCODE_CLOSE:
+            logger.debug("websocket close frame received; closing connection")
+            self.open = False
+        else:
+            logger.warning("unsupported opcode: %s", opcode)
+
+    def read_loop(self):
+        pending = bytearray()
+        # Drain HTTP's buffered stream before select, including bytes already read
+        # together with the upgrade request. Retain incomplete TCP frames.
+        stream = self.handler.rfile
+        read_some = getattr(stream, "read1", stream.read)
         while self.open:
-            (read, _, _) = select.select([self.interruptPipeRecv, self.handler.rfile], [], [], 15)
-            if self.handler.rfile in read:
-                available = True
+            try:
+                data = read_some(65536)
+                if data is None or data == b"":
+                    # BufferedReader.read1 can return empty on EAGAIN as well as
+                    # EOF. A readable socket with an empty read means EOF.
+                    ready, _, _ = select.select([self.interruptPipeRecv, stream], [], [], 15)
+                    if self.interruptPipeRecv in ready:
+                        return
+                    if stream not in ready:
+                        continue
+                    data = read_some(65536)
+                    if data is None:
+                        continue
+                    if not data:
+                        self.close(socketError=True)
+                        return
                 self.resetPing()
-                while self.open and available:
-                    try:
-                        header = protected_read(2)
-                        opcode = header[0] & 0x0F
-                        length = header[1] & 0x7F
-                        mask = (header[1] & 0x80) >> 7
-                        if length == 126:
-                            header = protected_read(2)
-                            length = (header[0] << 8) + header[1]
-                        if mask:
-                            masking_key = protected_read(4)
-                            data = protected_read(length)
-                            data = bytes([b ^ masking_key[index % 4] for (index, b) in enumerate(data)])
-                        else:
-                            data = protected_read(length)
-                        if opcode == OPCODE_TEXT_MESSAGE:
-                            message = data.decode("utf-8")
-                            try:
-                                self.messageHandler.handleTextMessage(self, message)
-                            except Exception:
-                                logger.exception("Exception in websocket handler handleTextMessage()")
-                        elif opcode == OPCODE_BINARY_MESSAGE:
-                            try:
-                                self.messageHandler.handleBinaryMessage(self, data)
-                            except Exception:
-                                logger.exception("Exception in websocket handler handleBinaryMessage()")
-                        elif opcode == OPCODE_PING:
-                            self.sendPong()
-                        elif opcode == OPCODE_PONG:
-                            # since every read resets the ping timer, there's nothing to do here.
-                            pass
-                        elif opcode == OPCODE_CLOSE:
-                            logger.debug("websocket close frame received; closing connection")
-                            self.open = False
-                        else:
-                            logger.warning("unsupported opcode: {0}".format(opcode))
-                    except Drained:
-                        available = False
-                    except SSLWantReadError:
-                        available = False
-                    except IncompleteRead:
-                        logger.warning("incomplete read on websocket; closing connection")
-                        self.socketError = True
-                        self.open = False
-                    except OSError:
-                        logger.exception("OSError while reading data; closing connection")
-                        self.socketError = True
-                        self.open = False
+                pending.extend(data)
+                while self.open:
+                    frame = self._extract_frame(pending)
+                    if frame is None:
+                        break
+                    self._handle_frame(*frame)
+            except (SSLWantReadError, BlockingIOError):
+                ready, _, _ = select.select([self.interruptPipeRecv, stream], [], [], 15)
+                if self.interruptPipeRecv in ready:
+                    return
+            except OSError:
+                logger.exception("OSError while reading data; closing connection")
+                self.close(socketError=True)
 
     def close(self, socketError: bool = False):
         with self.lifecycleLock:
@@ -307,6 +328,6 @@ class WebSocketConnection(object):
         self._sendBytes(header)
         self.resetPing()
 
-    def sendPong(self):
-        header = self.get_header(0, OPCODE_PONG)
-        self._sendBytes(header)
+    def sendPong(self, payload=b""):
+        header = self.get_header(len(payload), OPCODE_PONG)
+        self._sendBytes(header + payload)

@@ -1,5 +1,7 @@
 import io
 import socket
+import threading
+import time
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import Mock, patch
@@ -53,3 +55,30 @@ class WebSocketLifecycleTest(TestCase):
             first.close.side_effect = lambda: WebSocketConnection.connections.remove(first)
             WebSocketConnection.closeAll()
             second.close.assert_called_once()
+
+    def test_ping_payload_and_split_tcp_frames(self):
+        self.handler.rfile = self.accepted.makefile("rb")
+        self.addCleanup(self.handler.rfile.close)
+        handler = Mock()
+        conn = WebSocketConnection(self.handler, handler)
+        thread = threading.Thread(target=conn.handle)
+        thread.start()
+        try:
+            def masked(opcode, data):
+                key = b"abcd"
+                return bytes([0x80 | opcode, 0x80 | len(data)]) + key + bytes(
+                    byte ^ key[i % 4] for i, byte in enumerate(data))
+            frame = masked(1, b"split message") + masked(9, b"ping-payload")
+            for chunk in (frame[:1], frame[1:5], frame[5:11], frame[11:]):
+                self.peer.sendall(chunk)
+                time.sleep(0.02)
+            expected = b"\x8a\x0cping-payload"
+            data = bytearray()
+            while len(data) < len(expected):
+                data.extend(self.peer.recv(len(expected)-len(data)))
+            self.assertEqual(bytes(data), expected)
+            handler.handleTextMessage.assert_called_once_with(conn, "split message")
+        finally:
+            conn.close()
+            thread.join(3)
+        self.assertFalse(thread.is_alive())

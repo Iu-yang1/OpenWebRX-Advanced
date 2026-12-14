@@ -2,7 +2,7 @@ name: P2 whole receiver multi-client soak
 on:
   push:
     branches: [feature/p0-p2-receiver]
-    paths: ['.github/workflows/receiver-soak.yml', 'ci/station-acceptance/receiver_soak.py']
+    paths: ['.github/workflows/receiver-soak.yml', 'ci/station-acceptance/receiver_soak.py', 'owrx/websocket.py']
   workflow_dispatch:
     inputs:
       seconds:

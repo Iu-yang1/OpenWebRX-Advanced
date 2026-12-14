@@ -48,6 +48,7 @@ def rtl_source(listener, stop):
                         break
             except OSError as exc:
                 print("RTL-TCP client disconnected:", exc, flush=True)
+                continue
 
 
 def proc_stats(pid):
@@ -139,7 +140,7 @@ async def run_clients(uri, duration, pid):
         try:
             await monitor
         except asyncio.CancelledError:
-            print("Resource sampler stopped", flush=True)
+            monitor.cancel()
 
 
 def main():
@@ -183,6 +184,7 @@ def main():
             proc = subprocess.Popen([sys.executable,"-c",entry,"-c",str(root/"core.conf")],
                                     stdout=log,stderr=log,start_new_session=True)
             try:
+                last_http_error = None
                 for _ in range(120):
                     if proc.poll() is not None:
                         raise RuntimeError(f"Receiver exited {proc.returncode}")
@@ -190,10 +192,11 @@ def main():
                         with urllib.request.urlopen(url,timeout=2) as response:
                             if response.status == 200:
                                 break
-                    except OSError:
+                    except OSError as exc:
+                        last_http_error = exc
                         time.sleep(.5)
                 else:
-                    raise RuntimeError("HTTP receiver did not start")
+                    raise RuntimeError("HTTP receiver did not start") from last_http_error
                 before=proc_stats(proc.pid)
                 result["before"]=before
                 result["client_results"]=asyncio.run(run_clients(f"ws://127.0.0.1:{web_port}/ws/",duration,proc.pid))
