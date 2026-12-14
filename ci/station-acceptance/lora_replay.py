@@ -1,6 +1,10 @@
 """Known-answer replay of a published LoRa laboratory RF capture."""
 import base64
 import json
+import hashlib
+import shutil
+import zipfile
+from urllib.error import HTTPError
 from pathlib import Path
 import sys
 import tempfile
@@ -12,11 +16,35 @@ from extended_replay import download, json_records
 
 SOURCE = "https://media.githubusercontent.com/media/rpp0/gr-lora-samples/2f7fb9d1040174dc14fcf90002bdea031840523d/00000000_crcon_cr4_sf7.cfile"
 SHA256 = "020958423471a9bc680d6a8fdf4d470fe6b09b0071faa84abb66aacedd5e21c0"
+ARCHIVE = "https://research.edm.uhasselt.be/~probyns/lora/gr-lora-samples.zip"
+
+
+def acquire(root, path):
+    try:
+        return download(SOURCE, path, SHA256)
+    except HTTPError as exc:
+        print(f"LoRa LFS unavailable: {exc}; trying author archive", flush=True)
+    archive = root / "upstream.zip"
+    report = download(ARCHIVE, archive)
+    with zipfile.ZipFile(archive) as z:
+        members = [m for m in z.infolist()
+                   if Path(m.filename).name == "00000000_crcon_cr4_sf7.cfile"]
+        if len(members) != 1 or members[0].file_size != 134201184:
+            raise ValueError("Unexpected LoRa archive fixture")
+        with z.open(members[0]) as source, path.open("wb") as target:
+            shutil.copyfileobj(source, target)
+    with path.open("rb") as source:
+        digest = hashlib.file_digest(source, "sha256").hexdigest()
+    if digest != SHA256:
+        raise ValueError("LoRa archive member does not match pinned LFS SHA256")
+    return {"source": ARCHIVE, "archive_sha256": report["sha256"],
+            "sha256": digest, "bytes": path.stat().st_size}
+
 
 
 def replay(root):
     path = root / "lora.cfile"
-    report = download(SOURCE, path, SHA256)
+    report = acquire(root, path)
     source_rate = 10000000
     # Upstream documents 866 MHz capture LO, 868.1 MHz signal, 10 MS/s.
     # Complex float32 GNU Radio file; shift to the receiver's centre before decimation.

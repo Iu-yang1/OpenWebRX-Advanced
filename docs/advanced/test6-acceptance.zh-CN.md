@@ -9,3 +9,20 @@
 - 迁移: 实际 Ubuntu 26.04 DEB 安装 Test5 再升级 Test6，重复安装，校验配置和模拟私有 Dream 路径不变。不启动 systemd 或连接物理 SDR；模拟 Dream 仅用于路径保持验证，不是解码测试。
 - 安装器备份配置，服务功能检测继承真实运行进程 PATH/LD_LIBRARY_PATH；--packages-only 仅跳过服务重启及运行时验收。
 - 完成真实服务运行验证、剩余模式录音、许可证与质量审查之前不发布正式版。
+
+## 2026-12-14 P0–P2 追加验收
+
+| 项目 | 结果 / 证据 |
+|---|---|
+| JS8 A/E depth 3 + timing retry | 已知录音 25/25；A_2_1 恢复 MSG ID 416；静音/噪声无误报。整机迁移 replay 改为实际生产入口，仍保留原始 depth 基线结果；新 CI 待确认。 |
+| HFDL / VDL2 | [公开 RF 回放通过](https://github.com/Iu-yang1/OpenWebRX-Advanced/actions/runs/49227156739/job/151442196791)：HFDL 已知 SPDU 1/1、VDL2 AVLC 5 帧。尚非 UI / LPDU 全路径。 |
+| RADE / UAT | [RADE](https://github.com/Iu-yang1/OpenWebRX-Advanced/actions/runs/49227753135/job/151444100271) 311760 PCM 样本；[UAT](https://github.com/Iu-yang1/OpenWebRX-Advanced/actions/runs/49227753073/job/151444100127) 实验室已知 RF 帧 1/1。 |
+| 其余公开回放 | [扩展矩阵 5/5](https://github.com/Iu-yang1/OpenWebRX-Advanced/actions/runs/49227753073)。 |
+| DAB / LoRa | [首次 CI](https://github.com/Iu-yang1/OpenWebRX-Advanced/actions/runs/49228220780) 在下载时 HTTP 403/404，未进行解码；新增公开镜像 / 作者备用归档，LoRa 保留 LFS SHA256 校验。 |
+| 整机长时稳定性 | [600 秒 CI](https://github.com/Iu-yang1/OpenWebRX-Advanced/actions/runs/49226350070/job/151439575376) 四路音频/FFT 连续，但稳态 PSS 增长 57564 KiB、断开后仍净增 221618 KiB，失败。不得放宽 32 MiB 稳态预算来掩盖增长。 |
+| 原生缓冲修复 | ea164f5：释放 Squelch powerWriter 引用，保持镜像 mmap 目标区间所有权并清理失败路径；新增引用计数、跨环读写、映射释放回归与 /proc 映射统计。整机根因尚未完全证明。 |
+| aislop | [差分报告](https://github.com/Iu-yang1/OpenWebRX-Advanced/actions/runs/49227753118/job/151444099679)：相对于基线 1451 errors / 736 warnings，1446 errors / 736 warnings；历史债务尚未清零。 |
+| SatDump | [Ubuntu 源码修复与回放](https://github.com/Iu-yang1/OpenWebRX-Advanced/actions/runs/49226870026)；仍须实际构建、验证退出状态及产物。 |
+| TETRA、当前 Meteor、Elektro-L | 尚缺可验证的对应样本 / 完整源代码与再分发依据，不将已有其他卫星或实验信号冒充目标验收。 |
+
+发布条件：新原生核心构建与回归、四客户端 3600 秒压力测试、SatDump 回放、未覆盖信号的验证及 TETRA 许可证审查。保留现有 Rafael DRM 配置；不修改线上站点，不提前合并或发布。
