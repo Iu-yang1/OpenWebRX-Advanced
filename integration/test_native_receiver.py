@@ -6,7 +6,7 @@ import logging
 from unittest.mock import Mock
 
 import numpy as np
-from pycsdr.modules import Buffer, Agc, ExecModule, Squelch
+from pycsdr.modules import Buffer, Agc, ExecModule, Squelch, Limit
 from csdr.chain import Chain
 from csdr.module import PopenModule
 import sys
@@ -53,7 +53,68 @@ def transfer(module, format, samples, dtype, output_format=None, output_count=No
         thread.join(2)
 
 
+def ring_bytes():
+    total = 0
+    for line in Path("/proc/self/maps").read_text().splitlines():
+        if "rw-s" in line and "/dev/zero" in line:
+            first, last = line.split()[0].split("-")
+            total += int(last, 16) - int(first, 16)
+    return total
+
+
 class TestNativeReceiver(unittest.TestCase):
+    def test_native_binding_release_with_live_wrapper(self):
+        gc.collect()
+        before = ring_bytes()
+        module = Limit(Format.FLOAT)
+        for _ in range(64):
+            source = Buffer(Format.FLOAT)
+            sink = Buffer(Format.FLOAT)
+            reader = source.getReader()
+            module.setReader(reader)
+            module.setWriter(sink)
+            module.releaseBindings()
+            del reader, source, sink
+            self.assertEqual(ring_bytes(), before)
+        module.stop()
+
+    def test_native_bindings_released_on_object_destruction(self):
+        source = Buffer(Format.FLOAT)
+        reader = source.getReader()
+        sink = Buffer(Format.FLOAT)
+        before = sys.getrefcount(reader), sys.getrefcount(sink)
+        for _ in range(32):
+            worker = Limit(Format.FLOAT)
+            worker.setReader(reader)
+            worker.setWriter(sink)
+            worker.stop()
+            del worker
+        gc.collect()
+        self.assertEqual((sys.getrefcount(reader), sys.getrefcount(sink)), before)
+
+    def test_demodulator_churn_releases_native_mappings(self):
+        gc.collect()
+        baseline = ring_bytes()
+        retained = []
+        from owrx.dsp import ClientDemodulatorChain
+        for _ in range(8):
+            chain = ClientDemodulatorChain(NFm(12000), 250000, 12000, 48000,
+                                           "none", False, 0, Mock())
+            source, sink = Buffer(Format.COMPLEX_FLOAT), Buffer(Format.SHORT)
+            chain.setReader(source.getReader())
+            chain.setWriter(sink)
+            chain.setBandpass(-4500, 4500)
+            for factory in (Am, Ssb, lambda: NFm(12000)) * 4:
+                retained.append(chain.demodulator)
+                chain.stopDemodulator()
+                chain.setDemodulator(factory())
+                source.write(np.ones(16384, dtype=np.complex64).tobytes())
+            chain.stop()
+            del chain, source, sink
+            gc.collect()
+            self.assertEqual(ring_bytes(), baseline)
+        self.assertEqual(len(retained), 96)
+
     def test_squelch_releases_power_writer(self):
         writer = Buffer(Format.FLOAT)
         before = sys.getrefcount(writer)

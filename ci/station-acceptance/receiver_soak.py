@@ -171,6 +171,9 @@ def verify_resources(result, before, after, duration):
         # receiver startup allocations against the steady-state budget.
         if growth > 32 * 1024:
             raise AssertionError(f"Persistent PSS growth: {growth} KiB")
+    result["memory_kib"]["ring_retained_kib"] = after["ring_virtual_kib"] - before["ring_virtual_kib"]
+    if result["memory_kib"]["ring_retained_kib"] > 64 * 1024:
+        raise AssertionError("Retired DSP graphs retained more than 64 MiB of virtual ring mappings")
     if after["fds"] > before["fds"]+8 or after["Threads"] > before["Threads"]+8:
         raise AssertionError("Unexpected persistent FD/thread growth")
 

@@ -5,6 +5,7 @@ on:
     branches: [feature/p0-p2-receiver]
     paths:
       - 'ci/native-decoders/csdr_exec.py'
+      - 'ci/native-decoders/pycsdr_lifetime.py'
       - 'ci/native-decoders/build.py'
       - 'integration/test_native_receiver.py'
       - '.github/workflows/csdr-core-hotfix.yml'

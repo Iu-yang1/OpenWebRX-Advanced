@@ -90,7 +90,13 @@ class ClientDemodulatorChain(Chain):
         if self.selector is not None:
             self.selector.stop()
             self.selector = None
+        self.workers.clear()
         self.selectorBuffer = None
+        self.audioBuffer = None
+        self.metaWriter = None
+        self.secondaryFftWriter = None
+        self.secondaryWriter = None
+        self.secondaryDspEventReceiver = None
 
     def _connect(self, w1, w2, buffer: Optional[Buffer] = None) -> None:
         if w1 is self.selector:
@@ -196,6 +202,10 @@ class ClientDemodulatorChain(Chain):
 
         self._updateDialFrequency()
         self._syncSquelch()
+
+        if self.secondarySelector is not None:
+            self.secondarySelector.stop()
+            self.secondarySelector = None
 
         if isinstance(self.secondaryDemodulator, SecondarySelectorChain):
             bandwidth = self.secondaryDemodulator.getBandwidth()

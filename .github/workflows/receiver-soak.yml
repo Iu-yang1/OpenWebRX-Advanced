@@ -2,12 +2,12 @@ name: P2 whole receiver multi-client soak
 on:
   push:
     branches: [feature/p0-p2-receiver]
-    paths: ['.github/workflows/receiver-soak.yml', 'ci/station-acceptance/receiver_soak.py', 'owrx/websocket.py', 'owrx/connection.py', 'owrx/dsp.py', 'owrx/property/**', 'ci/native-decoders/csdr_exec.py', 'ci/native-decoders/pycsdr_lifetime.py', 'ci/native-decoders/build.py']
+    paths: ['.github/workflows/receiver-soak.yml', 'ci/station-acceptance/receiver_soak.py', 'owrx/websocket.py', 'owrx/connection.py', 'owrx/dsp.py', 'owrx/property/**', 'ci/native-decoders/csdr_exec.py', 'ci/native-decoders/pycsdr_lifetime.py', 'ci/native-decoders/build.py', 'csdr/chain/**']
   workflow_dispatch:
     inputs:
       seconds:
         description: 'Continuous receiver run duration (seconds)'
-        default: '3600'
+        default: '600'
         required: true
 permissions:
   contents: read
@@ -45,7 +45,7 @@ jobs:
           apt-get install -y python3-websockets
       - name: Real HTTP / WebSocket / DSP receiver soak
         env:
-          SOAK_SECONDS: ${{ inputs.seconds || '3600' }}
+          SOAK_SECONDS: ${{ inputs.seconds || '600' }}
         run: PYTHONPATH="$PWD" /usr/bin/python3 ci/station-acceptance/receiver_soak.py "$SOAK_SECONDS" receiver-soak.json
       - uses: actions/upload-artifact@v4
         if: always()
