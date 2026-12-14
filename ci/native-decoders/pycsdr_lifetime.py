@@ -19,24 +19,38 @@ static PyType_Slot SquelchSlots[] = {
     {Py_tp_finalize, (void*) Squelch_finalize},""")
 
 
-def nullable_binding(path, role):
-    # O! rejected None even though the setter explicitly implemented detachment.
+def split_binding(source, kind, role, format_name):
+    # Preserve the public typed setter ABI. Only the stopped module's private
+    # detachment path may pass None; a live standalone TcpSource must not.
+    path = source / f"src/{kind.lower()}.cpp"
+    header = source / f"src/{kind.lower()}.hpp"
     variable = role.lower()
-    replace(path, f'    {role}* {variable};', f'    PyObject* object = nullptr;')
-    replace(path, f'    if (!PyArg_ParseTupleAndKeywords(args, kwds, "O!", kwlist, {role}Type, &{variable})) {{\n        return NULL;\n    }}',
-        f'''    if (!PyArg_ParseTupleAndKeywords(args, kwds, "O", kwlist, &object)) {{
+    signature = f"PyObject* {kind}_set{role}({kind}* self, PyObject* args, PyObject* kwds)"
+    parsing = f'''{signature} {{
+    {role}* {variable};
+
+    static char* kwlist[] = {{(char*) "{variable}", NULL}};
+    if (!PyArg_ParseTupleAndKeywords(args, kwds, "O!", kwlist, {role}Type, &{variable})) {{
         return NULL;
-    }}
-    if (object != Py_None && !PyObject_TypeCheck(object, {role}Type)) {{
-        PyErr_SetString(PyExc_TypeError, "expected {role} or None");
-        return NULL;
-    }}
-    auto {variable} = reinterpret_cast<{role}*>(object);''')
+    }}'''
+    replace(path, parsing, f"static PyObject* {kind}_bind{role}({kind}* self, {role}* {variable}) {{")
+    getter = f"static PyObject* {kind}_get{format_name}Format({kind}* self) {{"
+    replace(path, getter, f'''{parsing}
+    return {kind}_bind{role}(self, {variable});
+}}
+
+PyObject* {kind}_detach{role}({kind}* self) {{
+    return {kind}_bind{role}(self, reinterpret_cast<{role}*>(Py_None));
+}}
+
+{getter}''')
+    replace(header, signature + ";",
+            signature + f";\nPyObject* {kind}_detach{role}({kind}* self);")
 
 
 def port_bindings(source):
-    nullable_binding(source / "src/sink.cpp", "Reader")
-    nullable_binding(source / "src/source.cpp", "Writer")
+    split_binding(source, "Sink", "Reader", "Input")
+    split_binding(source, "Source", "Writer", "Output")
     module = source / "src/module.cpp"
     for kind, role in (("Sink", "Reader"), ("Source", "Writer")):
         replace(module, f'    if ({kind}_set{role}(({kind}*) self, args, kwds) == NULL) {{\n        return NULL;\n    }}',
@@ -46,15 +60,10 @@ def port_bindings(source):
 static PyObject* Module_releaseBindings(Module* self) {
     stopRunner(self);
     if (self->module == nullptr) Py_RETURN_NONE;
-    PyObject* args = PyTuple_Pack(1, Py_None);
-    if (args == nullptr) return nullptr;
-    PyObject* result = Sink_setReader(self, args, nullptr);
-    if (result != nullptr) {
-        Py_DECREF(result);
-        result = Source_setWriter(self, args, nullptr);
-    }
-    Py_DECREF(args);
-    return result;
+    PyObject* result = Sink_detachReader(self);
+    if (result == nullptr) return nullptr;
+    Py_DECREF(result);
+    return Source_detachWriter(self);
 }
 
 static PyObject* Module_getOutputFormat(Module* self) {''')

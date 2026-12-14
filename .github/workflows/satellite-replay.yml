@@ -5,12 +5,14 @@ on:
     paths:
       - '.github/workflows/satellite-replay.yml'
       - 'ci/station-acceptance/satellite_replay.py'
+      - 'ci/station-acceptance/satellite_m2x.py'
       - 'ci/native-decoders/satdump_cli.py'
       - 'ci/native-decoders/satdump_pipe.py'
       - 'csdr/satdump.py'
       - 'csdr/module/satellite.py'
       - 'ci/native-decoders/build_satdump.sh'
   workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
   actions: read
@@ -63,3 +65,33 @@ jobs:
         with:
           name: satellite-${{ matrix.mode }}
           path: satellite-report.json
+
+  meteor-loopback:
+    needs: build-satdump
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04
+    timeout-minutes: 30
+    steps:
+      - run: apt-get update && apt-get install -y ca-certificates git cargo rustc build-essential pkg-config python3 python3-numpy python3-scipy python3-pil
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ktauchathuranga/lrpt-encoder
+          ref: 3a0a2f5e0478ae4a1641cf944b9f07012777bd81
+          path: encoder
+      - uses: actions/download-artifact@v4
+        with:
+          name: satdump-cli-hotfix
+          path: system
+      - run: |
+          (cd system && sha256sum -c SHA256SUMS)
+          apt-get install -y --no-install-recommends ./system/satdump_*.deb ./system/satdump-data_*.deb
+          (cd encoder && cargo build --release -j2)
+      - run: /usr/bin/python3 ci/station-acceptance/satellite_m2x.py encoder meteor-m2x-report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: satellite-m2x-synthetic
+          path: |
+            meteor-m2x-report.json
+            encoder/Cargo.lock

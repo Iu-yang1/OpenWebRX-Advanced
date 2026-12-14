@@ -6,6 +6,11 @@ on:
     paths:
       - 'ci/native-decoders/**'
       - '.github/workflows/native-decoders.yml'
+      - '.github/workflows/satellite-replay.yml'
+      - 'ci/station-acceptance/satellite_replay.py'
+      - 'ci/station-acceptance/satellite_m2x.py'
+      - 'csdr/satdump.py'
+      - 'csdr/module/satellite.py'
   pull_request:
     paths:
       - 'ci/native-decoders/**'
@@ -63,16 +68,16 @@ jobs:
           name: bundle-application
           path: app-dist/
           if-no-files-found: error
+  satdump-verified:
+    uses: ./.github/workflows/satellite-replay.yml
   satdump:
-    needs: inventory
+    needs: [inventory, satdump-verified]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      # Exact binary artifact from successful source build and all three RF replays.
+      # Same-run artifact, accepted by the reusable satellite replay workflow.
       - uses: actions/download-artifact@v4
         with:
-          run-id: '49226870026'
-          github-token: ${{ github.token }}
           name: satdump-cli-hotfix
           path: native-dist
       - name: Verify approved patched SatDump package provenance
@@ -81,7 +86,7 @@ jobs:
           python3 - <<'PY'
           import json, pathlib, subprocess
           root = pathlib.Path('native-dist')
-          expected = '1.2.2+gb79af48-2+owrx1'
+          expected = '1.2.2+gb79af48-2+owrx2'
           names = {}
           for path in root.glob('*.deb'):
               name, version = (subprocess.check_output(['dpkg-deb','-f',str(path),field],text=True).strip() for field in ('Package','Version'))
@@ -91,7 +96,7 @@ jobs:
           if set(names) != {'satdump','satdump-data'}:
               raise ValueError(f'Unexpected SatDump package set: {names}')
           target = json.loads(pathlib.Path('ci/native-decoders/sources.json').read_text())['target']
-          (root/'build-report.json').write_text(json.dumps(dict(group='satdump',target=target,smoke='passed',source_run=49226870026,packages=names),indent=2)+'\n')
+          (root/'build-report.json').write_text(json.dumps(dict(group='satdump',target=target,smoke='passed',source_run=int(__import__('os').environ['GITHUB_RUN_ID']),packages=names),indent=2)+'\n')
           PY
           (cd native-dist && sha256sum *.deb *.patch build-report.json > SHA256SUMS)
       - uses: actions/upload-artifact@v4
@@ -163,4 +168,4 @@ jobs:
           test "$(dpkg-query -W -f='${Version}' openwebrx)" = '1.2.133+advanced.test7.1'
           test "$(dpkg-query -W -f='${Version}' libcsdr0)" = '0.18.45+advanced.resolute2'
           test "$(dpkg-query -W -f='${Version}' python3-csdr)" = '0.18.45+advanced.resolute3'
-          test "$(dpkg-query -W -f='${Version}' satdump)" = '1.2.2+gb79af48-2+owrx1'
+          test "$(dpkg-query -W -f='${Version}' satdump)" = '1.2.2+gb79af48-2+owrx2'

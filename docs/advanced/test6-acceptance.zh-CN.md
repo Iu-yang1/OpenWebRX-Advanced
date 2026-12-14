@@ -42,3 +42,9 @@
 - [原生修复后 3600 秒](https://github.com/Iu-yang1/OpenWebRX-Advanced/actions/runs/49228913095/job/151447944880) 失败：PSS 53762→967502 KiB，稳态增加 314342 KiB，断开后 1634 个 /dev/zero 映射共 2062336 KiB，匿名内存 83104 KiB。单模块测试通过不代表整机释放，原先修复不足。
 - Test7.1: PyCSDR resolute3 增加 releaseBindings，修复 None 解绑参数契约、释放 setter 返回引用；Chain 替换/移除/停止时显式释放绑定，ClientDemodulatorChain 清除所有权并停止旧 secondary selector。新增直接引用计数、活对象解绑、96 次模式切换（保留退役 wrapper）映射回归及 64 MiB 断开后环形虚拟映射验收；32 MiB PSS 稳态限制不变。自动执行 600 / 3600 秒独立运行，手动默认仍为 3600 秒。
 - [原生修复提交](https://github.com/Iu-yang1/OpenWebRX-Advanced/commit/2f176a325e73170c7f391e3a9721e34cd30cbbb3) 的 CI 尚待完成，Test7.1 不作为已验收正式发行。
+
+## Test7.1 卫星输入链路
+- [17 项原生集成](https://github.com/Iu-yang1/OpenWebRX-Advanced/actions/runs/49241375285/job/151488466091) 通过，96 次模式切换保留旧 wrapper 仍释放映射；64 次显式解绑、32 次析构引用计数通过。完整整机 600/3600 秒仍需实测。
+- SatDump b79af48 FileSource 对 FIFO 重读且 BasebandReader 返回请求长度而非实际 gcount。限制修复为生产 CF32 管道；EOF 后不伪造样本，正常文件行为保留。包版本 owrx2；生产命令明确 baseband_type=cf32。增加真实 APT 管道两种 EOF 空闲时长、像素 SHA256 相等验收。
+- Meteor 80 ksym/s 服务独立入口，200 kS/s；Elektro LRIT 上游 294 ksym/s BPSK、RRC alpha=0.5，441 kHz 信号带宽大于原 400 kS/s，修正为 1 MS/s、±250 kHz 通带。无真实 M2-x/Elektro IQ 仍不宣称实收通过。
+- 新增独立 Rust 编码器固定源码的现代 Meteor 72k 软件回环（非实际卫星接收），比对 3 个图像通道相关性及 CADU。SatDump 新版必须由同次构建的回放工作流通过后才能进入 Test7.1 完整包，不能沿用已过期或不匹配的旧二进制。
