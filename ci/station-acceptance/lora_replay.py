@@ -1,0 +1,59 @@
+"""Known-answer replay of a published LoRa laboratory RF capture."""
+import base64
+import json
+from pathlib import Path
+import sys
+import tempfile
+
+import numpy as np
+from scipy.signal import resample_poly
+from replay import run
+from extended_replay import download, json_records
+
+SOURCE = "https://media.githubusercontent.com/media/rpp0/gr-lora-samples/2f7fb9d1040174dc14fcf90002bdea031840523d/00000000_crcon_cr4_sf7.cfile"
+SHA256 = "020958423471a9bc680d6a8fdf4d470fe6b09b0071faa84abb66aacedd5e21c0"
+
+
+def replay(root):
+    path = root / "lora.cfile"
+    report = download(SOURCE, path, SHA256)
+    source_rate = 10000000
+    # Upstream documents 866 MHz capture LO, 868.1 MHz signal, 10 MS/s.
+    # Complex float32 GNU Radio file; shift to the receiver's centre before decimation.
+    samples = np.fromfile(path, dtype="<c8")
+    if samples.size * 8 != 134201184 or not np.isfinite(samples).all():
+        raise ValueError("Invalid published LoRa capture")
+    phase = np.arange(samples.size, dtype=np.float64) * (-2*np.pi*2100000/source_rate)
+    samples *= np.exp(1j*phase).astype(np.complex64)
+    iq = resample_poly(samples, 1, 10).astype("<c8")
+    output = run(["lorarx", "-i", "/dev/stdin", "-r", "1000000", "-f", "f32",
+                  "-v", "-N", "-Q", "-H", "5", "-b", "7", "-s", "7", "-s", "-7",
+                  "-j", "/dev/stdout"], root, iq.tobytes())
+    frames = json_records(output, "payload")
+    matches = [frame for frame in frames if frame.get("crc") == 1 and frame.get("sf") == 7
+               and base64.b64decode(frame["payload"]) == bytes(4)]
+    if not matches:
+        print(output[-3000:], flush=True)
+        raise AssertionError("LoRa: expected CRC-valid four-zero-byte payload absent")
+    report.update(decoded=len(frames), matched=len(matches), input_rate=1000000,
+                  boundary="Published laboratory RF capture, LoRa PHY only; no Meshtastic/APRS application parsing")
+    return report
+
+
+def main():
+    target = Path(sys.argv[1]).resolve()
+    result = {"status": "failed"}
+    try:
+        with tempfile.TemporaryDirectory(prefix="lora-replay-") as tmp:
+            result.update(replay(Path(tmp)))
+        result["status"] = "passed"
+    except Exception as exc:
+        result["error"] = str(exc)
+        raise
+    finally:
+        target.write_text(json.dumps(result, indent=2)+"\n")
+        print(json.dumps(result), flush=True)
+
+
+if __name__ == "__main__":
+    main()

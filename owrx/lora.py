@@ -62,7 +62,7 @@ class LoraParser(TextParser):
         payload = data.decode("utf-8").strip()
         matches = thirdpartyeRegex.match(payload)
         if not matches:
-            logger.warning("Couldn't parse LoRa APRS payload: '%s'", text)
+            logger.warning("Couldn't parse LoRa APRS payload: '%s'", payload)
         else:
             path = matches.group(2).split(",")
             info = matches.group(6)
