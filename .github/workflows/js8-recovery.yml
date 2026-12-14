@@ -1,0 +1,32 @@
+name: P0 JS8 missing-fixture diagnostic
+on:
+  push:
+    branches: [feature/p0-p2-receiver]
+    paths: ['ci/js8-cpp-candidate/diagnose.py', '.github/workflows/js8-recovery.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04
+    timeout-minutes: 15
+    steps:
+      - run: apt-get update && apt-get install -y git ca-certificates python3 python3-numpy python3-scipy
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: '49215303839'
+          github-token: ${{ github.token }}
+          name: resolute-amd64-data
+          path: data
+      - run: |
+          (cd data && sha256sum -c SHA256SUMS)
+          apt-get install -y --no-install-recommends ./data/openwebrx-js8-decoder_*.deb ./data/python3-js8py_*.deb
+          /usr/bin/python3 ci/js8-cpp-candidate/diagnose.py js8-diagnostic.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: js8-missing-fixture-diagnostic
+          path: js8-diagnostic.json

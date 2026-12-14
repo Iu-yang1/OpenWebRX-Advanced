@@ -174,10 +174,28 @@ def sonde(root, mode):
         else:
             raise ValueError(f"unsupported IQ sample dtype: {raw.dtype}")
         from math import gcd
+        from scipy.signal import welch
+        signal = values[:, 0] + 1j*values[:, 1]
+        freqs, power = welch(signal, fs=rate, nperseg=2048, return_onesided=False)
+        freqs, power = np.fft.fftshift(freqs), np.fft.fftshift(power)
+        # The public file has no tuning metadata. Estimate occupied-band centre,
+        # ignoring the narrow DC spur, before limiting the input to 48 kHz.
+        power[np.abs(freqs)<200] = 0
+        smooth = np.convolve(power, np.ones(101)/101, mode="same")
+        centre = float(freqs[np.argmax(smooth)])
+        print(f"Estimated DFM occupied-band centre: {centre:.1f} Hz", flush=True)
         divisor = gcd(48000, rate)
-        iq = resample_poly(values, 48000//divisor, rate//divisor, axis=0).astype("<f4")
-        output = run(["dfm09mod", "-", "48000", "32", "--IQ", "0", "--ptu", "--json"], root, iq.tobytes())
-        boundary = "recorded IQ resampled to 48 kHz float32 production interface"
+        outputs = []
+        for offset in dict.fromkeys([0, round(centre/1000)*1000, round(centre/1000)*1000-2000, round(centre/1000)*1000+2000]):
+            shifted = signal * np.exp(-2j*np.pi*offset*np.arange(len(signal))/rate)
+            iq = resample_poly(shifted,48000//divisor,rate//divisor).astype("<c8")
+            for invert in (False,True):
+                data = np.conj(iq) if invert else iq
+                result = run(["dfm09mod", "-", "48000", "32", "--IQ", "0", "--ecc", "--ptu", "--json"], root, data.tobytes())
+                print(f"DFM centre={offset} inverted={invert}: {len(result)} stdout bytes", flush=True)
+                outputs.append(result)
+        output = "\n".join(outputs)
+        boundary = "recorded IQ centred, resampled to 48 kHz float32 production interface; both IQ polarities"
     records = []
     for line in output.splitlines():
         try:
