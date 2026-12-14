@@ -7,7 +7,7 @@ on:
     inputs:
       seconds:
         description: 'Continuous receiver run duration (seconds)'
-        default: '600'
+        default: '3600'
         required: true
 permissions:
   contents: read
@@ -17,6 +17,10 @@ jobs:
     runs-on: ubuntu-24.04
     container: ubuntu:26.04
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        seconds: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('[{0}]', inputs.seconds) || '[600,3600]') }}
     steps:
       - run: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates git build-essential cmake pkg-config dpkg-dev debhelper dh-python python3 python3-all-dev python3-setuptools python3-packaging python3-wheel python3-numpy python3-scipy devscripts equivs libfftw3-dev libsamplerate0-dev
       - uses: actions/checkout@v4
@@ -45,12 +49,12 @@ jobs:
           apt-get install -y python3-websockets
       - name: Real HTTP / WebSocket / DSP receiver soak
         env:
-          SOAK_SECONDS: ${{ inputs.seconds || '600' }}
+          SOAK_SECONDS: ${{ matrix.seconds }}
         run: PYTHONPATH="$PWD" /usr/bin/python3 ci/station-acceptance/receiver_soak.py "$SOAK_SECONDS" receiver-soak.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: receiver-soak-report
+          name: receiver-soak-report-${{ matrix.seconds }}
           path: |
             receiver-soak.json
             receiver.log

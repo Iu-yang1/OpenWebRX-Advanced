@@ -36,3 +36,9 @@
 - Test7 app 1.2.133+advanced.test7；CSDR / PyCSDR 0.18.45+advanced.resolute2（避免相同版本导致升级遗漏）；SatDump 1.2.2+gb79af48-2+owrx1 取已验证构建。新包纳入 core-hotfix、libcsdr-dev 及 SatDump；同一构建的实际 Test5→Test7 升级和重复安装必须通过。
 - [质量差分](https://github.com/Iu-yang1/OpenWebRX-Advanced/actions/runs/49236009410) 通过；不等同历史债务清零。
 - 整机 3600 秒验收仍待完成；TETRA 对应源码和公开/获授权测试信号、现代 Meteor M2-x 和 Elektro-L 原始 IQ 尚未确认。未触碰现有 Rafael DRM 站点，未发布正式版。
+
+## Test7 完整包与内存复验
+- [Test7 构建及迁移](https://github.com/Iu-yang1/OpenWebRX-Advanced/actions/runs/49236375846) 25/25；[Receiver Regression](https://github.com/Iu-yang1/OpenWebRX-Advanced/actions/runs/49236375768) 4/4；迁移检查实际安装版本（app test7、core resolute2、SatDump owrx1）及保留配置。
+- [原生修复后 3600 秒](https://github.com/Iu-yang1/OpenWebRX-Advanced/actions/runs/49228913095/job/151447944880) 失败：PSS 53762→967502 KiB，稳态增加 314342 KiB，断开后 1634 个 /dev/zero 映射共 2062336 KiB，匿名内存 83104 KiB。单模块测试通过不代表整机释放，原先修复不足。
+- Test7.1: PyCSDR resolute3 增加 releaseBindings，修复 None 解绑参数契约、释放 setter 返回引用；Chain 替换/移除/停止时显式释放绑定，ClientDemodulatorChain 清除所有权并停止旧 secondary selector。新增直接引用计数、活对象解绑、96 次模式切换（保留退役 wrapper）映射回归及 64 MiB 断开后环形虚拟映射验收；32 MiB PSS 稳态限制不变。自动执行 600 / 3600 秒独立运行，手动默认仍为 3600 秒。
+- [原生修复提交](https://github.com/Iu-yang1/OpenWebRX-Advanced/commit/2f176a325e73170c7f391e3a9721e34cd30cbbb3) 的 CI 尚待完成，Test7.1 不作为已验收正式发行。

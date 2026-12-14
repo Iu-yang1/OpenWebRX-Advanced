@@ -1,3 +1,10 @@
+openwebrx (1.2.133+advanced.test7.1) bookworm; urgency=medium
+
+  * Release retired native DSP bindings on mode changes and receiver teardown.
+  * Version the revised PyCSDR package and preserve the full soak acceptance.
+
+ -- OpenWebRX-Advanced contributors <Iu-yang1@users.noreply.github.com>  Mon, 14 Dec 2026 08:30:00 +0000
+
 openwebrx (1.2.133+advanced.test7) bookworm; urgency=medium
 
   * Include validated JS8 recovery, native core lifetime fixes and LoRa CLI compatibility.
