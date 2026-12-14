@@ -59,7 +59,7 @@ class TestBundle(unittest.TestCase):
     def test_installer_softmbe_configuration(self):
         # Exercise the actual installer fragment without modifying /etc or systemd.
         source = (Path(__file__).resolve().parent / "install.sh").read_text()
-        fragment = source.split("# Configure the software AMBE provider idempotently without replacing other devices.\n", 1)[1].split("systemctl enable codecserver\n", 1)[0]
+        fragment = source.split("# Configure the software AMBE provider idempotently without replacing other devices.\n", 1)[1].split("if [[ $packages_only == --packages-only ]]; then\n", 1)[0]
         with tempfile.TemporaryDirectory() as tmp:
             config = Path(tmp) / "codecserver.conf"
             original = "[server:unixdomainsockets]\n#socket=/tmp/codecserver.sock\n"
