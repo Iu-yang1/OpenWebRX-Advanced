@@ -59,34 +59,36 @@ def js8(root):
         # A timestamp-compatible filename mirrors AudioChopper output.
         out = run(["owrx-js8", "--js8", "-b", mode, "-d", depth, str(audio)], root)
         matches = re.findall(r"<DecodeFinished>\s+(\d+)", out)
-        if not matches or int(matches[-1]) != int(expected):
-            raise AssertionError(f"{name}: decoded {matches}, expected {expected}")
+        decoded = int(matches[-1]) if matches else None
         frames = []
         for line in out.splitlines():
             line = line.rstrip()
             if not line or line.lstrip().startswith(("<Decode", "EOF")):
                 continue
             try:
-                frames.append(Js8().parse_message(line))
+                frame = Js8().parse_message(line)
+                if frame is not None:
+                    frames.append(frame)
             except (ValueError, TypeError, IndexError, AttributeError):
                 continue
-        if not frames:
-            raise AssertionError(f"{name}: no JS8Py-compatible decoded frames")
+        status = "passed" if decoded == int(expected) and len(frames) == decoded else "failed"
         report.update(mode=mode, depth=int(depth), expected=int(expected),
-                      decoded=int(matches[-1]), parsed=len(frames))
+                      decoded=decoded, parsed=len(frames), status=status)
         reports.append(report)
-        print("JS8", name, report["decoded"], "parsed", len(frames), flush=True)
+        print("JS8", name, status, "expected", expected, "decoded", decoded, "parsed", len(frames), flush=True)
+        if status == "failed":
+            print("JS8 decoder diagnostic:", out[-3000:], flush=True)
     return reports
 
 
 def acars(root):
     audio = root / "acars.wav"
     report = fetch(ACARS, "test.wav", "70ca7c623f1bffd21c93fa03bea19e757cff1cf4", audio)
-    # Original capture is normalized to the production 48 kHz float PCM pipe.
-    pcm = subprocess.check_output(["sox", str(audio), "-t", "f32", "-r", "48000",
+    # Production AcarsDemodulator uses 12 kHz mono float PCM (48,000 bytes/s).
+    pcm = subprocess.check_output(["sox", str(audio), "-t", "f32", "-r", "12000",
                                    "-c", "1", "-L", "-"], timeout=60)
     out = run(["acarsdec", "--sndfile", "/dev/stdin,subtype=6",
-               "--output", "json:file:path=-"], root, pcm)
+               "--output", "json:file"], root, pcm)
     frames = []
     for line in out.splitlines():
         try:
@@ -125,7 +127,9 @@ def main():
     for name, test in (("js8", js8), ("acars", acars), ("pocsag", pocsag)):
         try:
             with tempfile.TemporaryDirectory(prefix="owrx-replay-") as tmp:
-                report[name] = {"status": "passed", "fixtures": test(Path(tmp))}
+                fixtures = test(Path(tmp))
+                failed = isinstance(fixtures, list) and any(x.get("status") == "failed" for x in fixtures)
+                report[name] = {"status": "failed" if failed else "passed", "fixtures": fixtures}
         except Exception as exc:
             report[name] = {"status": "failed", "error": str(exc)}
             print(name, "FAILED:", exc, flush=True)
