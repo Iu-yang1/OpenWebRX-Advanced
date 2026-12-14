@@ -12,6 +12,12 @@ def port(source: Path):
     h = source / "include/exec.hpp"
     replace(h, "#include <vector>", "#include <vector>\n#include <atomic>")
     replace(h, "            bool run = true;", "            std::atomic<bool> run{true};")
+    replace(h, "            bool canProcess() override;", "            bool canProcess() override;\n            void wait(std::unique_lock<std::mutex>& lock) override;")
+    ringbuffer = source / "src/lib/ringbuffer.cpp"
+    replace(ringbuffer, "    condition.wait(lk);", """    // A notification can arrive between available() and wait(). Bound the
+    // sleep so finite streams and shutdown cannot lose their final wakeup.
+    condition.wait_for(lk, std::chrono::milliseconds(100));""")
+    replace(ringbuffer, '#include "ringbuffer.hpp"', '#include "ringbuffer.hpp"\n#include <chrono>')
     replace(cpp, "    char* c_args[s];", """    if (s == 0) throw std::invalid_argument("ExecModule requires a command");
     std::vector<char*> c_args(s + 1, nullptr);""")
     replace(cpp, "execvp(c_args[0], c_args)", "execvp(c_args[0], c_args.data())")
@@ -77,6 +83,27 @@ def port(source: Path):
     replace(cpp, "    if (this->child_pid == 0 || this->writePipe == -1) {", "    if (!run || this->child_pid == 0 || this->writePipe == -1) {")
     replace(cpp, "        stopChild();\n        return false;", "        // The caller holds processMutex. Shutdown is owned by stop/restart.\n        run = false;\n        return false;")
     replace(cpp, "    size_t available = this->reader->available();\n    if (available == 0) return;", "    if (!run || this->writePipe == -1) return;\n    size_t available = this->reader->available();\n    if (available == 0) return;")
+
+    replace(cpp, """template <typename T, typename U>
+void ExecModule<T, U>::process()""", """template <typename T, typename U>
+void ExecModule<T, U>::wait(std::unique_lock<std::mutex>& lock) {
+    // Pipe backpressure can clear without a new input-buffer notification.
+    bool pending;
+    {
+        std::lock_guard<std::mutex> ioLock(this->processMutex);
+        pending = this->reader != nullptr && this->reader->available() > 0;
+    }
+    if (!pending) {
+        Module<T, U>::wait(lock);
+        return;
+    }
+    lock.unlock();
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    lock.lock();
+}
+
+template <typename T, typename U>
+void ExecModule<T, U>::process()""")
 
 if __name__ == "__main__":
     import sys

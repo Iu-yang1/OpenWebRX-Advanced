@@ -100,10 +100,17 @@ def decode(root, mode, info):
     }))
     print("SatDump command:",args,flush=True)
     log=root/"satdump.log"
-    with log.open("w") as f:
-        proc=subprocess.run(args,cwd=root,stdout=f,stderr=subprocess.STDOUT,timeout=480,check=False)
-    info["exit_code"]=proc.returncode
-    print(log.read_text(errors="replace")[-10000:],flush=True)
+    timed_out = False
+    try:
+        with log.open("w") as f:
+            proc=subprocess.run(args,cwd=root,stdout=f,stderr=subprocess.STDOUT,timeout=480,check=False)
+        info["exit_code"]=proc.returncode
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        info["exit_code"] = None
+        info["timeout_seconds"] = 480
+    finally:
+        print(log.read_text(errors="replace")[-16000:],flush=True)
     images=[]
     for path in output.rglob("*.png"):
         with Image.open(path) as image:
@@ -112,8 +119,10 @@ def decode(root, mode, info):
                 images.append({"file":str(path.relative_to(output)),"width":image.width,"height":image.height})
     info["images"]=images
     info["cadu_bytes"]=sum(p.stat().st_size for p in output.rglob("*.cadu"))
-    if proc.returncode:
-        raise AssertionError(f"SatDump exited {proc.returncode}; recovered products retained in report")
+    if timed_out:
+        raise AssertionError("SatDump timed out; recovered product inventory retained in report")
+    if info["exit_code"]:
+        raise AssertionError(f"SatDump exited {info['exit_code']}; recovered products retained in report")
     if mode.startswith("apt"):
         if not any("raw_sync" in p["file"] and p["width"]>=2000 and p["height"]>=2 for p in images):
             raise AssertionError("No valid synchronized APT image")

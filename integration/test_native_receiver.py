@@ -259,6 +259,17 @@ class TestNativeReceiver(unittest.TestCase):
         result = transfer(chain, Format.SHORT, samples, np.int16)
         np.testing.assert_array_equal(result, samples)
 
+    def test_exec_drains_finite_input_after_pipe_backpressure(self):
+        # A child which delays reads fills the pipe. No additional source
+        # notification is delivered after transfer writes the only PCM block.
+        samples = np.arange(8192, dtype=np.int16)
+        script = ("import sys,time; time.sleep(.25); "
+                  "data=sys.stdin.buffer.read(16384); "
+                  "sys.stdout.buffer.write(data); sys.stdout.buffer.flush()")
+        module = ExecModule(Format.SHORT, Format.SHORT, [sys.executable, "-c", script])
+        result = transfer(module, Format.SHORT, samples, np.int16)
+        np.testing.assert_array_equal(result, samples)
+
     def test_native_fft_format_switch(self):
         chain = FftChain(48000,1024,0,30,"none")
         try:

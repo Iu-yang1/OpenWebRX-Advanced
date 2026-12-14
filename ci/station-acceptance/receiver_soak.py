@@ -203,6 +203,10 @@ def main():
                 time.sleep(10)
                 after=proc_stats(proc.pid)
                 result["after"]=after
+                rss = [sample["VmRSS"] for sample in result["client_results"]["resource_samples"]]
+                result["memory_kib"] = {"peak": max(rss + [after["VmRSS"]]),
+                                        "retained_delta": after["VmRSS"] - before["VmRSS"],
+                                        "second_half_delta": rss[-1] - rss[len(rss)//2]}
                 if after["fds"] > before["fds"]+8 or after["Threads"] > before["Threads"]+8:
                     raise AssertionError("Unexpected persistent FD/thread growth")
                 proc.send_signal(signal.SIGTERM)
