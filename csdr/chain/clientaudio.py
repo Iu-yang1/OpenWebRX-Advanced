@@ -1,10 +1,92 @@
 from csdr.chain import Chain
+from csdr.module import Module
+import threading
+import logging
 from pycsdr.modules import AudioResampler, Convert, AdpcmEncoder, Limit, NoiseFilter
 from pycsdr.types import Format
 
 
 def isStereo(format: Format):
     return format == Format.COMPLEX_FLOAT or format == Format.COMPLEX_SHORT
+
+
+class PcmPassthrough(Module):
+    """Bit-exact PCM relay for the no-conversion path.
+
+    Chain has no implicit forwarding when it contains zero workers. Keep an
+    actual worker when rates and formats already match, including raw HD PCM.
+    """
+    def __init__(self, format: Format):
+        super().__init__()
+        self.format = format
+        self.lifecycle = threading.RLock()
+        self.halt = threading.Event()
+        self.worker = None
+
+    def getInputFormat(self):
+        return self.format
+
+    def getOutputFormat(self):
+        return self.format
+
+    def _stopWorker(self):
+        if self.worker is not None:
+            self.halt.set()
+            self.reader.stop()
+            self.worker.join()
+            self.worker = None
+
+    def _startWorker(self):
+        if self.reader is not None and self.writer is not None:
+            self.reader.resume()
+            self.halt.clear()
+            self.worker = threading.Thread(
+                target=self._copy, args=(self.reader, self.writer),
+                name="pcm_passthrough")
+            self.worker.start()
+
+    def setReader(self, reader):
+        with self.lifecycle:
+            if self.reader is reader:
+                return
+            self._stopWorker()
+            super().setReader(reader)
+            self._startWorker()
+
+    def setWriter(self, writer):
+        with self.lifecycle:
+            if self.writer is writer:
+                return
+            self._stopWorker()
+            super().setWriter(writer)
+            self._startWorker()
+
+    def stop(self):
+        with self.lifecycle:
+            self._stopWorker()
+            super().stop()
+
+    def _copy(self, reader, writer):
+        while not self.halt.is_set():
+            try:
+                data = reader.read()
+                if data is None or not len(data):
+                    return
+                # PyCSDR's writer accepts bytes, and read() exposes a ring
+                # buffer view. Copy before waiting for downstream capacity.
+                data = bytes(data)
+                for offset in range(0, len(data), 4096):
+                    block = data[offset:offset+4096]
+                    while not self.halt.is_set():
+                        try:
+                            writer.write(block)
+                            break
+                        except BufferError:
+                            self.halt.wait(0.002)
+            except (BrokenPipeError, ValueError):
+                if not self.halt.is_set():
+                    logging.getLogger(__name__).exception("PCM passthrough stopped")
+                return
 
 
 class Converter(Chain):
@@ -46,6 +128,8 @@ class Converter(Chain):
                 ]
             elif format != Format.SHORT:
                 workers += [Convert(format, Format.SHORT)]
+        if not workers:
+            workers.append(PcmPassthrough(format))
         super().__init__(workers)
 
     def setNrThreshold(self, nrThreshold: int) -> None:

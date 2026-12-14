@@ -61,3 +61,13 @@ test('waterfall writes clamped RGBA and clears unused pixels', () => {
         0,0,0,255,255,255,255,255,0,0,0,0
     ]);
 });
+
+
+test('DRM receiver status uses the Dream enum rather than boolean semantics', () => {
+    const c = load('htdocs/lib/MetaPanel.js', {});
+    const values = [];
+    const panel = {setIndicator: (name, value) => values.push([name, value])};
+    const f = c.DrmMetaPanel.prototype.setRxIndicator;
+    for (const status of [0, 1, 2, -1, undefined]) f.call(panel, 'msc', status);
+    assert.deepEqual(values, [['msc',1],['msc',-1],['msc',-1],['msc',0],['msc',0]]);
+});

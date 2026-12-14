@@ -694,6 +694,8 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
                 output = "audio"
 
             if output != self.audioOutput:
+                if self.audioOutput is not None:
+                    self.unwireOutput(self.audioOutput)
                 self.audioOutput = output
                 # re-wire the audio to the correct client API
                 buffer = Buffer(self.chain.getOutputFormat())

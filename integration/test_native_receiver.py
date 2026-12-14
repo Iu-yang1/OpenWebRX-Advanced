@@ -4,7 +4,8 @@ import logging
 from unittest.mock import Mock
 
 import numpy as np
-from pycsdr.modules import Buffer, Agc
+from pycsdr.modules import Buffer, Agc, ExecModule
+from csdr.chain import Chain
 from pycsdr.types import Format, AgcProfile
 from csdr.module.interference import AudioNotches, InterferenceModule, blank_impulses
 from csdr.chain.analog import Am, NFm, Ssb
@@ -166,6 +167,38 @@ class TestNativeReceiver(unittest.TestCase):
         source.controlSocket = None
         self.assertEqual(source.setRuntimeGain("rf_gain", 45), "pending")
         self.assertEqual(source.props["rf_gain"], 45)
+
+    def test_same_rate_pcm_passthrough(self):
+        # Previously an empty ClientAudioChain silently consumed no samples.
+        samples = np.tile(np.array([-32768, 32767, -1234, 4567], dtype=np.int16), 2048)
+        for fmt, rate in ((Format.SHORT, 12000), (Format.COMPLEX_SHORT, 48000)):
+            with self.subTest(format=fmt):
+                chain = ClientAudioChain(fmt, rate, rate, "none", False, 0)
+                output = transfer(chain, fmt, samples, np.int16)
+                np.testing.assert_array_equal(output, samples)
+
+    def test_hd_stereo_after_mode_switch(self):
+        # Match the actual NFM -> HD stereo transition and the 48k rate.
+        t = np.arange(8192) / 48000
+        samples = np.column_stack((10000*np.sin(2*np.pi*1000*t),
+                                   7000*np.sin(2*np.pi*1500*t))).astype(np.int16).ravel()
+        for compression in ("none", "adpcm"):
+            with self.subTest(compression=compression):
+                audio = ClientAudioChain(Format.SHORT, 12000, 12000, compression, False, 0)
+                audio.setFormat(Format.COMPLEX_SHORT)
+                audio.setInputRate(48000)
+                audio.setClientRate(48000)
+                # Exercise native external-process pipe -> audio chain.
+                chain = Chain([ExecModule(Format.COMPLEX_SHORT, Format.COMPLEX_SHORT, ["cat"]), audio])
+                if compression == "none":
+                    result = transfer(chain, Format.COMPLEX_SHORT, samples, np.int16)
+                    np.testing.assert_array_equal(result, samples)
+                else:
+                    result = transfer(chain, Format.COMPLEX_SHORT, samples, np.uint8,
+                                      output_format=Format.CHAR, output_count=4096)
+                    payload = result.tobytes()
+                    self.assertTrue(payload.startswith(b"SYNC"))
+                    self.assertGreater(len(set(payload[12:])), 8)
 
     def test_native_fft_format_switch(self):
         chain = FftChain(48000,1024,0,30,"none")

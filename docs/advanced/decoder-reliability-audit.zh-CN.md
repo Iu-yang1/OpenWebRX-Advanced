@@ -77,3 +77,7 @@ P0：Rafael candidate 本机隔离编译与实机验收 → CORE-01/02/03 共用
 P1：DAB/HD Radio/数字语音/FreeDV/RADE 等真实音频；航空与数据协议 golden vectors；弱信号模式及图像遥测；逐模式完善生产链及前端验收。
 P2：性能矩阵、长稳/并发、许可证与完整发布验收。
 当前仅完成审计及计划；除 DRM 候选已通过上述独立 CI 外，未运行新矩阵、未修改其他解码器、未合并或发布。
+
+## 2026-12-14: live DRM audio transport
+
+Station Rafael real xHE replay matches CI; live CNR-1 stdout 960,000 int16 samples in 10 s, peak 6279, RMS 1334.446, 99.9348% nonzero; socket RX_OK (0) on IO/time/frame/FAC/SDC/MSC. Browser pushHdStereo observed zero calls over 10 s. Confirmed independent defects: equal-rate uncompressed PCM creates an empty ClientAudioChain with no forwarding; MetaPanel interprets RX_OK=0 as off. Add bit-exact PCM relay and native external-pipe stereo tests with both none/ADPCM; correct status enum. Stop stale output pump on type changes. Current station compression is not yet confirmed, and this does not prove the empty chain is the sole cause. Full browser and live station retest pending.
