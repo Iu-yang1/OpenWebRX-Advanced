@@ -44,7 +44,7 @@ class MeteorLrptDemodulator(ServiceDemodulator):
             CoreConfig().get_temporary_directory(),
             d.strftime('%y%m%d-%H%M%S')
         )
-        self.sampleRate = 150000
+        self.sampleRate = 200000 if symbolrate == 80 else 150000
         mode = "meteor_m2-x_lrpt_80k" if symbolrate == 80 else "meteor_m2-x_lrpt"
         workers = [
             SatDumpModule(mode = mode,
@@ -70,7 +70,8 @@ class ElektroLritDemodulator(ServiceDemodulator):
             CoreConfig().get_temporary_directory(),
             d.strftime('%y%m%d-%H%M%S')
         )
-        self.sampleRate = 400000
+        # SatDump BPSK 294 ksym/s, RRC alpha=0.5: 441 kHz occupied BW.
+        self.sampleRate = 1000000
         mode = "elektro_lrit"
         workers = [
             SatDumpModule(mode = mode,

@@ -25,7 +25,12 @@ quilt add src-cli/offline.cpp
 python3 "$root/ci/native-decoders/satdump_cli.py" "$PWD"
 quilt refresh
 cp debian/patches/openwebrx-offline-exit-status.patch "$out/"
-dch --newversion "$version+owrx1" --distribution resolute "Restore offline CLI success and failure status."
+quilt new openwebrx-live-pipe-eof.patch
+quilt add src-core/common/dsp/io/baseband_interface.h src-core/common/dsp_source_sink/file_source.cpp
+python3 "$root/ci/native-decoders/satdump_pipe.py" "$PWD"
+quilt refresh
+cp debian/patches/openwebrx-live-pipe-eof.patch "$out/"
+dch --newversion "$version+owrx2" --distribution resolute "Restore CLI status and handle nonseekable CF32 live input."
 dpkg-buildpackage -b -us -uc -j2
 cd "$work"
 cp satdump_*_amd64.deb satdump-data_*_all.deb "$out/"

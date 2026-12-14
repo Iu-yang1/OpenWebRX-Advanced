@@ -874,10 +874,9 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
             # this should only run as a service though
             from csdr.chain.satellite import NoaaAptDemodulator
             return NoaaAptDemodulator(satellite=19)
-        elif mod == "meteor-lrpt":
-            # this should only run as a service though
+        elif mod in ("meteor-lrpt", "meteor-lrpt-80k"):
             from csdr.chain.satellite import MeteorLrptDemodulator
-            return MeteorLrptDemodulator()
+            return MeteorLrptDemodulator(symbolrate=80 if mod.endswith("80k") else 72)
         elif mod == "elektro-lrit":
             # this should only run as a service though
             from csdr.chain.satellite import ElektroLritDemodulator

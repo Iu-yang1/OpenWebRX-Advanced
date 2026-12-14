@@ -487,10 +487,20 @@ class Modes(object):
             secondaryFft=False
         ),
         ServiceOnlyMode(
+            "meteor-lrpt-80k",
+            "Meteor-M2 LRPT 80k",
+            underlying=["empty"],
+            bandpass=Bandpass(-85000, 85000),
+            requirements=["wxsat"],
+            service=True,
+            squelch=False,
+            secondaryFft=False
+        ),
+        ServiceOnlyMode(
             "elektro-lrit",
             "Elektro-L LRIT",
             underlying=["empty"],
-            bandpass=Bandpass(-200000, 200000),
+            bandpass=Bandpass(-250000, 250000),
             requirements=["wxsat"],
             service=True,
             squelch=False,

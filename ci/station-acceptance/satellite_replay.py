@@ -5,6 +5,9 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
+import time
+from csdr.satdump import live_command
 import urllib.request
 import zipfile
 from math import gcd
@@ -58,20 +61,94 @@ def iq_wav(path, target, rate):
     return {"source_rate":source_rate, "target_rate":rate, "complex_samples":len(iq)}
 
 
+def prepare_apt_iq(root, info):
+    capture = root / "capture.zip"
+    info["fixture"] = download(SOURCES["apt-iq"], capture)
+    if info["fixture"]["sha256"] != SHA256["apt-iq"]:
+        raise ValueError("APT fixture checksum mismatch")
+    with zipfile.ZipFile(capture) as z:
+        candidates = [p for p in z.namelist() if p.lower().endswith(".wav")
+                      and not p.startswith("__MACOSX")]
+        if len(candidates) != 1:
+            raise ValueError(f"Unexpected archive members: {z.namelist()}")
+        wav = root / "apt.wav"
+        wav.write_bytes(z.read(candidates[0]))
+    target = root / "apt.cf32"
+    info["iq"] = iq_wav(wav, target, 50000)
+    return target
+
+
+def live_once(root, payload, idle_seconds):
+    root.mkdir()
+    output = root / "output"
+    args = live_command("noaa_apt", 50000, 137100000, output,
+                        {"satellite_number": 19, "start_timestamp": 1453457820})
+    (root / "settings.json").write_text(json.dumps({
+        "satdump_general": {"auto_process_products": {"value": False}}
+    }))
+    errors = []
+    log = root / "satdump.log"
+    with log.open("w") as f:
+        with subprocess.Popen(args, cwd=root, stdin=subprocess.PIPE,
+                              stdout=f, stderr=subprocess.STDOUT) as proc:
+            def send():
+                try:
+                    with proc.stdin:
+                        proc.stdin.write(payload)
+                except OSError as exc:
+                    errors.append(str(exc))
+            feeder = threading.Thread(target=send)
+            feeder.start()
+            try:
+                feeder.join(30)
+                if feeder.is_alive() or errors:
+                    raise RuntimeError(f"Live IQ input failed: {errors}")
+                time.sleep(idle_seconds)
+                if proc.poll() is None:
+                    proc.terminate()
+                if proc.wait(30) != 0:
+                    raise RuntimeError(f"Live SatDump exit: {proc.returncode}")
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait()
+                feeder.join(3)
+                print(log.read_text(errors="replace")[-6000:], flush=True)
+    result = {}
+    for name in ("raw_sync.png", "APT-A.png", "APT-B.png"):
+        paths = list(output.rglob(name))
+        if len(paths) != 1:
+            raise AssertionError(f"Live APT expected {name}, found {paths}")
+        with Image.open(paths[0]) as image:
+            pixels = np.asarray(image)
+            if image.height < 4 or np.ptp(pixels) == 0:
+                raise AssertionError(f"Invalid live APT image {name}: {image.size}")
+            result[name] = {"width": image.width, "height": image.height,
+                            "pixel_sha256": hashlib.sha256(pixels.tobytes()).hexdigest()}
+    return result
+
+
+def live_apt(root, info):
+    target = prepare_apt_iq(root, info)
+    payload = target.read_bytes()
+    short = live_once(root / "short-idle", payload, 2)
+    long = live_once(root / "long-idle", payload, 7)
+    info.update(short_idle=short, long_idle=long, input_bytes=len(payload))
+    if short != long:
+        raise AssertionError("Live APT output changed after input EOF")
+    if short["raw_sync.png"]["width"] != 2080:
+        raise AssertionError("Unexpected live APT row width")
+    info["boundary"] = "Real recorded RF through production anonymous stdin command; identical output after two EOF idle durations"
+
+
 def decode(root, mode, info):
+    if mode == "apt-live":
+        live_apt(root, info)
+        return
     output = root/"output"
     output.mkdir()
     if mode == "apt-iq":
-        capture=root/"capture.zip"
-        info["fixture"]=download(SOURCES[mode],capture)
-        with zipfile.ZipFile(capture) as z:
-            candidates=[p for p in z.namelist() if p.lower().endswith(".wav") and not p.startswith("__MACOSX")]
-            if len(candidates)!=1:
-                raise ValueError(f"Unexpected archive members: {z.namelist()}")
-            wav=root/"apt.wav"
-            wav.write_bytes(z.read(candidates[0]))
-        target=root/"apt.cf32"
-        info["iq"]=iq_wav(wav,target,50000)
+        target = prepare_apt_iq(root, info)
         args=["satdump","noaa_apt","baseband",str(target),str(output),"--samplerate","50000","--baseband_format","cf32",
               "--satellite_number","19","--start_timestamp","1453457820"]
     elif mode == "apt-audio":
