@@ -81,3 +81,5 @@ P2：性能矩阵、长稳/并发、许可证与完整发布验收。
 ## 2026-12-14: live DRM audio transport
 
 Station Rafael real xHE replay matches CI; live CNR-1 stdout 960,000 int16 samples in 10 s, peak 6279, RMS 1334.446, 99.9348% nonzero; socket RX_OK (0) on IO/time/frame/FAC/SDC/MSC. Browser pushHdStereo observed zero calls over 10 s. Confirmed independent defects: equal-rate uncompressed PCM creates an empty ClientAudioChain with no forwarding; MetaPanel interprets RX_OK=0 as off. Add bit-exact PCM relay and native external-pipe stereo tests with both none/ADPCM; correct status enum. Stop stale output pump on type changes. Current station compression is not yet confirmed, and this does not prove the empty chain is the sole cause. Full browser and live station retest pending.
+
+实机 A/B：用户确认开启 ADPCM 即恢复正常广播声音，证实故障与无压缩音频路径有关，Rafael 实际 SDR→浏览器音频闭环通过（ADPCM）。提交 23fb21c 原生 DSP 9/9（含 PCM 逐样本及外部进程双声道两种压缩路径），Debian 构建通过；前端测试因测试 VM 未提供 jQuery 插件注册桩而失败，本次补齐该桩。无压缩修复仍需安装后实机确认，长时稳定性待验收。

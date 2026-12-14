@@ -64,7 +64,7 @@ test('waterfall writes clamped RGBA and clears unused pixels', () => {
 
 
 test('DRM receiver status uses the Dream enum rather than boolean semantics', () => {
-    const c = load('htdocs/lib/MetaPanel.js', {});
+    const c = load('htdocs/lib/MetaPanel.js', {$: {fn: {}}});
     const values = [];
     const panel = {setIndicator: (name, value) => values.push([name, value])};
     const f = c.DrmMetaPanel.prototype.setRxIndicator;
