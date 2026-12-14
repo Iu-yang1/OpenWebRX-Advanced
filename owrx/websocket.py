@@ -53,10 +53,10 @@ class WebSocketConnection(object):
 
     @staticmethod
     def closeAll():
-        for c in WebSocketConnection.connections:
+        for c in list(WebSocketConnection.connections):
             try:
                 c.close()
-            except:
+            except Exception:
                 logger.exception("exception while shutting down websocket connections")
 
     def __init__(self, handler, messageHandler: Handler):
@@ -67,7 +67,7 @@ class WebSocketConnection(object):
         self.handler.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         self.messageHandler = None
         self.setMessageHandler(messageHandler)
-        (self.interruptPipeRecv, self.interruptPipeSend) = Pipe(duplex=False)
+        self.lifecycleLock = threading.RLock()
         self.open = True
         self.socketError = False
         self.sendLock = threading.Lock()
@@ -89,6 +89,7 @@ class WebSocketConnection(object):
                 ws_key_toreturn.decode()
             ).encode()
         )
+        self.interruptPipeRecv, self.interruptPipeSend = Pipe(duplex=False)
         self.pingTimer = None
         self.resetPing()
 
@@ -183,10 +184,9 @@ class WebSocketConnection(object):
         return self.open and not self.socketError
 
     def interrupt(self):
-        if self.interruptPipeSend is None:
-            logger.debug("interrupt with closed pipe")
-            return
-        self.interruptPipeSend.send(bytes(0x00))
+        with self.lifecycleLock:
+            if self.interruptPipeSend is not None:
+                self.interruptPipeSend.send(b"")
 
     def handle(self):
         WebSocketConnection.connections.append(self)
@@ -195,21 +195,25 @@ class WebSocketConnection(object):
         finally:
             logger.debug("websocket loop ended; shutting down")
 
-            self.messageHandler.handleClose()
-            self.cancelPing()
-
-            if self.socketError:
-                logger.debug("websocket closed in error, skipping close frame")
-            else:
-                logger.debug("websocket loop ended; sending close frame")
-
-                header = self.get_header(0, OPCODE_CLOSE)
-                self._sendBytes(header)
-
+            with self.lifecycleLock:
+                self.open = False
+                self.cancelPing()
+                for name in ("interruptPipeSend", "interruptPipeRecv"):
+                    pipe = getattr(self, name)
+                    if pipe is not None:
+                        pipe.close()
+                        setattr(self, name, None)
             try:
-                WebSocketConnection.connections.remove(self)
-            except ValueError:
-                pass
+                self.messageHandler.handleClose()
+            except Exception:
+                logger.exception("Exception while closing websocket handler")
+            finally:
+                try:
+                    if not self.socketError:
+                        self._sendBytes(self.get_header(0, OPCODE_CLOSE))
+                finally:
+                    if self in WebSocketConnection.connections:
+                        WebSocketConnection.connections.remove(self)
 
     def read_loop(self):
         def protected_read(num):
@@ -220,7 +224,6 @@ class WebSocketConnection(object):
                 raise IncompleteRead()
             return data
 
-        self.open = True
         while self.open:
             (read, _, _) = select.select([self.interruptPipeRecv, self.handler.rfile], [], [], 15)
             if self.handler.rfile in read:
@@ -275,40 +278,29 @@ class WebSocketConnection(object):
                         self.socketError = True
                         self.open = False
 
-        self.interruptPipeSend.close()
-        self.interruptPipeSend = None
-        # drain messages left in the queue so that the queue can be successfully closed
-        # this is necessary since python keeps the file descriptors open otherwise
-        try:
-            while True:
-                self.interruptPipeRecv.recv()
-        except EOFError:
-            pass
-        self.interruptPipeRecv.close()
-        self.interruptPipeRecv = None
-
     def close(self, socketError: bool = False):
-        # only set flag if it is True
-        if socketError:
-            self.socketError = True
-        if not self.open:
-            return
-        self.open = False
-        self.interrupt()
+        with self.lifecycleLock:
+            if socketError:
+                self.socketError = True
+            if not self.open:
+                return
+            self.open = False
+            self.interrupt()
 
     def cancelPing(self):
-        if self.pingTimer:
-            old = self.pingTimer
-            self.pingTimer = None
-            old.cancel()
+        with self.lifecycleLock:
+            if self.pingTimer:
+                old = self.pingTimer
+                self.pingTimer = None
+                old.cancel()
 
     def resetPing(self):
-        self.cancelPing()
-        if not self.open:
-            logger.debug("resetPing() while closed. passing...")
-            return
-        self.pingTimer = threading.Timer(30, self.sendPing)
-        self.pingTimer.start()
+        with self.lifecycleLock:
+            self.cancelPing()
+            if not self.open:
+                return
+            self.pingTimer = threading.Timer(30, self.sendPing)
+            self.pingTimer.start()
 
     def sendPing(self):
         header = self.get_header(0, OPCODE_PING)
