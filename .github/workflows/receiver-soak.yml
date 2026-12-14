@@ -1,0 +1,58 @@
+name: P2 whole receiver multi-client soak
+on:
+  push:
+    branches: [feature/p0-p2-receiver]
+    paths: ['.github/workflows/receiver-soak.yml', 'ci/station-acceptance/receiver_soak.py']
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: 'Continuous receiver run duration (seconds)'
+        default: '3600'
+        required: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  soak:
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04
+    timeout-minutes: 120
+    steps:
+      - run: apt-get update && apt-get install -y ca-certificates git
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: '49214333506'
+          github-token: ${{ github.token }}
+          name: openwebrx-advanced-test5-resolute-amd64-full
+          path: baseline
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: '49215303839'
+          github-token: ${{ github.token }}
+          name: openwebrx-advanced-test6-resolute-amd64-full
+          path: candidate
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: '49215303782'
+          github-token: ${{ github.token }}
+          name: csdr-core-hotfix-resolute-amd64
+          path: core
+      - name: Install real receiver packages and connector
+        run: |
+          mkdir old new
+          tar -xzf baseline/*.tar.gz -C old
+          tar -xzf candidate/*.tar.gz -C new
+          bash ci/station-acceptance/migrate.sh old new core
+          apt-get install -y python3-websockets
+      - name: Real HTTP / WebSocket / DSP receiver soak
+        env:
+          SOAK_SECONDS: ${{ inputs.seconds || '600' }}
+        run: PYTHONPATH="$PWD" /usr/bin/python3 ci/station-acceptance/receiver_soak.py "$SOAK_SECONDS" receiver-soak.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: receiver-soak-report
+          path: |
+            receiver-soak.json
+            receiver.log
