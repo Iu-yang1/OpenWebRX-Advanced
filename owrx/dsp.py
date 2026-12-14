@@ -8,7 +8,7 @@ from csdr.chain.demodulator import BaseDemodulatorChain, FixedIfSampleRateChain,
     SecondaryDemodulator, DialFrequencyReceiver, MetaProvider, SlotFilterChain, SecondarySelectorChain, \
     DeemphasisTauChain, DemodulatorError, RdsChain, AudioServiceSelector
 from csdr.chain.selector import Selector, SecondarySelector
-from csdr.chain.clientaudio import ClientAudioChain
+from csdr.chain.clientaudio import ClientAudioChain, isStereo
 from csdr.chain.fft import FftChain
 from csdr.chain.dummy import DummyDemodulator
 from pycsdr.modules import Buffer, Writer
@@ -908,6 +908,23 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
         buffer = Buffer(self.chain.getSecondaryFftOutputFormat())
         self.chain.setSecondaryFftWriter(buffer)
         self.wireOutput("secondary_fft", buffer)
+
+    def getInterferenceState(self):
+        audio = self.chain.clientAudioChain
+        converter = audio.converter
+        config = self.props["interference"]
+        nb = self.chain.selector.noiseBlanker
+        notch = converter.notches
+        mono = not isStereo(audio.format)
+        return {
+            "nr": {"requested": self.props["nr_enabled"], "supported": mono,
+                   "active": mono and converter.nr is not None, "threshold_db": audio.nrThreshold},
+            "nb": {"requested": config["nb"], "active": nb is not None,
+                   **(nb.getStats() if nb is not None else {"samples": 0, "blanked": 0})},
+            "notch": {"requested": bool(config["auto"] or config["frequencies"]),
+                      "supported": mono, "active": notch is not None, "auto": config["auto"],
+                      **(notch.getStats() if notch is not None else {"samples": 0, "auto_frequency": None})},
+        }
 
     def setAgcProfile(self, profile):
         demod = self.chain.demodulator

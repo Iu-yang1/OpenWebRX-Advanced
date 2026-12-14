@@ -1033,6 +1033,9 @@ function on_ws_recv(evt) {
                     case "agcstate":
                         UI.updateAgcState(json.value);
                         break;
+                    case "dspstatus":
+                        UI.updateInterferenceState(json.value);
+                        break;
                     case "hardwaregain":
                         $("#openwebrx-gain-status").text(json.value.accepted ?
                             (json.value.state === "pending" ? "Saved for next SDR start" :
@@ -1217,7 +1220,10 @@ function on_ws_recv(evt) {
     }
 }
 
+var dspStatusTimer = null;
 function on_ws_opened() {
+    if (dspStatusTimer !== null) clearInterval(dspStatusTimer);
+    dspStatusTimer = setInterval(() => UI.requestInterferenceState(), 2000);
     $('#openwebrx-error-overlay').hide();
     ws.send("SERVER DE CLIENT client=openwebrx.js type=receiver");
     divlog("WebSocket opened to " + ws.url);
@@ -1280,6 +1286,8 @@ function onAudioStart(apiType){
 var reconnect_timeout = false;
 
 function on_ws_closed() {
+    if (dspStatusTimer !== null) clearInterval(dspStatusTimer);
+    dspStatusTimer = null;
     var demodulatorPanel = UI.getDemodulatorPanel();
     demodulatorPanel.stopDemodulator();
     demodulatorPanel.resetInitialParams();

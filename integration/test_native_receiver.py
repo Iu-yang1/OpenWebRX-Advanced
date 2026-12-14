@@ -193,6 +193,9 @@ class TestNativeReceiver(unittest.TestCase):
         self.assertEqual(result.size, samples.size)
         self.assertEqual(result[200], 0)
         self.assertEqual(result[201], samples[201])
+        stats = module.getStats()
+        self.assertEqual(stats["samples"], len(samples))
+        self.assertEqual(stats["blanked"], 1)
 
     def test_manual_notch_through_native_buffer(self):
         rate = 12000
@@ -204,6 +207,25 @@ class TestNativeReceiver(unittest.TestCase):
         window = np.abs(np.fft.rfft(tail))
         self.assertLess(window[500], window[850] * 0.01)
         self.assertGreater(window[850], 500)
+
+    def test_short_audio_dsp_preserves_pcm_format(self):
+        from csdr.chain.clientaudio import Converter
+        rate = 12000
+        for nr, notches in ((True, None), (False, {"frequencies": [1000], "auto": False, "width": 50})):
+            converter = Converter(Format.SHORT, rate, rate, nr, 0, notches)
+            try:
+                self.assertEqual(converter.getOutputFormat(), Format.SHORT)
+            finally:
+                converter.stop()
+        t = np.arange(rate) / rate
+        samples = (10000*np.sin(2*np.pi*1000*t) + 10000*np.sin(2*np.pi*1700*t)).astype(np.int16)
+        converter = Converter(Format.SHORT, rate, rate, False, 0,
+                              {"frequencies": [1000], "auto": False, "width": 50})
+        result = transfer(converter, Format.SHORT, samples, np.int16)
+        self.assertEqual(result.size, samples.size)
+        spectrum = np.abs(np.fft.rfft(result[rate//2:]))
+        self.assertLess(spectrum[500], spectrum[850]*0.01)
+        self.assertGreater(spectrum[850], 1000000)
 
     def test_anf_tracks_persistent_tone(self):
         rate = 12000

@@ -60,3 +60,10 @@
 - 安装器固定同一构建的 SatDump 主/数据版本，先模拟依赖事务，再有序解包较新的主程序，最后用 APT 安装匹配版本及依赖；其余软件包仍保留原有较新版本策略。接受可恢复的 CSDR 解包/配置状态，安装后检查包数据库与精确 SatDump 版本，服务重启前 daemon-reload。
 - 增加真实 dpkg 事务回归：以合成 monolithic 2.0 DEB 重现同一头文件所有权（不冒充真实 2.0 二进制），同时预置未配置的 CSDR/OpenWebRX，检查迁移、配置保持及重复安装。新 CI 结果待确认；本次不改台站、不合并 master。
 - 3230906 的 [600/3600 秒整机压力测试](https://github.com/Iu-yang1/OpenWebRX-Advanced/actions/runs/49250396549) 均已通过。
+
+## Test7.1 实机 DSP 反馈
+- 用户确认频谱/瀑布、HTTPS、WebGL/Canvas、模拟模式、FT8/FT4、CW Skimmer、多客户端及插件正常。DRM/JS8 无信号暂缓。
+- Hardware AGC 触发 Magic Key 拒绝：原权限机制保留，新增不持久化的密码输入；不声称硬件读回。Digital AGC 仅确认 native profile 选择，实际增益动态仍待验证。
+- 将 NR 从无文字图标移到明确的 Interference DSP 面板，显示阈值与实际链路状态。修正同采样率 int16 音频经 NR/notch 转为 float 后缺少返回 int16 的路径。
+- 新增按需、每两秒的 DSP 状态读取，报告 IF NB 实际处理/置零采样计数、音频 notch 处理计数、ANF 锁定频率及 mono 支持状态。计数是算法活动证据，不等于信噪比改善。
+- 原 NB/ANF 算法和插件不替换；新增真实 RF/复杂干扰性能、数字 AGC 增益回读、RF/IF 硬件读回、多种 DSP 算法与立体声支持仍待进一步实现和验收。

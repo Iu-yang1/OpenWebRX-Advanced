@@ -71,3 +71,37 @@ test('DRM receiver status uses the Dream enum rather than boolean semantics', ()
     for (const status of [0, 1, 2, -1, undefined]) f.call(panel, 'msc', status);
     assert.deepEqual(values, [['msc',1],['msc',-1],['msc',-1],['msc',0],['msc',0]]);
 });
+
+test('DSP controls send NR parameters and shared hardware key without storing it', () => {
+    const fields = new Map();
+    const sent = [];
+    const saved = [];
+    const c = load('htdocs/lib/UI.js', {
+        $: selector => ({
+            val(value) { if (arguments.length) { fields.set(selector, value); return this; } return fields.get(selector); },
+            prop(name, value) { fields.set(selector + name, value); return this; },
+            attr() { return this; },
+            text(value) { fields.set(selector + 'text', value); return this; }
+        }),
+        LS: {save: (k, v) => saved.push([k, v])},
+        ws: {readyState: 1, send: message => sent.push(JSON.parse(message))},
+        WebSocket: {OPEN: 1}
+    });
+    c.UI.setNR(-5);
+    c.UI.toggleNR(true);
+    assert.equal(fields.get('#openwebrx-nr-enabledchecked'), true);
+    assert.equal(fields.get('#openwebrx-nr-valuetext'), '-5 dB');
+    assert.deepEqual(sent.at(-1).params, {nr_enabled: true, nr_threshold: -5});
+    c.UI.hardwareGainSupported = c.UI.hardwareGainAllowed = true;
+    c.UI.getDemodulatorPanel = () => ({getMagicKey: () => 'url-key'});
+    fields.set('#openwebrx-gain-key', 'entered-key');
+    c.UI.setHardwareGain('rf_gain', 'auto');
+    assert.deepEqual(sent.at(-1), {type: 'sethardwaregain', params: {name: 'rf_gain', value: 'auto', key: 'entered-key'}});
+    assert.ok(!saved.some(([, value]) => value === 'entered-key'));
+    c.UI.updateInterferenceState({
+        nr: {active: true, threshold_db: -5},
+        nb: {active: true, samples: 1000, blanked: 12},
+        notch: {active: true, samples: 12000, auto: true, auto_frequency: 1000}
+    });
+    assert.match(fields.get('#openwebrx-interference-statustext'), /12\/1000.*1000\.0 Hz/);
+});

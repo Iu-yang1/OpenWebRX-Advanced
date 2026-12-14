@@ -360,6 +360,11 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
                     else:
                         self.send({"type": "hardwaregain", "value": {"accepted": False, "reason": ("Unsupported SDR source" if self.sdr is None or not hasattr(self.sdr, "setRuntimeGain") else "Hardware gain disabled in receiver settings" if not self.stack["allow_hardware_gain_changes"] else "Magic Key required or incorrect")}})
 
+                elif message["type"] == "dspstatus":
+                    with self.dspLock:
+                        if self.dsp is not None:
+                            self.send({"type": "dspstatus", "value": self.dsp.getInterferenceState()})
+
                 elif message["type"] == "connectionproperties":
                     if "params" in message:
                         self.connectionProperties.update(message["params"])

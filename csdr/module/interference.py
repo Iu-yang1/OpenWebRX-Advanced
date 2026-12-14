@@ -111,6 +111,14 @@ class InterferenceModule(Module):
         self.worker = None
         self.halt = threading.Event()
         self.engine = AudioNotches(rate) if format == Format.FLOAT else None
+        self.samples_processed = 0
+        self.samples_blanked = 0
+        self.detected_frequency = None
+
+    def getStats(self):
+        with self.lock:
+            return {"samples": self.samples_processed, "blanked": self.samples_blanked,
+                    "auto_frequency": self.detected_frequency}
 
     def getInputFormat(self):
         return self.format
@@ -171,11 +179,20 @@ class InterferenceModule(Module):
                 samples = np.frombuffer(data, dtype=dtype).copy()
                 with self.lock:
                     config = self.config
+                blanked = 0
+                frequency = None
                 if self.engine is None:
                     output = blank_impulses(samples, config["threshold_db"]) if config["enabled"] else samples
+                    if config["enabled"]:
+                        blanked = int(np.count_nonzero((samples != 0) & (output == 0)))
                 else:
                     self.engine.configure(config["frequencies"], config["auto"], config["width"])
                     output = self.engine.process(samples)
+                    frequency = self.engine.auto_frequency
+                with self.lock:
+                    self.samples_processed += len(samples)
+                    self.samples_blanked += blanked
+                    self.detected_frequency = frequency
                 for start in range(0, len(output), 4096):
                     payload = output[start:start+4096].tobytes()
                     while not self.halt.is_set():

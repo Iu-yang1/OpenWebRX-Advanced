@@ -290,10 +290,6 @@
                             <input title="Waterfall minimum level" id="openwebrx-waterfall-color-min" class="openwebrx-panel-slider" type="range" min="-200" max="100" value="50" step="1" onchange="Waterfall.updateColors(0);">
                         </div>
                         <div class="openwebrx-panel-line">
-                            <div title="Noise reduction on/off" class="openwebrx-nr-toggle openwebrx-button openwebrx-slider-button" onclick="UI.toggleNR();">
-                                <svg viewBox="0 0 80 80"><use xlink:href="static/gfx/svg-defs.svg#noise-reduce"></use></svg>
-                            </div>
-                            <input title="Noise reduction level" disabled id="openwebrx-panel-nr" class="openwebrx-panel-slider" type="range" min="-20" max="20" value="0" step="1" onchange="UI.setNR(this.value)" oninput="UI.setNR(this.value)">
                             <div title="Set waterfall colors to default" id="openwebrx-waterfall-colors-default" class="openwebrx-button openwebrx-slider-button" onclick="Waterfall.setDefaultRange();">
                                 <svg viewBox="0 0 80 80"><use xlink:href="static/gfx/svg-defs.svg#waterfall-default"></use></svg>
                             </div>
@@ -318,6 +314,10 @@
                         <div id="openwebrx-agc-status" class="advanced-control-status">Waiting for AGC profiles</div>
                         <div id="openwebrx-hardware-gain">
                             <div class="advanced-gain-row">
+                                <label for="openwebrx-gain-key">Magic key (if configured)</label>
+                                <input id="openwebrx-gain-key" type="password" autocomplete="off" title="Shared SDR gain authorization; not saved">
+                            </div>
+                            <div class="advanced-gain-row">
                                 <label for="openwebrx-rf-state">RF / LNA state</label>
                                 <input id="openwebrx-rf-state" type="number" min="0" max="27" step="1" value="0">
                                 <button onclick="UI.setHardwareGain('rfgain_sel', document.getElementById('openwebrx-rf-state').value)">Apply</button>
@@ -336,8 +336,14 @@
                             <div id="openwebrx-gain-status" class="advanced-control-status" aria-live="polite">Waiting for SDR capabilities</div>
                         </div>
                     </div>
-                    <div id="openwebrx-section-interference" class="openwebrx-section-divider" onclick="UI.toggleSection(this);">&blacktriangle;&nbsp;Interference DSP (NB / ANF / Notch)</div>
+                    <div id="openwebrx-section-interference" class="openwebrx-section-divider" onclick="UI.toggleSection(this);">&blacktriangle;&nbsp;Interference DSP (NR / NB / ANF / Notch)</div>
                     <div class="openwebrx-section advanced-receiver-section closed">
+                        <div class="advanced-gain-row">
+                            <label><input type="checkbox" id="openwebrx-nr-enabled" class="openwebrx-nr-toggle" onchange="UI.toggleNR(this.checked)"> Audio NR</label>
+                            <input title="Noise reduction level" disabled id="openwebrx-panel-nr" class="openwebrx-panel-slider" type="range" min="-20" max="20" value="0" step="1" onchange="UI.setNR(this.value)">
+                            <output id="openwebrx-nr-value">0 dB</output>
+                        </div>
+                        <div id="openwebrx-nr-status" class="advanced-control-status" aria-live="polite">Waiting for DSP</div>
                         <div class="openwebrx-panel-line">
                             <label><input type="checkbox" id="openwebrx-nb" onchange="UI.setInterference()"> IF NB</label>
                             <input type="number" title="Blanking threshold above median magnitude (dB)" id="openwebrx-nb-threshold" min="3" max="60" value="20" onchange="UI.setInterference()">

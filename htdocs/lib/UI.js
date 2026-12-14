@@ -26,7 +26,7 @@ UI.sections = {
     'modes'   : true,
     'controls': true,
     'gain': true,
-    'interference': false,
+    'interference': true,
     'settings': false,
     'display' : true
 };
@@ -323,12 +323,14 @@ UI.loadBandpass = function(mode) {
 // Set noise reduction threshold in decibels.
 UI.setNR = function(x) {
     x = Math.round(parseFloat(x));
-    if (this.nrThreshold != x) {
-        this.nrThreshold = x;
-        LS.save('nr_threshold', x);
-        $('#openwebrx-panel-nr').attr('title', 'Noise reduction level (' + x + ' dB)').val(x);
-        this.updateNR();
-    }
+    if (!Number.isFinite(x)) return;
+    x = Math.max(-20, Math.min(20, x));
+    const changed = this.nrThreshold !== x;
+    this.nrThreshold = x;
+    LS.save('nr_threshold', x);
+    $('#openwebrx-panel-nr').attr('title', 'Noise reduction level (' + x + ' dB)').val(x);
+    $('#openwebrx-nr-value').text(x + ' dB');
+    if (changed) this.updateNR();
 };
 
 // Toggle noise reduction function.
@@ -340,11 +342,13 @@ UI.toggleNR = function(on) {
 
     LS.save('nr_enabled', this.nrEnabled);
     $nrPanel.prop('disabled', !this.nrEnabled);
+    $('#openwebrx-nr-enabled').prop('checked', this.nrEnabled);
     this.updateNR();
 }
 
 // Send changed noise reduction parameters to the server.
 UI.updateNR = function() {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
     ws.send(JSON.stringify({
         'type': 'connectionproperties',
         'params': {
@@ -703,7 +707,7 @@ UI.setAgcProfile = function(profile) {
 
 UI.updateAgcState = function(state) {
     $("#openwebrx-agc-status").text(state.supported ?
-        "DSP applied: " + state.applied :
+        "Native profile selected: " + state.applied + " (audio AGC; not RF gain)" :
         "Saved for AM / SAM / SSB / CW / NFM; current demodulator has no adjustable AGC");
 };
 
@@ -740,7 +744,8 @@ UI.setHardwareGain = function(name, value) {
     if (!this.hardwareGainSupported || !this.hardwareGainAllowed || !ws || ws.readyState !== WebSocket.OPEN) return;
     const panel = this.getDemodulatorPanel();
     ws.send(JSON.stringify({type: "sethardwaregain", params: {
-        name, value: value === "auto" ? value : Number(value), key: panel.getMagicKey()
+        name, value: value === "auto" ? value : Number(value),
+        key: $("#openwebrx-gain-key").val() || panel.getMagicKey()
     }}));
     $("#openwebrx-gain-status").text("Sending request...");
 };
@@ -773,6 +778,28 @@ UI.setInterference = function() {
     LS.save("interference", JSON.stringify(value));
     if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({type:"connectionproperties", params:{interference:value}}));
-        $("#openwebrx-interference-status").text("Requested; ANF/manual notch apply to mono audio only.");
+        $("#openwebrx-interference-status").text("Waiting for DSP status…");
+    }
+};
+
+UI.updateInterferenceState = function(state) {
+    const nr = state.nr;
+    $("#openwebrx-nr-status").text(nr.active ? "NR active · threshold " + nr.threshold_db + " dB" :
+        (nr.requested && !nr.supported ? "NR requested; mono audio only" :
+        (nr.requested ? "NR requested; not active" : "NR off")));
+    const nb = state.nb, notch = state.notch;
+    const nbText = nb.active ? "IF NB: " + nb.blanked + "/" + nb.samples + " samples blanked" :
+        (nb.requested ? "IF NB requested; not active" : "IF NB off");
+    let notchText = notch.active ? "Audio notch: " + notch.samples + " samples processed" :
+        (notch.requested ? (notch.supported ? "Audio notch requested; not active" : "Audio notch: mono audio only") : "Audio notch off");
+    if (notch.active && notch.auto) {
+        notchText += notch.auto_frequency == null ? " · ANF searching" : " · ANF locked " + notch.auto_frequency.toFixed(1) + " Hz";
+    }
+    $("#openwebrx-interference-status").text(nbText + " · " + notchText);
+};
+UI.requestInterferenceState = function() {
+    if (ws && ws.readyState === WebSocket.OPEN &&
+            !$("#openwebrx-section-interference").next().hasClass("closed")) {
+        ws.send(JSON.stringify({type:"dspstatus"}));
     }
 };

@@ -126,8 +126,9 @@ class Converter(Chain):
                     Limit(Format.FLOAT),
                     Convert(Format.FLOAT, Format.SHORT)
                 ]
-            elif format != Format.SHORT:
-                workers += [Convert(format, Format.SHORT)]
+            elif format != Format.SHORT or nrEnabled or notch_enabled:
+                # Optional audio DSP runs in float even for same-rate int16 input.
+                workers += [Convert(Format.FLOAT if nrEnabled or notch_enabled else format, Format.SHORT)]
         if not workers:
             workers.append(PcmPassthrough(format))
         super().__init__(workers)
