@@ -238,3 +238,26 @@ class PropertyStackTest(TestCase):
         ps.wire(mock.method)
         del high_pm["testkey"]
         mock.method.assert_called_once_with({"testkey": "lowvalue"})
+
+
+    def testRepeatedClientStackCloseReleasesSharedLayers(self):
+        import gc
+        import weakref
+        shared = PropertyLayer(testkey="before")
+        references = []
+        for _ in range(100):
+            stack = PropertyStack()
+            stack.addLayer(0, shared.filter("testkey"))
+            stack.addLayer(1, shared)
+            callback = Mock()
+            sub = stack.wire(callback)
+            references.append(weakref.ref(stack))
+            sub.cancel()
+            stack.close()
+            stack.close()
+            del sub, stack
+        gc.collect()
+        self.assertEqual(len(shared.subscribers), 0)
+        self.assertTrue(all(reference() is None for reference in references))
+        shared["testkey"] = "after"
+        callback.assert_not_called()

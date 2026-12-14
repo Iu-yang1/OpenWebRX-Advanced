@@ -145,6 +145,7 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
         super().__init__(conn)
 
         self.dsp = None
+        self.stack = None
         self.dspLock = threading.RLock()
         self.sdr = None
         self.configSubs = []
@@ -476,6 +477,9 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
         if self.bookmarkSub is not None:
             self.bookmarkSub.cancel()
             self.bookmarkSub = None
+        if self.stack is not None:
+            self.stack.close()
+            self.stack = None
         super().close(error)
 
     def stopDsp(self):

@@ -160,7 +160,26 @@ class PropertyFilter(PropertyManager):
         super().__init__()
         self.pm = pm
         self._filter = filter
-        self.pm.wire(self.receiveEvent)
+        self._upstream_subscription = None
+
+    def _subscribe_upstream(self):
+        if self._upstream_subscription is None:
+            self._upstream_subscription = self.pm.wire(self.receiveEvent)
+
+    def wire(self, callback):
+        self._subscribe_upstream()
+        return super().wire(callback)
+
+    def wireProperty(self, name, callback):
+        self._subscribe_upstream()
+        return super().wireProperty(name, callback)
+
+    def unwire(self, sub):
+        super().unwire(sub)
+        if not self.subscribers and self._upstream_subscription is not None:
+            self._upstream_subscription.cancel()
+            self._upstream_subscription = None
+        return self
 
     def receiveEvent(self, changes):
         changesToForward = {name: value for name, value in changes.items() if self._filter.apply(name)}
@@ -274,6 +293,13 @@ class PropertyStack(PropertyManager):
     def __init__(self):
         super().__init__()
         self.layers = []
+
+    def close(self):
+        """Detach all upstream layers without emitting teardown notifications."""
+        self.subscribers.clear()
+        for layer in self.layers:
+            layer["sub"].cancel()
+        self.layers.clear()
 
     def addLayer(self, priority: int, pm: PropertyManager):
         """

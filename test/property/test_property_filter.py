@@ -80,3 +80,36 @@ class PropertyFilterTest(TestCase):
         pf.wire(mock.method)
         del pf["testkey"]
         mock.method.assert_called_once_with({"testkey": PropertyDeleted})
+
+
+    def testUpstreamSubscriptionFollowsListenerLifetime(self):
+        pm = PropertyLayer(testkey="initial")
+        filtered = pm.filter("testkey")
+        self.assertEqual(len(pm.subscribers), 0)
+        callback = Mock()
+        first = filtered.wire(callback)
+        second = filtered.wireProperty("testkey", callback)
+        self.assertEqual(len(pm.subscribers), 1)
+        first.cancel()
+        self.assertEqual(len(pm.subscribers), 1)
+        second.cancel()
+        self.assertEqual(len(pm.subscribers), 0)
+        callback.reset_mock()
+        pm["testkey"] = "new"
+        callback.assert_not_called()
+        third = filtered.wireProperty("testkey", callback)
+        callback.assert_called_once_with("new")
+        third.cancel()
+
+    def testDisconnectedFilterIsCollectable(self):
+        import gc
+        import weakref
+        pm = PropertyLayer(testkey="initial")
+        filtered = pm.filter("testkey")
+        subscription = filtered.wire(Mock())
+        reference = weakref.ref(filtered)
+        subscription.cancel()
+        del subscription, filtered
+        gc.collect()
+        self.assertIsNone(reference())
+        self.assertEqual(len(pm.subscribers), 0)

@@ -6,6 +6,7 @@ from pathlib import Path
 import signal
 import socket
 import struct
+from statistics import median
 import subprocess
 import sys
 import tempfile
@@ -56,6 +57,11 @@ def proc_stats(pid):
     metrics = {line.split(":")[0]: int(line.split()[1])
                for line in status.splitlines() if line.startswith(("VmRSS:", "Threads:"))}
     metrics["fds"] = len(list(Path(f"/proc/{pid}/fd").iterdir()))
+    # PSS avoids double-counting aliased shared ring-buffer mappings in RSS.
+    memory = Path(f"/proc/{pid}/smaps_rollup").read_text()
+    metrics.update({line.split(":")[0]: int(line.split()[1])
+                    for line in memory.splitlines()
+                    if line.startswith(("Pss:", "Private_Dirty:", "Anonymous:"))})
     return metrics
 
 
@@ -207,6 +213,17 @@ def main():
                 result["memory_kib"] = {"peak": max(rss + [after["VmRSS"]]),
                                         "retained_delta": after["VmRSS"] - before["VmRSS"],
                                         "second_half_delta": rss[-1] - rss[len(rss)//2]}
+                pss = [sample["Pss"] for sample in result["client_results"]["resource_samples"]]
+                result["memory_kib"]["pss_retained_delta"] = after["Pss"] - before["Pss"]
+                if duration >= 600 and len(pss) >= 12:
+                    window = max(3, len(pss)//8)
+                    midpoint = len(pss)//2
+                    growth = median(pss[-window:]) - median(pss[midpoint:midpoint+window])
+                    result["memory_kib"]["steady_pss_growth"] = growth
+                    # Catch the observed sustained growth without counting initial
+                    # receiver startup allocations against the steady-state budget.
+                    if growth > 32 * 1024:
+                        raise AssertionError(f"Persistent PSS growth: {growth} KiB")
                 if after["fds"] > before["fds"]+8 or after["Threads"] > before["Threads"]+8:
                     raise AssertionError("Unexpected persistent FD/thread growth")
                 proc.send_signal(signal.SIGTERM)

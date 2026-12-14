@@ -987,6 +987,7 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
             sub.cancel()
         self.subscriptions = []
         self.rigControl.stop()
+        self.props.close()
 
     def setProperties(self, props):
         paired = "low_cut" in props and "high_cut" in props

@@ -2,7 +2,7 @@ name: P2 whole receiver multi-client soak
 on:
   push:
     branches: [feature/p0-p2-receiver]
-    paths: ['.github/workflows/receiver-soak.yml', 'ci/station-acceptance/receiver_soak.py', 'owrx/websocket.py']
+    paths: ['.github/workflows/receiver-soak.yml', 'ci/station-acceptance/receiver_soak.py', 'owrx/websocket.py', 'owrx/connection.py', 'owrx/dsp.py', 'owrx/property/**', 'ci/native-decoders/csdr_exec.py']
   workflow_dispatch:
     inputs:
       seconds:
@@ -18,7 +18,7 @@ jobs:
     container: ubuntu:26.04
     timeout-minutes: 120
     steps:
-      - run: apt-get update && apt-get install -y ca-certificates git
+      - run: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates git build-essential cmake pkg-config dpkg-dev debhelper dh-python python3 python3-all-dev python3-setuptools python3-packaging python3-wheel python3-numpy python3-scipy devscripts equivs libfftw3-dev libsamplerate0-dev
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
@@ -32,12 +32,10 @@ jobs:
           github-token: ${{ github.token }}
           name: openwebrx-advanced-test6-resolute-amd64-full
           path: candidate
-      - uses: actions/download-artifact@v4
-        with:
-          run-id: '49215303782'
-          github-token: ${{ github.token }}
-          name: csdr-core-hotfix-resolute-amd64
-          path: core
+      - name: Build native core from this exact checkout
+        run: |
+          python3 ci/native-decoders/build.py core-hotfix
+          mv native-dist core
       - name: Install real receiver packages and connector
         run: |
           mkdir old new
