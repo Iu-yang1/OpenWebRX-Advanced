@@ -34,3 +34,42 @@ class TestJs8Decoder(unittest.TestCase):
         self.assertFalse(FeatureDetector().has_js8())
         run.side_effect = FileNotFoundError()
         self.assertFalse(FeatureDetector().has_js8())
+
+
+    def test_recovery_preserves_original_timestamp_and_pcm(self):
+        import tempfile
+        import wave
+        from pathlib import Path
+        from owrx.js8decoder import decode_js8, split_timing_recovery
+
+        with tempfile.TemporaryDirectory() as directory:
+            audio = Path(directory) / "261214_000000.wav"
+            samples = b"\x01\x02" * 180000
+            with wave.open(str(audio), "wb") as wav:
+                wav.setparams((1, 2, 12000, 0, "NONE", "not compressed"))
+                wav.writeframes(samples)
+            message = b"123456 " + b"x" * 48
+
+            def decoder(path, mode, depth, cwd):
+                with wave.open(str(path), "rb") as wav:
+                    data = wav.readframes(wav.getnframes())
+                self.assertEqual(path.name, audio.name)
+                self.assertEqual(len(data), len(samples))
+                if path == audio:
+                    self.assertEqual(data, samples)
+                    return []
+                self.assertEqual(data[:18000], bytes(18000))
+                self.assertEqual(data[18000:], samples[:-18000])
+                return [message]
+
+            with patch("owrx.js8decoder._run_decoder", side_effect=decoder) as run:
+                lines = decode_js8(audio, "A", 3, directory)
+                self.assertEqual(run.call_count, 2)
+                self.assertEqual([split_timing_recovery(line) for line in lines], [(message, .75)])
+            with patch("owrx.js8decoder._run_decoder", return_value=[message]) as run:
+                self.assertEqual(decode_js8(audio, "A", 3, directory), [message])
+                self.assertEqual(run.call_count, 1)
+            with patch("owrx.js8decoder._run_decoder", return_value=[]) as run:
+                self.assertEqual(decode_js8(audio, "E", 3, directory), [])
+                self.assertEqual(run.call_count, 1)
+            self.assertEqual(list(Path(directory).iterdir()), [audio])

@@ -2,7 +2,7 @@ name: P0 JS8 missing-fixture diagnostic
 on:
   push:
     branches: [feature/p0-p2-receiver]
-    paths: ['ci/js8-cpp-candidate/diagnose.py', 'ci/js8-cpp-candidate/timing_recovery.py', '.github/workflows/js8-recovery.yml']
+    paths: ['ci/js8-cpp-candidate/diagnose.py', 'ci/js8-cpp-candidate/timing_recovery.py', 'owrx/js8decoder.py', 'owrx/js8.py', 'owrx/audio/**', '.github/workflows/js8-recovery.yml']
   workflow_dispatch:
 permissions:
   contents: read

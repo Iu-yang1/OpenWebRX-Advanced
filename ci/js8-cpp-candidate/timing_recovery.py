@@ -1,7 +1,6 @@
-"""Validate a single bounded JS8-A recovery pass; not enabled in production."""
+"""Validate the production JS8-A recovery implementation on pinned recordings."""
 import json
 from pathlib import Path
-import re
 import sys
 import tempfile
 import time
@@ -11,41 +10,21 @@ from scipy.io import wavfile
 from js8py import Js8
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "station-acceptance"))
-from replay import JS8, JS8_FIXTURES, fetch, run
-
-
-def decode(audio, mode, directory):
-    start = time.monotonic()
-    out = run(["owrx-js8", "-8", "-b", mode, "-d", "3", "-L", "0", "-H", "5000", str(audio)], directory)
-    counts = re.findall(r"<DecodeFinished>\s+(\d+)", out)
-    if not counts:
-        raise RuntimeError("Decoder did not emit completion marker")
-    frames = [Js8().parse_message(line) for line in out.splitlines()
-              if len(line) >= 46 and line[:6].isdigit()]
-    if len(frames) != int(counts[-1]):
-        raise AssertionError("Decoder frame/count mismatch")
-    return frames, round(time.monotonic() - start, 3)
+from replay import JS8, JS8_FIXTURES, fetch
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from owrx.js8decoder import decode_js8, split_timing_recovery
 
 
 def recover(audio, mode, root):
-    original, elapsed = decode(audio, mode, root)
-    if original or mode != "A":
-        return {"original": len(original), "recovered": 0, "seconds": elapsed,
-                "messages": [str(frame) for frame in original]}
-    rate, samples = wavfile.read(audio)
-    if rate != 12000 or samples.ndim != 1 or samples.dtype != np.int16:
-        raise ValueError("Recovery expects 12 kHz signed 16-bit mono WAV")
-    shift = int(rate * .75)
-    shifted = np.zeros_like(samples)
-    shifted[shift:] = samples[:-shift]
-    directory = root / "timing-retry"
-    directory.mkdir()
-    candidate = directory / audio.name
-    wavfile.write(candidate, rate, shifted)
-    frames, retry_elapsed = decode(candidate, mode, directory)
-    return {"original": 0, "recovered": len(frames), "seconds": elapsed + retry_elapsed,
-            "shift_seconds": .75, "messages": [str(frame) for frame in frames],
-            "corrected_dt": [float(frame.dt) - .75 for frame in frames]}
+    start = time.monotonic()
+    lines = decode_js8(audio, mode, 3, root)
+    frames = [(Js8().parse_message(raw.decode()), shift)
+              for raw, shift in map(split_timing_recovery, lines)]
+    return {"original": sum(not shift for _, shift in frames),
+            "recovered": sum(bool(shift) for _, shift in frames),
+            "seconds": round(time.monotonic() - start, 3),
+            "messages": [str(frame) for frame, _ in frames],
+            "corrected_dt": [float(frame.dt) - shift for frame, shift in frames if shift]}
 
 
 def main():
