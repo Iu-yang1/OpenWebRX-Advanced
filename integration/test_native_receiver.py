@@ -227,13 +227,21 @@ class TestNativeReceiver(unittest.TestCase):
                 self.assertIsNotNone(previous.poll())
                 self.assertIsNot(module.process, previous)
                 chunks = []
-                thread = threading.Thread(target=lambda: chunks.append(bytes(next_output.read())), daemon=True)
+                def collect():
+                    size = 0
+                    while size < len(b"decoder-test"):
+                        part = next_output.read()
+                        if part is None:
+                            return
+                        chunks.append(bytes(part))
+                        size += len(part)
+                thread = threading.Thread(target=collect, daemon=True)
                 thread.start()
                 source.write(b"decoder-test")
                 thread.join(3)
                 try:
                     self.assertFalse(thread.is_alive())
-                    self.assertEqual(chunks, [b"decoder-test"])
+                    self.assertEqual(b"".join(chunks), b"decoder-test")
                 finally:
                     next_output.stop()
                     thread.join(2)

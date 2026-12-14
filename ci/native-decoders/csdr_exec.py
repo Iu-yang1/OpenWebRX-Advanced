@@ -74,7 +74,7 @@ def port(source: Path):
             std::vector<T> toflush(flushSize);
             write(this->writePipe, toflush.data(), sizeof(T) * flushSize);""")
     replace(cpp, "    std::lock_guard<std::mutex> p_lock(this->processMutex);\n    std::lock_guard<std::mutex> c_lock(this->childMutex);", "    std::lock_guard<std::mutex> c_lock(this->childMutex);")
-    replace(cpp, "    if (child_pid == 0 || this->writePipe == -1) {", "    if (!run || child_pid == 0 || this->writePipe == -1) {")
+    replace(cpp, "    if (this->child_pid == 0 || this->writePipe == -1) {", "    if (!run || this->child_pid == 0 || this->writePipe == -1) {")
     replace(cpp, "        stopChild();\n        return false;", "        // The caller holds processMutex. Shutdown is owned by stop/restart.\n        run = false;\n        return false;")
     replace(cpp, "    size_t available = this->reader->available();\n    if (available == 0) return;", "    if (!run || this->writePipe == -1) return;\n    size_t available = this->reader->available();\n    if (available == 0) return;")
 

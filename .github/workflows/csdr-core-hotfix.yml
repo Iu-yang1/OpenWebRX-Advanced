@@ -1,0 +1,26 @@
+name: CSDR core hotfix packages
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/p0-p2-receiver]
+    paths:
+      - 'ci/native-decoders/csdr_exec.py'
+      - 'ci/native-decoders/build.py'
+      - 'integration/test_native_receiver.py'
+      - '.github/workflows/csdr-core-hotfix.yml'
+permissions:
+  contents: read
+jobs:
+  core:
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04
+    timeout-minutes: 25
+    steps:
+      - run: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates git build-essential cmake pkg-config dpkg-dev debhelper dh-python python3 python3-all-dev python3-setuptools python3-packaging python3-wheel python3-numpy python3-scipy devscripts equivs libfftw3-dev libsamplerate0-dev
+      - uses: actions/checkout@v4
+      - run: python3 ci/native-decoders/build.py core-hotfix
+      - uses: actions/upload-artifact@v4
+        with:
+          name: csdr-core-hotfix-resolute-amd64
+          path: native-dist/
+          if-no-files-found: error

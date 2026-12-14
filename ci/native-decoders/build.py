@@ -291,7 +291,7 @@ def smoke(group):
             assert shutil.which(executable), executable
         probe_stream(["dumphfdl", "--iq-file", "-", "--sample-format", "CF32", "--sample-rate", "12000", "--output", "decoded:text:file:path=-", "--utc", "--centerfreq", "0", "0"], rate=96000)
         probe_stream(["dumpvdl2", "--iq-file", "-", "--sample-format", "S16_LE", "--oversample", "1", "--output", "decoded:text:file:path=-", "--decode-fragments", "--utc"], rate=420000)
-        probe_stream(["acarsdec", "--sndfile", "/dev/stdin,subtype=6", "--output", "full:file"], rate=48000)
+        probe_stream(["acarsdec", "--sndfile", "/dev/stdin,subtype=6", "--output", "json:file"], rate=48000)
     elif group == "uat":
         executable = shutil.which("dump978")
         assert executable, "UAT executable missing"
@@ -345,13 +345,23 @@ def smoke(group):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("group", choices=[*LOCK["groups"], "system"])
+    parser.add_argument("group", choices=[*LOCK["groups"], "system", "core-hotfix"])
     args = parser.parse_args()
     validate_target()
     WORK.mkdir(exist_ok=False)
     DIST.mkdir(exist_ok=False)
     ENV.update({"DEBFULLNAME": "OpenWebRX-Advanced", "DEBEMAIL": "Iu-yang1@users.noreply.github.com"})
     report = {"target": LOCK["target"], "group": args.group, "sources": [], "packages": []}
+    if args.group == "core-hotfix":
+        for spec in LOCK["core"]:
+            report["sources"].append(spec)
+            report["packages"].extend(build(spec, core=False))
+        run("/usr/bin/python3", "-m", "unittest", "discover", "-s", "integration",
+            "-p", "test_native_receiver.py", "-v", cwd=ROOT)
+        report["smoke"] = "passed"
+        (DIST / "build-report.json").write_text(json.dumps(report, indent=2) + "\n")
+        (DIST / "SHA256SUMS").write_text("".join(hashlib.sha256(p.read_bytes()).hexdigest() + "  " + p.name + "\n" for p in sorted(DIST.iterdir()) if p.is_file()))
+        return
     if args.group == "system":
         # Fetch the actual distribution binaries so the user transfers one archive.
         for package in LOCK["systemPackages"]:

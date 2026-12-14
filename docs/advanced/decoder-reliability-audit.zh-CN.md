@@ -87,3 +87,5 @@ Station Rafael real xHE replay matches CI; live CNR-1 stdout 960,000 int16 sampl
 ## P0 进程与功能探测修复
 
 CSDR 固定源码通过 csdr_exec.py 修补 argv 越界、pipe/fork 失败回收、非阻塞背压、EOF/EINTR 处理及退出时读线程和描述符顺序，原生 CI 使用相同补丁。PopenModule 使用独立进程代际、重绑时回收旧进程与线程、按 PCM 格式对齐输出，M17 元数据线程纳入回收，WAV 头先于输入泵写入。ACARS feature 读取完整有界 stdout/stderr，不再阻塞 readline。增加原生 cat 重绑和 argv 长/空参数测试，ACARS 探测测试。当前未发布 CSDR 安装包；JS8 真实 CLI、安装迁移、全模式真实回放仍待完成。
+
+P0 独立核心安装包：增加 core-hotfix 构建目标，输出成套 0.18.45+advanced.resolute1 CSDR 与 Python 绑定 DEB、源码、校验值；在 Ubuntu 26.04 原生安装后运行 integration 测试，避免在普通解码器 ABI fixture 中误发包。ACARS smoke 使用生产 JSON 参数；不代表已收到有效 ACARS 消息。JS8 仍须核对真实 CLI。
