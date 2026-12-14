@@ -62,6 +62,7 @@ jobs:
           python -m pip install numpy scipy setuptools wheel
       - name: Build pinned CSDR and PyCSDR
         run: |
+          python ci/native-decoders/csdr_exec.py vendor/csdr
           cmake -S vendor/csdr -B vendor/csdr/build -DCMAKE_BUILD_TYPE=Release
           cmake --build vendor/csdr/build -j2
           sudo cmake --install vendor/csdr/build

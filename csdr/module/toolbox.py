@@ -35,10 +35,8 @@ class WavFileModule(PopenModule):
     def getInputFormat(self) -> Format:
         return Format.SHORT
 
-    def start(self):
-        # Create process and pumps
-        super().start()
-        # Created simulated .WAV file header
+    def _prepareProcess(self, process):
+        # Write the WAV header before the PCM pump can write any samples.
         byteRate = (self.sampleRate * 16 * 1) >> 3
         header = bytearray(44)
         header[0:3]   = b"RIFF"
@@ -61,7 +59,8 @@ class WavFileModule(PopenModule):
         header[36:39] = b"data"
         header[40:43] = bytes([0, 0xFF, 0xFF, 0xFF])
         # Send .WAV file header to the process
-        self.process.stdin.write(header)
+        process.stdin.write(header)
+        process.stdin.flush()
 
 
 class CwSkimmerModule(ExecModule):

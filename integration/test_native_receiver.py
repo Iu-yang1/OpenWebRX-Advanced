@@ -6,6 +6,8 @@ from unittest.mock import Mock
 import numpy as np
 from pycsdr.modules import Buffer, Agc, ExecModule
 from csdr.chain import Chain
+from csdr.module import PopenModule
+import sys
 from pycsdr.types import Format, AgcProfile
 from csdr.module.interference import AudioNotches, InterferenceModule, blank_impulses
 from csdr.chain.analog import Am, NFm, Ssb
@@ -199,6 +201,55 @@ class TestNativeReceiver(unittest.TestCase):
                     payload = result.tobytes()
                     self.assertTrue(payload.startswith(b"SYNC"))
                     self.assertGreater(len(set(payload[12:])), 8)
+
+    def test_popen_rebind_and_reap(self):
+        class Echo(PopenModule):
+            def getInputFormat(self): return Format.CHAR
+            def getOutputFormat(self): return Format.CHAR
+            def getCommand(self): return ["cat"]
+
+        module = Echo()
+        source, sink = Buffer(Format.CHAR), Buffer(Format.CHAR)
+        reader = source.getReader()
+        output = sink.getReader()
+        try:
+            module.setReader(reader)
+            module.setWriter(sink)
+            first = module.process
+            module.setReader(reader)
+            module.setWriter(sink)
+            self.assertIs(module.process, first)
+            for i in range(3):
+                next_sink = Buffer(Format.CHAR)
+                next_output = next_sink.getReader()
+                previous = module.process
+                module.setWriter(next_sink)
+                self.assertIsNotNone(previous.poll())
+                self.assertIsNot(module.process, previous)
+                chunks = []
+                thread = threading.Thread(target=lambda: chunks.append(bytes(next_output.read())), daemon=True)
+                thread.start()
+                source.write(b"decoder-test")
+                thread.join(3)
+                try:
+                    self.assertFalse(thread.is_alive())
+                    self.assertEqual(chunks, [b"decoder-test"])
+                finally:
+                    next_output.stop()
+                    thread.join(2)
+            final = module.process
+        finally:
+            output.stop()
+            module.stop()
+        self.assertIsNotNone(final.poll())
+        self.assertEqual(module._workers, [])
+
+    def test_exec_argument_vector(self):
+        samples = np.arange(4096, dtype=np.int16)
+        cmd = [sys.executable, "-c", "import sys; assert sys.argv[1:]==['', 'a b', 'z'*4096]; sys.stdout.buffer.write(sys.stdin.buffer.read(8192)); sys.stdout.buffer.flush()", "", "a b", "z"*4096]
+        chain = ExecModule(Format.SHORT, Format.SHORT, cmd)
+        result = transfer(chain, Format.SHORT, samples, np.int16)
+        np.testing.assert_array_equal(result, samples)
 
     def test_native_fft_format_switch(self):
         chain = FftChain(48000,1024,0,30,"none")

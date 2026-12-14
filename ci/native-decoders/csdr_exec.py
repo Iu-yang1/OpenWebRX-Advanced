@@ -1,0 +1,83 @@
+"""Targeted fixes to the pinned CSDR external-process bridge."""
+from pathlib import Path
+
+def replace(path, old, new):
+    text = path.read_text()
+    if text.count(old) != 1:
+        raise RuntimeError(f"{path}: expected one anchor: {old!r}")
+    path.write_text(text.replace(old, new, 1))
+
+def port(source: Path):
+    cpp = source / "src/lib/exec.cpp"
+    h = source / "include/exec.hpp"
+    replace(h, "#include <vector>", "#include <vector>\n#include <atomic>")
+    replace(h, "            bool run = true;", "            std::atomic<bool> run{true};")
+    replace(cpp, "    char* c_args[s];", """    if (s == 0) throw std::invalid_argument("ExecModule requires a command");
+    std::vector<char*> c_args(s + 1, nullptr);""")
+    replace(cpp, "execvp(c_args[0], c_args)", "execvp(c_args[0], c_args.data())")
+    replace(cpp, "    pipe(readPipes);\n    int writePipes[2];\n    pipe(writePipes);", """    if (pipe2(readPipes, O_CLOEXEC) != 0)
+        throw std::runtime_error("could not create child output pipe");
+    int writePipes[2];
+    if (pipe2(writePipes, O_CLOEXEC) != 0) {
+        close(readPipes[0]); close(readPipes[1]);
+        throw std::runtime_error("could not create child input pipe");
+    }
+    readOffset = writeOffset = 0;
+    run = true;""")
+    replace(cpp, "        case -1:\n            throw std::runtime_error(\"could not fork\");", """        case -1:
+            close(readPipes[0]); close(readPipes[1]);
+            close(writePipes[0]); close(writePipes[1]);
+            child_pid = 0;
+            throw std::runtime_error("could not fork");""")
+    replace(cpp, "            exit(-1);", "            _exit(127);")
+    replace(cpp, "int rc = poll(&pfd, 1, 10000);", "int rc = poll(&pfd, 1, 100);")
+    replace(cpp, """        if (rc == -1) {
+            std::cerr << "ExecModule: poll() failed: " << strerror(errno) << "\\n";
+            return;
+        }
+        if (pfd.revents & POLLERR)""", """        if (rc == -1) {
+            if (errno == EINTR) continue;
+            std::cerr << "ExecModule: poll() failed: " << strerror(errno) << "\\n";
+            break;
+        }
+        if ((pfd.revents & (POLLHUP | POLLNVAL)) && !(pfd.revents & POLLIN)) break;
+        if (pfd.revents & POLLERR)""")
+    replace(cpp, """            std::lock_guard<std::mutex> lock(this->processMutex);
+            available = this->writer->writeable();
+            if (available == 0) {
+                std::cerr << "ExecModule: writer cannot accept data. Stopping readLoop";
+                run = false;
+            } else {""", """            std::unique_lock<std::mutex> lock(this->processMutex);
+            available = this->writer == nullptr ? 0 : this->writer->writeable();
+            if (available == 0) {
+                // A temporarily full/detached writer is backpressure, not EOF.
+                lock.unlock();
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            } else {""")
+    replace(cpp, """                    if (errno != EAGAIN) {
+                        run = false;
+                    }""", """                    if (read_bytes == 0 || (errno != EAGAIN && errno != EINTR)) {
+                        run = false;
+                    }""")
+    replace(cpp, "    }\n    closePipes();\n}\n\ntemplate <typename T, typename U>\nvoid ExecModule<T, U>::closePipes()", "    }\n    run = false;\n}\n\ntemplate <typename T, typename U>\nvoid ExecModule<T, U>::closePipes()")
+    replace(cpp, "        // this probably has no effect\n        closePipes();", """        // Join the output pump before closing its descriptors.
+        if (readThread != nullptr) {
+            readThread->join();
+            delete readThread;
+            readThread = nullptr;
+        }
+        {
+            std::lock_guard<std::mutex> ioLock(this->processMutex);
+            closePipes();
+        }""")
+    replace(cpp, "            fcntl(this->writePipe, F_SETFL, fcntl(this->writePipe, F_GETFL) & ~O_NONBLOCK);\n            T toflush[flushSize] = {0};\n            write(this->writePipe, &toflush, sizeof(T) * flushSize);", """            // Preserve the best-effort flush without blocking shutdown on a full pipe.
+            std::vector<T> toflush(flushSize);
+            write(this->writePipe, toflush.data(), sizeof(T) * flushSize);""")
+    replace(cpp, "    std::lock_guard<std::mutex> p_lock(this->processMutex);\n    std::lock_guard<std::mutex> c_lock(this->childMutex);", "    std::lock_guard<std::mutex> c_lock(this->childMutex);")
+    replace(cpp, "    if (child_pid == 0 || this->writePipe == -1) {", "    if (!run || child_pid == 0 || this->writePipe == -1) {")
+    replace(cpp, "        stopChild();\n        return false;", "        // The caller holds processMutex. Shutdown is owned by stop/restart.\n        run = false;\n        return false;")
+    replace(cpp, "    size_t available = this->reader->available();\n    if (available == 0) return;", "    if (!run || this->writePipe == -1) return;\n    size_t available = this->reader->available();\n    if (available == 0) return;")
+
+if __name__ == "__main__":
+    import sys
+    port(Path(sys.argv[1]))

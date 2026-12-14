@@ -16,6 +16,7 @@ import urllib.request
 from compat import port_dump978, replace_required, port_dump1090, port_digiham
 from stream_probe import probe_stream, probe_nrsc5, probe_codecserver
 from extra_recipes import prepare_extra_recipe
+from csdr_exec import port as port_csdr_exec
 from dream_audio import port_dream_audio
 from dream_xhe import port_xhe_framing
 from dream_pcm_probe import port_dream_pcm_probe, RESAMPLER_TEST
@@ -86,6 +87,7 @@ def adapt(name, source, core):
         version = run("dpkg-parsechangelog", "-SVersion", cwd=source, capture=True).strip()
         assert version == LOCK["target"]["csdr"], (name, version)
     if name == "csdr":
+        port_csdr_exec(source)
         data = data.replace("Build-Depends:", "Build-Depends: cmake, pkg-config,")
     if name in ("dumpvdl2", "dumphfdl"):
         data = data.replace("Build-Depends:", "Build-Depends: libglib2.0-dev,")

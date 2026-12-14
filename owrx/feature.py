@@ -848,21 +848,17 @@ class FeatureDetector(object):
             return False
 
     def _has_acarsdec_version(self, required_version):
-        acarsdec_version_regex = re.compile(r"^Acarsdec\S*\s+v?(\S+)\s+Copyright")
+        # Some builds emit the banner on stdout or after dependency diagnostics.
+        pattern = re.compile(r"(?mi)^\s*Acarsdec\S*\s+v?(\d+(?:\.\d+)*(?:[-+][^\s]+)?)\s+Copyright")
         try:
-            process = subprocess.Popen(["acarsdec"], stderr=subprocess.PIPE)
-            matches = None
-            for x in range(3):
-                matches = acarsdec_version_regex.match(process.stderr.readline().decode())
-                if matches is not None:
-                    break
-            process.wait(1)
-            if matches is None:
-                return False
-            else:
-                version = LooseVersion(matches.group(1))
-                return version >= required_version
-        except Exception as e:
+            result = subprocess.run(["acarsdec"], stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                    text=True, errors="replace", timeout=3)
+            match = pattern.search(result.stdout)
+            return (result.returncode >= 0 and result.returncode not in (126, 127)
+                    and match is not None
+                    and LooseVersion(match.group(1)) >= required_version)
+        except (OSError, subprocess.TimeoutExpired, ValueError):
             return False
 
     def has_acarsdec(self):
