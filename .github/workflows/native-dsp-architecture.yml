@@ -30,8 +30,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install build and test dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y g++ make autoconf automake libtool python3-numpy python3-scipy
+          sudo apt-get -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y g++ make autoconf automake libtool python3-numpy python3-scipy
       - name: Build portable IQ kernel and pinned RNNoise
         run: |
           c++ -O3 -std=c++11 -fPIC -shared -ffp-contract=off native/dsp/kernels.cpp -o /tmp/libowrx_dsp.so

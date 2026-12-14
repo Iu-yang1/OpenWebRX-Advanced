@@ -57,8 +57,8 @@ jobs:
           path: vendor/pycsdr
       - name: Native dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake pkg-config libfftw3-dev libsamplerate0-dev
+          sudo apt-get -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          sudo apt-get -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y cmake pkg-config libfftw3-dev libsamplerate0-dev
           python -m pip install numpy scipy setuptools wheel
       - name: Build pinned CSDR and PyCSDR
         run: |
