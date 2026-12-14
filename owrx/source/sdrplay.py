@@ -18,6 +18,8 @@ class SdrplaySource(SoapyConnectorSource):
         with self.modificationLock:
             if name == "rfgain_sel" and type(value) is int and 0 <= value <= 27:
                 command = {"settings": "rfgain_sel={}".format(value)}
+            elif name == "agc_setpoint" and type(value) is int and -60 <= value <= 0:
+                command = {"settings": "agc_setpoint={}".format(value)}
             elif name == "rf_gain" and (value == "auto" or type(value) is int and 20 <= value <= 59):
                 command = {"rf_gain": "auto" if value == "auto" else "IFGR={}".format(value)}
             else:

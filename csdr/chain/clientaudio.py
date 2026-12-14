@@ -4,6 +4,7 @@ import threading
 import logging
 from pycsdr.modules import AudioResampler, Convert, AdpcmEncoder, Limit, NoiseFilter
 from pycsdr.types import Format
+from owrx.advanced_dsp import DEFAULT_AUDIO, audio_enabled
 
 
 def isStereo(format: Format):
@@ -90,28 +91,36 @@ class PcmPassthrough(Module):
 
 
 class Converter(Chain):
-    def __init__(self, format: Format, inputRate: int, clientRate: int, nrEnabled: bool, nrThreshold: int, notches=None):
+    def __init__(self, format: Format, inputRate: int, clientRate: int, nrEnabled: bool, nrThreshold: int, notches=None, enhancement=None):
         workers = []
         self.nr = None
         self.notches = None
+        self.enhancement = None
+        enhanced = bool(enhancement and audio_enabled(enhancement))
         notch_enabled = bool(notches and (notches['auto'] or notches['frequencies']))
         if isStereo(format):
             # we only have an audio resampler for complex float ATM,
             # so if we need to resample, we need to convert
-            if inputRate != clientRate and format != Format.COMPLEX_FLOAT:
+            if (inputRate != clientRate or enhanced) and format != Format.COMPLEX_FLOAT:
                 workers += [Convert(format, Format.COMPLEX_FLOAT)]
+            if enhanced:
+                from csdr.module.interference import EnhancementModule
+                self.enhancement = EnhancementModule(Format.COMPLEX_FLOAT, inputRate, enhancement, "audio")
+                workers.append(self.enhancement)
             if inputRate != clientRate:
                 workers += [
                     AudioResampler(Format.COMPLEX_FLOAT, inputRate, clientRate),
                     Limit(Format.COMPLEX_FLOAT),
                     Convert(Format.COMPLEX_FLOAT, Format.COMPLEX_SHORT)
                 ]
-            elif format != Format.COMPLEX_SHORT:
-                workers += [Convert(format, Format.COMPLEX_SHORT)]
+            elif format != Format.COMPLEX_SHORT or enhanced:
+                if enhanced:
+                    workers.append(Limit(Format.COMPLEX_FLOAT))
+                workers += [Convert(Format.COMPLEX_FLOAT if enhanced else format, Format.COMPLEX_SHORT)]
         else:
             # we only have an audio resampler and noise filter for float ATM,
             # so if we need to resample or remove noise, we need to convert
-            if (inputRate != clientRate or nrEnabled or notch_enabled) and format != Format.FLOAT:
+            if (inputRate != clientRate or nrEnabled or notch_enabled or enhanced) and format != Format.FLOAT:
                 workers += [Convert(format, Format.FLOAT)]
             if notch_enabled:
                 from csdr.module.interference import InterferenceModule
@@ -120,15 +129,21 @@ class Converter(Chain):
             if nrEnabled:
                 self.nr = NoiseFilter(nrThreshold)
                 workers += [ self.nr ]
+            if enhanced:
+                from csdr.module.interference import EnhancementModule
+                self.enhancement = EnhancementModule(Format.FLOAT, inputRate, enhancement, "audio")
+                workers.append(self.enhancement)
             if inputRate != clientRate:
                 workers += [
                     AudioResampler(Format.FLOAT, inputRate, clientRate),
                     Limit(Format.FLOAT),
                     Convert(Format.FLOAT, Format.SHORT)
                 ]
-            elif format != Format.SHORT or nrEnabled or notch_enabled:
+            elif format != Format.SHORT or nrEnabled or notch_enabled or enhanced:
                 # Optional audio DSP runs in float even for same-rate int16 input.
-                workers += [Convert(Format.FLOAT if nrEnabled or notch_enabled else format, Format.SHORT)]
+                if enhanced:
+                    workers.append(Limit(Format.FLOAT))
+                workers += [Convert(Format.FLOAT if nrEnabled or notch_enabled or enhanced else format, Format.SHORT)]
         if not workers:
             workers.append(PcmPassthrough(format))
         super().__init__(workers)
@@ -146,6 +161,7 @@ class ClientAudioChain(Chain):
         self.nrEnabled = nrEnabled
         self.nrThreshold = nrThreshold
         self.notchConfig = {"frequencies": [], "auto": False, "width": 50}
+        self.enhancementConfig = dict(DEFAULT_AUDIO)
         workers = []
         self.converter = self._buildConverter()
         if not self.converter.empty():
@@ -155,7 +171,8 @@ class ClientAudioChain(Chain):
         super().__init__(workers)
 
     def _buildConverter(self):
-        return Converter(self.format, self.inputRate, self.clientRate, self.nrEnabled, self.nrThreshold, self.notchConfig)
+        return Converter(self.format, self.inputRate, self.clientRate, self.nrEnabled, self.nrThreshold,
+                         self.notchConfig, self.enhancementConfig)
 
     def _buildEncoder(self):
         format = Format.COMPLEX_SHORT if isStereo(self.format) else Format.SHORT
@@ -222,6 +239,16 @@ class ClientAudioChain(Chain):
         else:
             if index >= 0:
                 self.remove(index)
+
+    def setEnhancement(self, config):
+        if config == self.enhancementConfig:
+            return
+        self.enhancementConfig = config
+        enabled = audio_enabled(config)
+        if self.converter.enhancement is not None and enabled:
+            self.converter.enhancement.configure(config)
+        elif enabled != (self.converter.enhancement is not None):
+            self._updateConverter()
 
     def setNotches(self, config):
         if config == self.notchConfig:

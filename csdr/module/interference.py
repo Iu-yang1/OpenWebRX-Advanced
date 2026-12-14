@@ -166,6 +166,14 @@ class InterferenceModule(Module):
             self._halt()
             super().stop()
 
+    def process(self, samples, config):
+        if self.engine is None:
+            output = blank_impulses(samples, config["threshold_db"]) if config["enabled"] else samples
+            blanked = int(np.count_nonzero((samples != 0) & (output == 0))) if config["enabled"] else 0
+            return output, {"blanked": blanked, "auto_frequency": None}
+        self.engine.configure(config["frequencies"], config["auto"], config["width"])
+        return self.engine.process(samples), {"blanked": 0, "auto_frequency": self.engine.auto_frequency}
+
     def run(self):
         dtype = np.float32 if self.format == Format.FLOAT else np.complex64
         while not self.halt.is_set():
@@ -179,20 +187,12 @@ class InterferenceModule(Module):
                 samples = np.frombuffer(data, dtype=dtype).copy()
                 with self.lock:
                     config = self.config
-                blanked = 0
-                frequency = None
-                if self.engine is None:
-                    output = blank_impulses(samples, config["threshold_db"]) if config["enabled"] else samples
-                    if config["enabled"]:
-                        blanked = int(np.count_nonzero((samples != 0) & (output == 0)))
-                else:
-                    self.engine.configure(config["frequencies"], config["auto"], config["width"])
-                    output = self.engine.process(samples)
-                    frequency = self.engine.auto_frequency
+                output, stats = self.process(samples, config)
                 with self.lock:
                     self.samples_processed += len(samples)
-                    self.samples_blanked += blanked
-                    self.detected_frequency = frequency
+                    self.samples_blanked += stats.get("blanked", 0)
+                    self.detected_frequency = stats.get("auto_frequency")
+                    self.extra_stats = stats
                 for start in range(0, len(output), 4096):
                     payload = output[start:start+4096].tobytes()
                     while not self.halt.is_set():
@@ -205,3 +205,23 @@ class InterferenceModule(Module):
                 if not self.halt.is_set():
                     logger.exception("Interference DSP stream ended")
                 break
+
+
+class EnhancementModule(InterferenceModule):
+    """Same native-buffer lifetime adapter for optional audio/complex IF engines."""
+    def __init__(self, format, rate, config, stage):
+        from csdr.module.advanced_dsp import AudioEngine, IfEngine
+        super().__init__(format, rate, config)
+        self.stage = stage
+        self.processor = (AudioEngine(rate, format == Format.COMPLEX_FLOAT, config)
+                          if stage == "audio" else IfEngine(rate, config))
+        self.extra_stats = {}
+
+    def process(self, samples, config):
+        self.processor.configure(config)
+        output = self.processor.process(samples)
+        return output, self.processor.stats()
+
+    def getStats(self):
+        with self.lock:
+            return {"samples": self.samples_processed, **self.extra_stats}

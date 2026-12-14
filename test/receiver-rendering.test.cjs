@@ -105,3 +105,25 @@ test('DSP controls send NR parameters and shared hardware key without storing it
     });
     assert.match(fields.get('#openwebrx-interference-statustext'), /12\/1000.*1000\.0 Hz/);
 });
+
+test('advanced DSP defaults, IF and audio commands stay per client', () => {
+    const fields = new Map(), sent = [], saved = new Map();
+    const c = load('htdocs/lib/UI.js', {
+        document: {getElementById(id) {
+            if (!fields.has(id)) fields.set(id, {value: '', checked: false, checkValidity: () => true});
+            return fields.get(id);
+        }},
+        LS: {has: k => saved.has(k), loadStr: k => saved.get(k), save: (k,v) => saved.set(k,v)},
+        ws: {readyState: 1, send: message => sent.push(JSON.parse(message))},
+        WebSocket: {OPEN: 1}
+    });
+    c.UI.loadEnhancements();
+    assert.equal(sent.length, 2);
+    assert.equal(sent[0].params.audio_enhancement.nr, 'off');
+    assert.equal(sent[1].params.if_enhancement.wide_nb, false);
+    fields.get('dsp-audio-nr').value = 'spectral';
+    c.UI.applyEnhancement('audio');
+    assert.equal(sent.at(-1).params.audio_enhancement.nr, 'spectral');
+    c.UI.resetEnhancement('audio');
+    assert.equal(sent.at(-1).params.audio_enhancement.nr, 'off');
+});

@@ -208,6 +208,103 @@ class TestNativeReceiver(unittest.TestCase):
         self.assertLess(window[500], window[850] * 0.01)
         self.assertGreater(window[850], 500)
 
+    def test_advanced_audio_kernels(self):
+        from csdr.module.advanced_dsp import AudioEngine, SpectralNR, AdaptiveNR, Leveler
+        from owrx.advanced_dsp import DEFAULT_AUDIO
+        rate = 12000
+        rng = np.random.default_rng(721)
+        t = np.arange(rate*3)/rate
+        tone = .3*np.sin(2*np.pi*700*t)
+        noise = .12*rng.normal(size=t.size)
+        mixed = tone+noise
+        engine = AudioEngine(rate, False, {**DEFAULT_AUDIO, "apf": 700, "apf_width": 80})
+        output = np.concatenate([engine.process(b) for b in np.array_split(mixed, 31)])
+        self.assertEqual(len(output), len(mixed))
+        self.assertLess(np.std(output[rate:]-tone[rate:]), np.std(noise[rate:]))
+        adaptive = AdaptiveNR(rate)
+        output = np.concatenate([adaptive.process(b, .9) for b in np.array_split(mixed, 29)])
+        self.assertLess(np.std(output[rate:]-tone[rate:]), np.std(noise[rate:]))
+        spectral = SpectralNR(rate)
+        x = np.concatenate((noise[:rate], mixed))
+        output = np.concatenate([spectral.process(b, .85) for b in np.array_split(x, 49)])
+        delay = 2*spectral.hop
+        self.assertEqual(len(output), len(x))
+        clean = tone[rate:-delay]
+        denoised = output[2*rate+delay:]
+        self.assertLess(np.std(denoised-clean), np.std(noise[rate:-delay]))
+        leveler = Leveler(rate)
+        config = {**DEFAULT_AUDIO, "release_ms": 100, "hang_ms": 0}
+        output = leveler.process(np.full(rate, .01), config)
+        self.assertAlmostEqual(float(np.mean(output[-1000:])), 10**(-18/20), delta=.003)
+
+    def test_complex_if_and_stereo_enhancement(self):
+        from csdr.module.advanced_dsp import IfEngine, AudioEngine
+        from owrx.advanced_dsp import DEFAULT_IF, DEFAULT_AUDIO
+        rate = 12000
+        t = np.arange(rate*2)/rate
+        useful = np.exp(2j*np.pi*1700*t)
+        interference = np.exp(-2j*np.pi*1000*t)
+        config = {**DEFAULT_IF, "notch": True, "notch_hz": -1000, "notch_width": 100}
+        output = IfEngine(rate, config).process(useful+interference)
+        tail = output[rate:]
+        spectrum = np.abs(np.fft.fft(tail))
+        self.assertLess(spectrum[-1000], spectrum[1700]*.01)
+        self.assertGreater(spectrum[1700], rate*.9)
+        dc = IfEngine(rate, {**DEFAULT_IF, "dc": True}).process(np.ones(rate, np.complex64))
+        self.assertLess(np.max(np.abs(dc[-1000:])), .001)
+        phase = np.deg2rad(7)
+        corrupted = useful.real+1j*10**(2/20)*(useful.imag*np.cos(phase)+useful.real*np.sin(phase))
+        corrected = IfEngine(rate, {**DEFAULT_IF, "iq_gain_db": 2, "iq_phase_deg": 7}).process(corrupted)
+        np.testing.assert_allclose(corrected, useful, atol=1e-6)
+        x = np.ones(4096, np.complex64)
+        x[200:203] = 100
+        engine = IfEngine(rate, {**DEFAULT_IF, "wide_nb": True})
+        np.testing.assert_allclose(engine.process(x), np.ones_like(x))
+        self.assertEqual(engine.stats()["blanked"], 3)
+        stereo = AudioEngine(rate, True, {**DEFAULT_AUDIO, "leveler": True, "release_ms": 100})
+        audio = (.02*np.sin(2*np.pi*700*t)*(1+2j)).astype(np.complex64)
+        output = stereo.process(audio)
+        np.testing.assert_allclose(output.imag, 2*output.real, atol=1e-6)
+
+    def test_advanced_stages_and_native_agc_bypass(self):
+        from owrx.advanced_dsp import DEFAULT_AUDIO, DEFAULT_IF
+        from csdr.chain.analog import select_receiver_agc
+        from pycsdr.modules import Gain
+        selector = Selector(48000, 12000)
+        try:
+            config = {**DEFAULT_IF, "wide_nb": True, "notch": True, "notch_hz": 1200}
+            selector.setEnhancement(config)
+            selector.setNoiseBlanker(True, 20)
+            selector.setBandpass(-2500, 2500)
+            self.assertEqual(selector.indexOf(selector.frontEnhancement), 0)
+            self.assertLess(selector.indexOf(selector.decimation), selector.indexOf(selector.ifEnhancement))
+            self.assertLess(selector.indexOf(selector.ifEnhancement), selector.indexOf(selector.bandpass))
+            selector.setOutputRate(24000)
+            self.assertEqual(selector.ifEnhancement.rate, 24000)
+            selector.setEnhancement(DEFAULT_IF)
+            self.assertIsNone(selector.frontEnhancement)
+            self.assertIsNone(selector.ifEnhancement)
+        finally:
+            selector.stop()
+        for format in (Format.SHORT, Format.COMPLEX_SHORT):
+            audio = ClientAudioChain(format, 12000, 12000, "none", False, 0)
+            try:
+                audio.setEnhancement({**DEFAULT_AUDIO, "highpass": 300})
+                self.assertIsNotNone(audio.converter.enhancement)
+                self.assertEqual(audio.getOutputFormat(), format)
+                audio.setEnhancement(DEFAULT_AUDIO)
+                self.assertIsNone(audio.converter.enhancement)
+            finally:
+                audio.stop()
+        for demod in (Am(), NFm(12000), Ssb()):
+            try:
+                self.assertEqual(select_receiver_agc(demod, "Off"), "Off")
+                self.assertIsInstance(demod.agc, Gain)
+                self.assertEqual(select_receiver_agc(demod, "Fast"), "Fast")
+                self.assertIsInstance(demod.agc, Agc)
+            finally:
+                demod.stop()
+
     def test_short_audio_dsp_preserves_pcm_format(self):
         from csdr.chain.clientaudio import Converter
         rate = 12000

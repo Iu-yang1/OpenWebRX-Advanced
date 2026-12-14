@@ -14,6 +14,7 @@ from csdr.chain.dummy import DummyDemodulator
 from pycsdr.modules import Buffer, Writer
 from pycsdr.types import Format, AgcProfile
 from owrx.interference_config import valid_interference_config
+from owrx.advanced_dsp import DEFAULT_AUDIO, DEFAULT_IF, valid_audio, valid_if
 from typing import Union, Optional
 from io import BytesIO
 from abc import ABC, abstractmethod
@@ -482,7 +483,9 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
             "nr_enabled": "bool",
             "nr_threshold": "int",
             "interference": valid_interference_config,
-            "agc_profile": lambda value: value == "" or value in [p.value for p in AgcProfile],
+            "audio_enhancement": valid_audio,
+            "if_enhancement": valid_if,
+            "agc_profile": lambda value: value in ("", "Off") or value in [p.value for p in AgcProfile],
             "rig_transmit": "bool",
         }
         self._bandpass_batch = False
@@ -522,6 +525,8 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
                 nr_enabled=False,
                 nr_threshold=0,
                 agc_profile="",
+                audio_enhancement=dict(DEFAULT_AUDIO),
+                if_enhancement=dict(DEFAULT_IF),
                 interference={"nb": False, "threshold_db": 20, "auto": False, "frequencies": [], "width": 50}
             ).readonly()
         )
@@ -587,6 +592,8 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
             self.props.wireProperty("nr_threshold", self.chain.setNrThreshold),
             self.props.wireProperty("agc_profile", self.setAgcProfile),
             self.props.wireProperty("interference", self.chain.setInterference),
+            self.props.wireProperty("audio_enhancement", self.chain.clientAudioChain.setEnhancement),
+            self.props.wireProperty("if_enhancement", self.chain.selector.setEnhancement),
         ]
 
         # wire power level output
@@ -916,7 +923,11 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
         nb = self.chain.selector.noiseBlanker
         notch = converter.notches
         mono = not isStereo(audio.format)
+        stages = {"audio": converter.enhancement, "front": self.chain.selector.frontEnhancement,
+                  "if": self.chain.selector.ifEnhancement}
         return {
+            "advanced": {name: {"active": module is not None, **(module.getStats() if module else {})}
+                         for name, module in stages.items()},
             "nr": {"requested": self.props["nr_enabled"], "supported": mono,
                    "active": mono and converter.nr is not None, "threshold_db": audio.nrThreshold},
             "nb": {"requested": config["nb"], "active": nb is not None,
@@ -932,12 +943,12 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
         supported = demod is not None and hasattr(demod, "defaultAgcProfile")
         selected = None
         if supported:
-            selected = demod.defaultAgcProfile if not requested else AgcProfile(requested)
-            demod.agc.setProfile(selected)
+            from csdr.chain.analog import select_receiver_agc
+            selected = select_receiver_agc(demod, requested)
         self.handler.write_agc_state({
             "requested": requested,
             "supported": supported,
-            "applied": selected.value if selected is not None else None,
+            "applied": selected,
         })
 
     def setLowCut(self, lowCut: Union[float, PropertyDeletion]):

@@ -1,3 +1,4 @@
+/* global $, ws, LS */
 //
 // User Interface functions
 //
@@ -27,6 +28,8 @@ UI.sections = {
     'controls': true,
     'gain': true,
     'interference': true,
+    'if_dsp': false,
+    'dsp_diagnostics': true,
     'settings': false,
     'display' : true
 };
@@ -50,6 +53,7 @@ UI.loadSettings = function() {
     this.setWaterfallRenderer(LS.has('waterfall_renderer_v2') ? LS.loadStr('waterfall_renderer_v2') : 'webgl');
 
     this.loadInterference();
+    this.loadEnhancements();
 
     // Toggle UI sections
     for (section in this.sections) {
@@ -730,6 +734,7 @@ UI.configureHardwareGain = function(config) {
             (!this.hardwareGainAllowed ? "Hardware gain disabled in receiver settings" :
             "Shared hardware · magic key required if configured · no driver readback"));
     }
+    if ("agc_setpoint" in config && config.agc_setpoint != null) $("#openwebrx-agc-setpoint").val(config.agc_setpoint);
     if ("rfgain_sel" in config && config.rfgain_sel != null) $("#openwebrx-rf-state").val(config.rfgain_sel);
     if ("rf_gain" in config && config.rf_gain != null) {
         $("#openwebrx-hardware-agc").val(config.rf_gain === "auto" ? "auto" : "manual");
@@ -796,10 +801,93 @@ UI.updateInterferenceState = function(state) {
         notchText += notch.auto_frequency == null ? " · ANF searching" : " · ANF locked " + notch.auto_frequency.toFixed(1) + " Hz";
     }
     $("#openwebrx-interference-status").text(nbText + " · " + notchText);
+    if (state.advanced) {
+        const summary = Object.entries(state.advanced).map(([name, stage]) => {
+            if (!stage.active) return name + ": bypassed";
+            let result = name + ": " + (stage.samples || 0) + " samples";
+            if (stage.gain_db != null) result += " · AF gain " + stage.gain_db.toFixed(1) + " dB";
+            if (stage.nr) result += " · NR " + stage.nr + " · latency " + stage.latency_ms + " ms";
+            if (stage.blanked != null) result += " · interpolated " + stage.blanked;
+            return result;
+        });
+        $("#dsp-advanced-status").text(summary.join(" | "));
+    }
 };
 UI.requestInterferenceState = function() {
     if (ws && ws.readyState === WebSocket.OPEN &&
-            !$("#openwebrx-section-interference").next().hasClass("closed")) {
+            ["interference", "if_dsp", "dsp_diagnostics"].some(name =>
+                !$("#openwebrx-section-" + name).next().hasClass("closed"))) {
         ws.send(JSON.stringify({type:"dspstatus"}));
     }
+};
+
+UI.enhancementDefaults = {audio: {"nr":"off","strength":0.6,"highpass":0,"lowpass":0,"apf":0,"apf_width":100,"eq_low":0,"eq_mid":0,"eq_high":0,"leveler":false,"target_db":-18,"attack_ms":10,"release_ms":500,"hang_ms":100,"max_gain_db":24}, if: {"dc":false,"iq_gain_db":0,"iq_phase_deg":0,"notch":false,"notch_hz":0,"notch_width":100,"wide_nb":false,"nb_threshold":20}};
+UI.enhancementField = function(group, key) {
+    return document.getElementById("dsp-" + group + "-" + key);
+};
+UI.populateEnhancement = function(group, config) {
+    Object.entries(config).forEach(([key, value]) => {
+        const field = this.enhancementField(group, key);
+        if (typeof value === "boolean") field.checked = value;
+        else field.value = value;
+    });
+};
+UI.loadEnhancements = function() {
+    Object.entries(this.enhancementDefaults).forEach(([group, defaults]) => {
+        let saved = {};
+        if (LS.has("dsp_" + group)) {
+            try { saved = JSON.parse(LS.loadStr("dsp_" + group)); }
+            catch (error) { console.warn("Invalid DSP preference", group, error.message); }
+        }
+        const config = Object.fromEntries(Object.keys(defaults).map(key => [key, saved[key] ?? defaults[key]]));
+        this.populateEnhancement(group, config);
+        this.applyEnhancement(group);
+    });
+};
+UI.applyEnhancement = function(group) {
+    const defaults = this.enhancementDefaults[group];
+    const config = {};
+    for (const [key, defaultValue] of Object.entries(defaults)) {
+        const field = this.enhancementField(group, key);
+        if (!field.checkValidity()) { field.reportValidity(); return; }
+        config[key] = typeof defaultValue === "boolean" ? field.checked :
+            (typeof defaultValue === "number" ? Number(field.value) : field.value);
+    }
+    if (group === "audio" && config.lowpass && config.highpass >= config.lowpass) {
+        document.getElementById("dsp-advanced-status").textContent = "High-pass must be below low-pass";
+        return;
+    }
+    LS.save("dsp_" + group, JSON.stringify(config));
+    if (ws && ws.readyState === WebSocket.OPEN) {
+        const name = group === "audio" ? "audio_enhancement" : "if_enhancement";
+        ws.send(JSON.stringify({type:"connectionproperties", params:{[name]:config}}));
+    }
+};
+UI.resetEnhancement = function(group) {
+    this.populateEnhancement(group, this.enhancementDefaults[group]);
+    this.applyEnhancement(group);
+};
+UI.readDspPassband = function() {
+    const demod = this.getDemodulator();
+    if (!demod) return;
+    const passband = demod.getBandpass();
+    document.getElementById("dsp-low-cut").value = passband.low_cut;
+    document.getElementById("dsp-high-cut").value = passband.high_cut;
+    document.getElementById("dsp-if-shift").value = 0;
+};
+UI.applyDspPassband = function() {
+    const demod = this.getDemodulator();
+    if (!demod) return;
+    const low = document.getElementById("dsp-low-cut");
+    const high = document.getElementById("dsp-high-cut");
+    const shift = Number(document.getElementById("dsp-if-shift").value);
+    const lo = Number(low.value)+shift, hi = Number(high.value)+shift;
+    const status = document.getElementById("dsp-passband-status");
+    if (!low.value || !high.value || !Number.isFinite(lo) || !Number.isFinite(hi) || lo >= hi) {
+        status.textContent = "Read current passband or enter valid cutoffs";
+        return;
+    }
+    demod.setBandpass({low_cut:lo, high_cut:hi});
+    this.readDspPassband();
+    status.textContent = "Requested " + lo + " to " + hi + " Hz";
 };

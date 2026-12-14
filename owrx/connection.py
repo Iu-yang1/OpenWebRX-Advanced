@@ -117,6 +117,7 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
         "squelch_auto_margin",
         "rfgain_sel",
         "rf_gain",
+        "agc_setpoint",
     ]
 
     global_config_keys = [
@@ -274,7 +275,7 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
         globalConfig = Config.get().filter(*OpenWebRxReceiverClient.global_config_keys)
         self.configSubs.append(globalConfig.wire(writeConfig))
         from pycsdr.types import AgcProfile
-        writeConfig({**globalConfig.__dict__(), "agc_profiles": [p.value for p in AgcProfile]})
+        writeConfig({**globalConfig.__dict__(), "agc_profiles": ["Off", *[p.value for p in AgcProfile]]})
 
     def onStateChange(self, state: SdrSourceState):
         if state is SdrSourceState.RUNNING:

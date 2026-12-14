@@ -2,7 +2,7 @@ from csdr.chain.demodulator import BaseDemodulatorChain, FixedIfSampleRateChain,
     HdStereo, FixedAudioRateChain, DeemphasisTauChain, MetaProvider, RdsChain
 from pycsdr.modules import AmDemod, DcBlock, FmDemod, BCFmDemod, Limit, NfmDeemphasis, \
     Agc, Afc, WfmDeemphasis, FractionalDecimator, StereoFractionalDecimator, RealPart, \
-    Writer, Buffer
+    Writer, Buffer, Gain
 from pycsdr.types import Format, AgcProfile
 from csdr.chain.toolbox import RdsDemodulator
 from typing import Optional
@@ -212,3 +212,29 @@ class IqStream(BaseDemodulatorChain, FixedAudioRateChain, HdStereo):
 
     def getFixedAudioRate(self) -> int:
         return self.sampleRate
+
+
+def select_receiver_agc(demod, requested):
+    """Replace native AGC with unity gain for an explicit bypass; restore a
+    newly constructed AGC with the original mode-specific initialization."""
+    current = demod.agc
+    if requested == "Off":
+        if not isinstance(current, Gain):
+            replacement = Gain(Format.FLOAT, 1.0)
+            demod.replace(demod.indexOf(current), replacement)
+            demod.agc = replacement
+        return "Off"
+
+    profile = demod.defaultAgcProfile if not requested else AgcProfile(requested)
+    if isinstance(current, Gain):
+        replacement = Agc(Format.FLOAT)
+        if isinstance(demod, (Am, SAm)):
+            replacement.setInitialGain(200)
+        elif isinstance(demod, NFm):
+            replacement.setMaxGain(3)
+        replacement.setProfile(profile)
+        demod.replace(demod.indexOf(current), replacement)
+        demod.agc = replacement
+    else:
+        current.setProfile(profile)
+    return profile.value

@@ -67,3 +67,11 @@
 - 将 NR 从无文字图标移到明确的 Interference DSP 面板，显示阈值与实际链路状态。修正同采样率 int16 音频经 NR/notch 转为 float 后缺少返回 int16 的路径。
 - 新增按需、每两秒的 DSP 状态读取，报告 IF NB 实际处理/置零采样计数、音频 notch 处理计数、ANF 锁定频率及 mono 支持状态。计数是算法活动证据，不等于信噪比改善。
 - 原 NB/ANF 算法和插件不替换；新增真实 RF/复杂干扰性能、数字 AGC 增益回读、RF/IF 硬件读回、多种 DSP 算法与立体声支持仍待进一步实现和验收。
+
+## DSP 专项实施第一轮（P0–P2）
+- RF、IF/IQ、AF、Diagnostics 按信号处理范围拆分面板；原插件入口及接收模式保留。SDRplay AGC setpoint 使用现有 connector settings 命令，仍无真实硬件寄存器读回。
+- Native demod AGC 增加真实 unity-gain bypass (Off)，恢复时重建模式对应的 Agc；AF leveler 是独立后处理，具有 target、attack、release、hang、max gain 和实际增益统计，不冒充原生 AGC 的读回。
+- AF 增加固定延迟 WOLA 频谱降噪、块 NLMS 预测降噪、HPF/LPF、CW APF、三段 EQ、独立立体声滤波与联动增益；默认旁路。旧 NR/ANF 仍为 mono。数字解码器输入位于 client audio converter 上游。
+- IF 增加可选前置宽带插值 NB、DC blocking、手动 IQ 幅相校正，以及 decimation 后的有符号复数 notch。前置阶段每客户端执行，会增加宽带 CPU 开销；不声称是物理 ADC 校准。IF/PBT 使用现有通带控制。
+- 增加实际样本统计和增益、算法延迟显示；合成信号及 native chain 测试已编写，CI 尚未确认。保留默认关闭，不改变现有接收/解码预设。
+- 尚待：硬件读回及设备/频段动态增益表；原生 AGC 自定义时间常数及读回；自适应 ANF 与多干扰真实录音评估；自动 IQ 估计、SNR/噪声底测量、神经降噪、显式 SIMD 后端及性能验证。不将这些事项计为完成。

@@ -1,0 +1,212 @@
+"""Streaming DSP engines. NumPy/SciPy kernels, bounded state and sample counts."""
+import math
+import numpy as np
+from scipy.signal import butter, sosfilt, iirpeak, tf2sos, lfilter
+from numpy.lib.stride_tricks import sliding_window_view
+
+
+class SpectralNR:
+    """50% weighted overlap-add Wiener-like suppression; fixed two-hop delay."""
+    def __init__(self, rate):
+        self.hop = max(64, int(rate * .01))
+        self.window = np.sqrt(np.hanning(2*self.hop + 1)[:-1])
+        self.previous = np.zeros(self.hop)
+        self.overlap = np.zeros(self.hop)
+        self.pending = np.empty(0)
+        self.queue = np.zeros(self.hop)
+        self.noise = None
+
+    def process(self, x, strength):
+        self.pending = np.concatenate((self.pending, x))
+        blocks = [self.queue]
+        h = self.hop
+        count = self.pending.size // h
+        for block in self.pending[:count*h].reshape(-1, h):
+            frame = np.concatenate((self.previous, block))
+            spec = np.fft.rfft(frame*self.window)
+            power = np.abs(spec)**2
+            if self.noise is None:
+                self.noise = power.copy()
+            # Fast downward tracking and slow upward tracking retain persistent
+            # signal peaks while adapting to changing broadband noise.
+            alpha = np.where(power < self.noise, .2, .002)
+            self.noise += alpha*(power-self.noise)
+            gain = np.maximum(1-strength, 1-strength*self.noise/np.maximum(power, 1e-20))
+            y = np.fft.irfft(spec*gain, n=2*h)*self.window
+            blocks.append(y[:h]+self.overlap)
+            self.overlap = y[h:]
+            self.previous = block.copy()
+        self.pending = self.pending[count*h:].copy()
+        ready = np.concatenate(blocks)
+        self.queue = ready[len(x):].copy()
+        return ready[:len(x)]
+
+
+class AdaptiveNR:
+    """Delayed block-NLMS predictor; blend correlated signal with original."""
+    def __init__(self, rate):
+        self.taps = 16
+        self.delay = max(2, int(rate*.001))
+        self.history = np.zeros(self.delay+self.taps-1)
+        self.weights = np.zeros(self.taps)
+
+    def process(self, x, strength):
+        data = np.concatenate((self.history, x))
+        matrix = sliding_window_view(data, self.taps)[:len(x)]
+        result = np.empty(len(x))
+        for start in range(0, len(x), 64):
+            rows = matrix[start:start+64]
+            target = x[start:start+len(rows)]
+            predicted = rows @ self.weights
+            error = target-predicted
+            energy = np.sum(rows*rows)+1e-9
+            self.weights += .5*(rows.T @ error)/energy
+            result[start:start+len(rows)] = (1-strength)*target+strength*predicted
+        self.history = data[-len(self.history):].copy()
+        return result
+
+
+class Leveler:
+    """Post-demod AF leveler, not a replacement for native RF/IF AGC."""
+    def __init__(self, rate):
+        self.rate = rate
+        self.gain = 1.
+        self.hang = 0
+
+    def process(self, x, c):
+        target = 10**(c["target_db"]/20)
+        limit = 10**(c["max_gain_db"]/20)
+        y = np.empty_like(x)
+        block_size = max(1, int(self.rate*.005))
+        for start in range(0, len(x), block_size):
+            block = x[start:start+block_size]
+            rms = math.sqrt(float(np.mean(np.abs(block)**2)))
+            desired = min(limit, target/max(rms, 1e-6))
+            duration = len(block)/self.rate
+            old = self.gain
+            if desired < old:
+                self.hang = c["hang_ms"]/1000
+                tau = c["attack_ms"]/1000
+            elif self.hang > 0:
+                self.hang -= duration
+                desired = old
+                tau = c["release_ms"]/1000
+            else:
+                tau = c["release_ms"]/1000
+            self.gain = desired+(old-desired)*math.exp(-duration/tau)
+            ramp = np.linspace(old, self.gain, len(block)+1)[1:]
+            y[start:start+len(block)] = block*ramp
+        return y
+
+
+class AudioChannel:
+    def __init__(self, rate, config):
+        self.rate = rate
+        self.config = config
+        self.nr = {"spectral": SpectralNR, "adaptive": AdaptiveNR}.get(config["nr"])
+        self.nr = self.nr(rate) if self.nr else None
+        self.leveler = Leveler(rate)
+        self.filters = self._filters(config)
+
+    def _filters(self, c):
+        nyquist = self.rate/2
+        filters = []
+        for kind, key in (("highpass", "highpass"), ("lowpass", "lowpass")):
+            f = c[key]
+            if 0 < f < nyquist:
+                filters.append((butter(4, f, btype=kind, fs=self.rate, output="sos"), 0.))
+        if 0 < c["apf"] < nyquist:
+            b, a = iirpeak(c["apf"], max(.1, c["apf"]/c["apf_width"]), fs=self.rate)
+            filters.append((tf2sos(b, a), 0.))
+        for center, key in ((250, "eq_low"), (1000, "eq_mid"), (3000, "eq_high")):
+            if c[key] and center < nyquist:
+                b, a = iirpeak(center, .8, fs=self.rate)
+                filters.append((tf2sos(b, a), 10**(c[key]/20)-1))
+        return [(sos, mix, np.zeros((len(sos), 2))) for sos, mix in filters]
+
+    def process(self, x):
+        x = np.asarray(x, dtype=np.float64)
+        if self.nr is not None:
+            x = self.nr.process(x, self.config["strength"])
+        for i, (sos, mix, state) in enumerate(self.filters):
+            filtered, state = sosfilt(sos, x, zi=state)
+            x = filtered if mix == 0 else x+mix*filtered
+            self.filters[i] = sos, mix, state
+        if self.config["leveler"]:
+            x = self.leveler.process(x, self.config)
+        return x.astype(np.float32)
+
+
+class AudioEngine:
+    def __init__(self, rate, stereo, config):
+        self.rate = rate
+        self.stereo = stereo
+        self.configure(config)
+
+    def configure(self, config):
+        if getattr(self, "config", None) != config:
+            self.config = dict(config)
+            channel_config = {**config, "leveler": False} if self.stereo else config
+            self.channels = [AudioChannel(self.rate, channel_config) for _ in range(2 if self.stereo else 1)]
+            self.leveler = Leveler(self.rate)
+
+    def process(self, x):
+        if not self.stereo:
+            return self.channels[0].process(x)
+        # Independent NR/filter states; common leveler gain preserves stereo image.
+        y = self.channels[0].process(x.real)+1j*self.channels[1].process(x.imag)
+        if self.config["leveler"]:
+            y = self.leveler.process(y, self.config)
+        return y.astype(np.complex64)
+
+    def stats(self):
+        return {"gain_db": 20*math.log10(max((self.leveler if self.stereo else self.channels[0].leveler).gain, 1e-12)),
+                "nr": self.config["nr"], "latency_ms": 20 if self.config["nr"] == "spectral" else 0}
+
+
+def suppress_impulses(x, threshold_db):
+    magnitude = np.abs(x)
+    mask = magnitude > max(float(np.median(magnitude)), 1e-12)*10**(threshold_db/20)
+    good = np.flatnonzero(~mask)
+    bad = np.flatnonzero(mask)
+    if len(bad) and len(good):
+        y = x.copy()
+        y[bad] = np.interp(bad, good, x[good].real)+1j*np.interp(bad, good, x[good].imag)
+        return y, len(bad)
+    return x, 0
+
+
+class IfEngine:
+    """Complex DC block, calibrated IQ correction, complex-frequency notch, NB."""
+    def __init__(self, rate, config):
+        self.rate = rate
+        self.configure(config)
+        self.dc_state = np.zeros(1, dtype=np.complex128)
+        self.notch_state = np.zeros(1, dtype=np.complex128)
+        self.blanked = 0
+
+    def configure(self, config):
+        if getattr(self, "config", None) != config:
+            self.config = dict(config)
+            self.notch_state = np.zeros(1, dtype=np.complex128)
+
+    def process(self, x):
+        c = self.config
+        if c["wide_nb"]:
+            x, count = suppress_impulses(x, c["nb_threshold"])
+            self.blanked += count
+        if c["dc"]:
+            pole = math.exp(-2*math.pi*5/self.rate)
+            x, self.dc_state = lfilter([1,-1], [1,-pole], x, zi=self.dc_state)
+        if c["iq_gain_db"] or c["iq_phase_deg"]:
+            phase = math.radians(c["iq_phase_deg"])
+            q = (x.imag/10**(c["iq_gain_db"]/20)-x.real*math.sin(phase))/math.cos(phase)
+            x = x.real+1j*q
+        if c["notch"] and abs(c["notch_hz"]) < self.rate/2:
+            z = np.exp(2j*math.pi*c["notch_hz"]/self.rate)
+            pole = math.exp(-math.pi*c["notch_width"]/self.rate)
+            x, self.notch_state = lfilter([1,-z], [1,-pole*z], x, zi=self.notch_state)
+        return x.astype(np.complex64)
+
+    def stats(self):
+        return {"blanked": self.blanked}

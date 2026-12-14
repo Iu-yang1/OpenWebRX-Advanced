@@ -1,3 +1,4 @@
+/* global UI */
 /*
 
 	This file is part of OpenWebRX,

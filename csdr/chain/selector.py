@@ -2,6 +2,7 @@ from csdr.chain import Chain
 from pycsdr.modules import Shift, FirDecimate, Bandpass, Squelch, FractionalDecimator, Writer
 from pycsdr.types import Format
 from typing import Union
+from owrx.advanced_dsp import DEFAULT_IF, if_enabled
 import math
 import logging
 
@@ -99,6 +100,9 @@ class Selector(Chain):
         self.bandpass = self._buildBandpass()
         self.bandpassCutoffs = [None, None]
         self.noiseBlanker = None
+        self.frontEnhancement = None
+        self.ifEnhancement = None
+        self.enhancementConfig = dict(DEFAULT_IF)
 
         workers = [self.shift, self.decimation]
 
@@ -150,7 +154,7 @@ class Selector(Chain):
     def _enableBandpass(self):
         index = self.indexOf(lambda x: isinstance(x, Bandpass))
         if index < 0:
-            self.insert(3 if self.noiseBlanker is not None else 2, self.bandpass)
+            self.insert(self._postDecimationIndex(), self.bandpass)
 
     def _disableBandpass(self):
         index = self.indexOf(lambda x: isinstance(x, Bandpass))
@@ -166,13 +170,42 @@ class Selector(Chain):
             scaled = [x / self.outputRate for x in self.bandpassCutoffs]
             self.bandpass.setBandpass(*scaled)
 
+    def _postDecimationIndex(self):
+        return self.indexOf(self.decimation) + 1 + int(self.noiseBlanker is not None) + int(self.ifEnhancement is not None)
+
+    def _configureEnhancement(self, attr, config, rate, index):
+        from csdr.module.interference import EnhancementModule
+        module = getattr(self, attr)
+        if not if_enabled(config):
+            if module is not None:
+                self.remove(self.indexOf(module))
+                setattr(self, attr, None)
+        elif module is None or module.rate != rate:
+            new = EnhancementModule(Format.COMPLEX_FLOAT, rate, config, "if")
+            if module is None:
+                self.insert(index, new)
+            else:
+                self.replace(self.indexOf(module), new)
+            setattr(self, attr, new)
+        else:
+            module.configure(config)
+
+    def setEnhancement(self, config):
+        self.enhancementConfig = config
+        front = {**config, "notch": False}
+        narrow = {**DEFAULT_IF, "notch": config["notch"], "notch_hz": config["notch_hz"],
+                  "notch_width": config["notch_width"]}
+        self._configureEnhancement("frontEnhancement", front, self.inputRate, 0)
+        self._configureEnhancement("ifEnhancement", narrow, self.outputRate,
+                                   self.indexOf(self.decimation)+1+int(self.noiseBlanker is not None))
+
     def setNoiseBlanker(self, enabled, threshold_db):
         config = {"enabled": enabled, "threshold_db": threshold_db}
         if enabled:
             if self.noiseBlanker is None:
                 from csdr.module.interference import InterferenceModule
                 self.noiseBlanker = InterferenceModule(Format.COMPLEX_FLOAT, self.outputRate, config)
-                self.insert(2, self.noiseBlanker)
+                self.insert(self.indexOf(self.decimation)+1, self.noiseBlanker)
             else:
                 self.noiseBlanker.configure(config)
         elif self.noiseBlanker is not None:
@@ -198,6 +231,7 @@ class Selector(Chain):
             return
         self.outputRate = outputRate
         self.decimation.setOutputRate(outputRate)
+        self.setEnhancement(self.enhancementConfig)
         # update bandpass module
         self.bandpass = self._buildBandpass()
         self.setBandpass(*self.bandpassCutoffs)
@@ -216,6 +250,7 @@ class Selector(Chain):
             return
         self.inputRate = inputRate
         self.decimation.setInputRate(inputRate)
+        self.setEnhancement(self.enhancementConfig)
         self._updateShift()
 
     def __str__(self):
