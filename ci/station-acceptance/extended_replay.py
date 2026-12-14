@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 import wave
 
@@ -32,7 +33,9 @@ def wsjt(root, mode):
     filename = {"ft8": "210703_133430.wav", "ft4": "000000_000002.wav",
                 "wspr": "150426_0918.wav"}[mode]
     wav = root / filename
-    report = download(f"https://downloads.sourceforge.net/project/wsjt/samples/{mode.upper()}/{filename}", wav, "9feb99c275770a6618538026da7decc6b09eb6cf63121e5168fa86dcdf00c2f5" if mode == "ft8" else None)
+    report = download(f"https://downloads.sourceforge.net/project/wsjt/samples/{mode.upper()}/{filename}", wav, {"ft8": "9feb99c275770a6618538026da7decc6b09eb6cf63121e5168fa86dcdf00c2f5",
+                            "ft4": "d9e91fa04ba138a7b9f41b4103823c77ca1c3a9775101f6b14d60935bcd3813b",
+                            "wspr": "0f1e41e6a94fefd3df9efd8234dd6342dfd7e6675700f70e79e69eec955537da"}[mode])
     with wave.open(str(wav), "rb") as audio:
         if (audio.getframerate(), audio.getsampwidth(), audio.getnchannels()) != (12000, 2, 1):
             raise ValueError("Unexpected WSJT WAV format")
@@ -122,19 +125,53 @@ def adsb(root):
     data = np.frombuffer(iq.read_bytes(), dtype=np.uint8).reshape(-1, 2).astype(np.float32)
     data = resample_poly((data - 127.5) * 256, 6, 5, axis=0)
     pcm = np.clip(data, -32768, 32767).astype("<i2").tobytes()
-    recording = root / "modes.sc16"
-    recording.write_bytes(pcm + bytes(2400000 * 4))
-    result = subprocess.run(["dump1090", "--ifile", str(recording), "--iformat", "SC16",
-                             "--lat", "0", "--lon", "0", "--modeac", "--metric", "--raw"],
-                            cwd=root, capture_output=True, text=True, timeout=90)
-    output = result.stdout
-    print(result.stderr[-2000:], output[-4000:], flush=True)
-    if result.returncode:
-        raise RuntimeError(f"dump1090 exit {result.returncode}")
-    frames = re.findall(r"(?m)^\*[0-9a-fA-F]{14}(?:[0-9a-fA-F]{14})?;$", output)
-    if not frames:
-        raise AssertionError("ADS-B: no Mode S frames")
-    report.update(decoded=len(frames), source_rate=2000000, input_rate=2400000)
+    # This pinned upstream dump1090 treats input EOF as unexpected SDR exit.
+    # Keep the stream open, collect actual output, then terminate as a receiver
+    # would. Do not reinterpret an abnormal exit as success.
+    output_file = root / "frames.txt"
+    error_file = root / "dump1090.log"
+    with output_file.open("wb") as out, error_file.open("wb") as err:
+        proc = subprocess.Popen(["dump1090", "--ifile", "-", "--iformat", "SC16",
+                                 "--lat", "0", "--lon", "0", "--modeac", "--metric", "--raw"],
+                                cwd=root, stdin=subprocess.PIPE, stdout=out, stderr=err)
+        try:
+            proc.stdin.write(pcm + bytes(2400000 * 4))
+            proc.stdin.flush()
+            time.sleep(2)
+            if proc.poll() is not None:
+                raise RuntimeError(f"dump1090 exited before shutdown: {proc.returncode}")
+            proc.terminate()
+            # Release a blocking read only after SIGTERM is delivered.
+            proc.stdin.close()
+            code = proc.wait(timeout=15)
+            if code:
+                raise RuntimeError(f"dump1090 shutdown exit {code}")
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+            if not proc.stdin.closed:
+                proc.stdin.close()
+    output = output_file.read_text(errors="replace")
+    print(error_file.read_text(errors="replace")[-2000:], flush=True)
+    frames = re.findall(r"(?m)^\*([0-9a-fA-F]{28});$", output)
+
+    def valid_df17(frame):
+        value = int(frame, 16)
+        if value >> 107 != 17:
+            return False
+        # Mode S generator polynomial x^24 + ... + 1 (0x1FFF409).
+        for bit in range(111, 23, -1):
+            if value & (1 << bit):
+                value ^= 0x1FFF409 << (bit - 24)
+        return value == 0
+
+    valid = [frame for frame in frames if valid_df17(frame)]
+    if not valid:
+        raise AssertionError("ADS-B: no independently CRC-valid DF17 frames")
+    report.update(decoded=len(valid), unique=len(set(valid)), source_rate=2000000,
+                  input_rate=2400000, shutdown_exit=code, verification="DF17 CRC24")
+
     return report
 
 
