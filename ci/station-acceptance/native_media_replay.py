@@ -108,9 +108,28 @@ def freedv(root):
     return report
 
 
+def rade(root):
+    wav = root / "FDV_offair.wav"
+    report = fetch(("peterbmarks/radae_decoder", "869759b72e7bb649b8846850ea87ac6b0b6085c0"),
+                   "tests/FDV_offair.wav", "90dad4fd0b8e572e236ac287327b8d5f9b077066", wav)
+    pcm = subprocess.check_output(["sox", str(wav), "-t", "s16", "-r", "8000",
+                                   "-c", "1", "-L", "-"], timeout=60)
+    rx = subprocess.run(["webrx_rade_decode"], input=pcm, capture_output=True,
+                        timeout=120, check=True)
+    log = rx.stderr.decode(errors="replace")
+    print(log[-6000:], flush=True)
+    samples = np.frombuffer(rx.stdout, dtype="<i2")
+    if "Status=Sync" not in log or len(samples) < 8000 or samples.std() < 10:
+        raise AssertionError("RADE: no synchronized nonconstant speech output")
+    report.update(samples=len(samples), rate=8000, rms=float(np.sqrt(np.mean(samples.astype(float)**2))),
+                  sync_acquisitions=log.count("Status=Sync"),
+                  boundary="Pinned upstream off-air WAV; native decoder PCM output, no browser")
+    return report
+
+
 def main():
     out = Path(sys.argv[1]).resolve()
-    tests = {"sstv": sstv, "m17": m17, "freedv": freedv}
+    tests = {"sstv": sstv, "m17": m17, "freedv": freedv, "rade": rade}
     report = {}
     for name in sys.argv[2:] or tests:
         try:

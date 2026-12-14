@@ -149,6 +149,26 @@ async def run_clients(uri, duration, pid):
             monitor.cancel()
 
 
+def verify_resources(result, before, after, duration):
+    rss = [sample["VmRSS"] for sample in result["client_results"]["resource_samples"]]
+    result["memory_kib"] = {"peak": max(rss + [after["VmRSS"]]),
+                            "retained_delta": after["VmRSS"] - before["VmRSS"],
+                            "second_half_delta": rss[-1] - rss[len(rss)//2]}
+    pss = [sample["Pss"] for sample in result["client_results"]["resource_samples"]]
+    result["memory_kib"]["pss_retained_delta"] = after["Pss"] - before["Pss"]
+    if duration >= 600 and len(pss) >= 12:
+        window = max(3, len(pss)//8)
+        midpoint = len(pss)//2
+        growth = median(pss[-window:]) - median(pss[midpoint:midpoint+window])
+        result["memory_kib"]["steady_pss_growth"] = growth
+        # Catch the observed sustained growth without counting initial
+        # receiver startup allocations against the steady-state budget.
+        if growth > 32 * 1024:
+            raise AssertionError(f"Persistent PSS growth: {growth} KiB")
+    if after["fds"] > before["fds"]+8 or after["Threads"] > before["Threads"]+8:
+        raise AssertionError("Unexpected persistent FD/thread growth")
+
+
 def main():
     duration = int(sys.argv[1])
     if duration < 60:
@@ -209,23 +229,7 @@ def main():
                 time.sleep(10)
                 after=proc_stats(proc.pid)
                 result["after"]=after
-                rss = [sample["VmRSS"] for sample in result["client_results"]["resource_samples"]]
-                result["memory_kib"] = {"peak": max(rss + [after["VmRSS"]]),
-                                        "retained_delta": after["VmRSS"] - before["VmRSS"],
-                                        "second_half_delta": rss[-1] - rss[len(rss)//2]}
-                pss = [sample["Pss"] for sample in result["client_results"]["resource_samples"]]
-                result["memory_kib"]["pss_retained_delta"] = after["Pss"] - before["Pss"]
-                if duration >= 600 and len(pss) >= 12:
-                    window = max(3, len(pss)//8)
-                    midpoint = len(pss)//2
-                    growth = median(pss[-window:]) - median(pss[midpoint:midpoint+window])
-                    result["memory_kib"]["steady_pss_growth"] = growth
-                    # Catch the observed sustained growth without counting initial
-                    # receiver startup allocations against the steady-state budget.
-                    if growth > 32 * 1024:
-                        raise AssertionError(f"Persistent PSS growth: {growth} KiB")
-                if after["fds"] > before["fds"]+8 or after["Threads"] > before["Threads"]+8:
-                    raise AssertionError("Unexpected persistent FD/thread growth")
+                verify_resources(result, before, after, duration)
                 proc.send_signal(signal.SIGTERM)
                 if proc.wait(45) != 0:
                     raise AssertionError("Receiver did not stop normally")

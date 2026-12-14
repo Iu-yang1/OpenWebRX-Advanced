@@ -18,6 +18,13 @@ def port(source: Path):
     // sleep so finite streams and shutdown cannot lose their final wakeup.
     condition.wait_for(lk, std::chrono::milliseconds(100));""")
     replace(ringbuffer, '#include "ringbuffer.hpp"', '#include "ringbuffer.hpp"\n#include <chrono>')
+    port_child_start(cpp)
+    port_output_pump(cpp)
+    port_child_shutdown(cpp)
+    port_input_pump(cpp)
+
+
+def port_child_start(cpp):
     replace(cpp, "    char* c_args[s];", """    if (s == 0) throw std::invalid_argument("ExecModule requires a command");
     std::vector<char*> c_args(s + 1, nullptr);""")
     replace(cpp, "execvp(c_args[0], c_args)", "execvp(c_args[0], c_args.data())")
@@ -36,6 +43,9 @@ def port(source: Path):
             child_pid = 0;
             throw std::runtime_error("could not fork");""")
     replace(cpp, "            exit(-1);", "            _exit(127);")
+
+
+def port_output_pump(cpp):
     replace(cpp, "int rc = poll(&pfd, 1, 10000);", "int rc = poll(&pfd, 1, 100);")
     replace(cpp, """        if (rc == -1) {
             std::cerr << "ExecModule: poll() failed: " << strerror(errno) << "\\n";
@@ -66,6 +76,9 @@ def port(source: Path):
                         run = false;
                     }""")
     replace(cpp, "    }\n    closePipes();\n}\n\ntemplate <typename T, typename U>\nvoid ExecModule<T, U>::closePipes()", "    }\n    run = false;\n}\n\ntemplate <typename T, typename U>\nvoid ExecModule<T, U>::closePipes()")
+
+
+def port_child_shutdown(cpp):
     replace(cpp, "        // this probably has no effect\n        closePipes();", """        // Join the output pump before closing its descriptors.
         if (readThread != nullptr) {
             readThread->join();
@@ -80,6 +93,9 @@ def port(source: Path):
             std::vector<T> toflush(flushSize);
             write(this->writePipe, toflush.data(), sizeof(T) * flushSize);""")
     replace(cpp, "    std::lock_guard<std::mutex> p_lock(this->processMutex);\n    std::lock_guard<std::mutex> c_lock(this->childMutex);", "    std::lock_guard<std::mutex> c_lock(this->childMutex);")
+
+
+def port_input_pump(cpp):
     replace(cpp, "    if (this->child_pid == 0 || this->writePipe == -1) {", "    if (!run || this->child_pid == 0 || this->writePipe == -1) {")
     replace(cpp, "        stopChild();\n        return false;", "        // The caller holds processMutex. Shutdown is owned by stop/restart.\n        run = false;\n        return false;")
     replace(cpp, "    size_t available = this->reader->available();\n    if (available == 0) return;", "    if (!run || this->writePipe == -1) return;\n    size_t available = this->reader->available();\n    if (available == 0) return;")

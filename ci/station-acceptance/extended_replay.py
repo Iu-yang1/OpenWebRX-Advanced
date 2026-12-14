@@ -280,9 +280,39 @@ def vdl2(root):
     return report
 
 
+def uat(root):
+    from scipy.io import wavfile
+
+    capture = root / "uat.wav"
+    report = fetch(("lyusupov/UAT-test-signal", "dcbd84a4e1485df31ca535f9435d35251b92ed06"),
+                   "notes/UAT_977MHz-8_333_MSps.wav", "684642e32ed671a02391342039bd299c6f60c9bb", capture)
+    header_rate, raw = wavfile.read(capture)
+    if raw.ndim != 2 or raw.shape[1] != 2 or raw.dtype != np.int16:
+        raise ValueError("UAT fixture must contain signed 16-bit stereo IQ")
+    # The scope WAV header uses 1 MHz; the capture author documents 8.333 MS/s.
+    # Its acquisition LO is 977 MHz, one MHz below the nominal UAT channel.
+    source_rate = 8333336
+    iq = (raw[:, 0].astype(float) + 1j * raw[:, 1].astype(float)) / 32768
+    timebase = np.arange(len(iq)) / source_rate
+    iq = resample_poly(iq * np.exp(-2j*np.pi*1000000*timebase), 1, 4)
+    # Pad a short isolated RF test burst to permit the native demodulator to
+    # finish its input block. No signal is transmitted by this test.
+    iq = np.pad(iq, (4096, 262144))
+    interleaved = np.column_stack((iq.real, iq.imag)).astype("<f4")
+    out = run(["dump978", "--stdin", "--format", "CF32H", "--raw-stdout"], root,
+              interleaved.tobytes())
+    frames = re.findall(r"(?m)^-([0-9a-fA-F]{36}|[0-9a-fA-F]{68});", out)
+    expected = "0d1abba154d8ec198ba602f0800000000074c28d855bfd0b4aa5c2a0000000000000"
+    if expected not in [frame.lower() for frame in frames]:
+        raise AssertionError("UAT: published laboratory test frame absent")
+    report.update(decoded=len(frames), header_rate=header_rate, source_rate=source_rate,
+                  input_rate=2083334, boundary="Public laboratory RF capture, not live aircraft traffic")
+    return report
+
+
 TESTS = {"ft8": lambda root: wsjt(root, "ft8"), "ft4": lambda root: wsjt(root, "ft4"),
          "wspr": lambda root: wsjt(root, "wspr"), "msk144": msk144, "rds": rds,
-         "hd-radio": hd_radio, "adsb": adsb, "ism": ism, "ais": ais, "aprs": aprs, "hfdl": hfdl, "vdl2": vdl2}
+         "hd-radio": hd_radio, "adsb": adsb, "ism": ism, "ais": ais, "aprs": aprs, "hfdl": hfdl, "vdl2": vdl2, "uat": uat}
 
 
 def main():
