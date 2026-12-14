@@ -1,5 +1,8 @@
 name: Test6 station migration and recorded-signal acceptance
 on:
+  push:
+    branches: [feature/p0-p2-receiver]
+    paths: ['.github/workflows/station-acceptance.yml', 'ci/station-acceptance/**']
   workflow_dispatch:
     inputs:
       baseline_run:
@@ -27,13 +30,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          run-id: ${{ inputs.candidate_run }}
+          run-id: ${{ inputs.candidate_run || '49215303839' }}
           github-token: ${{ github.token }}
           name: resolute-amd64-data
           path: data
       - uses: actions/download-artifact@v4
         with:
-          run-id: ${{ inputs.candidate_run }}
+          run-id: ${{ inputs.candidate_run || '49215303839' }}
           github-token: ${{ github.token }}
           name: resolute-amd64-aviation
           path: aviation
@@ -57,19 +60,19 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          run-id: ${{ inputs.baseline_run }}
+          run-id: ${{ inputs.baseline_run || '49214333506' }}
           github-token: ${{ github.token }}
           name: openwebrx-advanced-test5-resolute-amd64-full
           path: baseline
       - uses: actions/download-artifact@v4
         with:
-          run-id: ${{ inputs.candidate_run }}
+          run-id: ${{ inputs.candidate_run || '49215303839' }}
           github-token: ${{ github.token }}
           name: openwebrx-advanced-test6-resolute-amd64-full
           path: candidate
       - uses: actions/download-artifact@v4
         with:
-          run-id: ${{ inputs.core_run }}
+          run-id: ${{ inputs.core_run || '49215303782' }}
           github-token: ${{ github.token }}
           name: csdr-core-hotfix-resolute-amd64
           path: core
