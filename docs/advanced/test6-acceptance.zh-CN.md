@@ -54,3 +54,9 @@
 - 600 秒整机压力测试四次独立通过，稳态 PSS 增长 92/72/76/380 KiB，断开后均仅保留 2 个映射、4096 KiB 虚拟环形空间；3600 秒最终结果待核验。
 - 三个 core/native job 同因新增测试未加载 CoreConfig 而失败，补齐临时真实配置并隔离全局状态；生产 UTC 时间戳改用 timezone-aware datetime，避免非 UTC 主机错误解释时间。
 - 完整包的 APT live 在 CelesTrak 下载阶段卡住（而独立工作流已成功），所有卫星回放通过本地 TLE override 隔离联网、明确不验收地理投影，生产 TLE 更新行为不改。未放宽 IQ、图像、内存阈值。完整包必须重新通过验收。
+
+## 台站 Test7.1 安装反馈与迁移修复
+- 用户确认安装完成。原始安装器独立保留 SatDump 2.0 Alpha，却安装 1.2.2 satdump-data，导致 audio_sink.h 文件所有权冲突；随后 libarmadillo15 未安装使 satdump 留在 iU。手动先解包主程序、再解包数据包并通过 APT 修复依赖后恢复。
+- 安装器固定同一构建的 SatDump 主/数据版本，先模拟依赖事务，再有序解包较新的主程序，最后用 APT 安装匹配版本及依赖；其余软件包仍保留原有较新版本策略。接受可恢复的 CSDR 解包/配置状态，安装后检查包数据库与精确 SatDump 版本，服务重启前 daemon-reload。
+- 增加真实 dpkg 事务回归：以合成 monolithic 2.0 DEB 重现同一头文件所有权（不冒充真实 2.0 二进制），同时预置未配置的 CSDR/OpenWebRX，检查迁移、配置保持及重复安装。新 CI 结果待确认；本次不改台站、不合并 master。
+- 3230906 的 [600/3600 秒整机压力测试](https://github.com/Iu-yang1/OpenWebRX-Advanced/actions/runs/49250396549) 均已通过。

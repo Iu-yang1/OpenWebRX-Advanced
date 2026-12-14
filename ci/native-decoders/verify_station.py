@@ -13,8 +13,9 @@ def verify_packages(manifest):
         result = subprocess.run(["dpkg-query", "-W", "-f=${db:Status-Abbrev} ${Version}", name],
                                 capture_output=True, text=True)
         fields = result.stdout.split()
+        comparison = "eq" if name in ("satdump", "satdump-data") else "ge"
         if result.returncode or len(fields) != 2 or fields[0] != "ii" or subprocess.run(
-                ["dpkg", "--compare-versions", fields[1], "ge", info["version"]]).returncode:
+                ["dpkg", "--compare-versions", fields[1], comparison, info["version"]]).returncode:
             errors.append(name)
         else:
             print(name, fields[1], "installed", flush=True)

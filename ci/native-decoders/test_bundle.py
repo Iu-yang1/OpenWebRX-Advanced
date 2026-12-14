@@ -88,15 +88,19 @@ python3_stub() { echo 'CSDR embedded version: 0.18.2 PyCSDR embedded version: 0.
         for metadata, ok in (("ii  0.18.45", True),
                              ("ii  0.18.45+advanced.resolute1", True),
                              ("ii  0.18.2", False),
-                             ("iU  0.18.45", False),
+                             ("iU  0.18.45", True),
+                             ("iF  0.18.45", True),
+                             ("iH  0.18.45", False),
                              ("ii  0.18.450", False)):
             with self.subTest(metadata=metadata):
                 result = subprocess.run(["bash", "-euc", stub + fragment],
                     env={**os.environ, "MOCK_METADATA": metadata},
                     capture_output=True, text=True)
                 self.assertEqual(result.returncode == 0, ok, result.stderr)
-                if ok:
+                if ok and metadata.startswith("ii"):
                     self.assertIn("embedded version: 0.18.2", result.stdout)
+                elif ok:
+                    self.assertNotIn("embedded version:", result.stdout)
 
 
     def test_live_service_environment(self):

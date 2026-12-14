@@ -55,4 +55,40 @@ dpkg-query -W libcsdr0 python3-csdr satdump satdump-data
 sha256sum -c "$work/protected.sha"
 apt-get check
 test -z "$(dpkg --audit)"
+# Reproduce the station's exact file-ownership failure with a minimal synthetic
+# monolithic DEB, not a claim of testing the actual 2.0 Alpha binary.
+if [[ $(dpkg-query -W -f='${Version}' satdump) == *+owrx2 ]]; then
+    header=usr/include/satdump/common/audio/audio_sink.h
+    dpkg-deb -x "$new"/packages/satdump-data_*.deb "$work/data-payload"
+    test -f "$work/data-payload/$header"
+    dpkg --remove satdump satdump-data
+    fixture="$work/monolithic"
+    mkdir -p "$fixture/DEBIAN" "$fixture/$(dirname "$header")"
+    cp "$work/data-payload/$header" "$fixture/$header"
+    cat >"$fixture/DEBIAN/control" <<'EOF'
+Package: satdump
+Version: 2.0.0-alpha-712f1c9
+Architecture: amd64
+Maintainer: Migration fixture <test@example.org>
+Description: Synthetic monolithic SatDump file ownership fixture
+EOF
+    dpkg-deb --build "$fixture" "$work/monolithic.deb"
+    dpkg -i "$work/monolithic.deb"
+    dpkg-query -S "/$header" | grep -Fx "satdump: /$header"
+    # The station also had unconfigured core/application packages after APT failed.
+    dpkg --unpack "$new"/packages/python3-csdr_*.deb "$new"/packages/openwebrx_*.deb
+    test -n "$(dpkg --audit)"
+    (cd "$new" && bash install.sh --packages-only)
+    dpkg-query -S "/$header" | grep -Fx "satdump-data: /$header"
+    test "$(dpkg-query -W -f='${Version}' satdump)" = "$(dpkg-query -W -f='${Version}' satdump-data)"
+    test "$(dpkg-query -W -f='${Version}' satdump)" = '1.2.2+gb79af48-2+owrx2'
+    sha256sum -c "$work/protected.sha"
+    apt-get check
+    test -z "$(dpkg --audit)"
+    (cd "$new" && bash install.sh --packages-only)
+    sha256sum -c "$work/protected.sha"
+    apt-get check
+    test -z "$(dpkg --audit)"
+    echo "Monolithic SatDump downgrade, interrupted transaction recovery and repeated install passed."
+fi
 echo "Actual Test5 -> candidate DEB migration and repeated install passed; service/RF acceptance remains on station."
