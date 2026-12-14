@@ -4,6 +4,8 @@ set -euo pipefail
 cd -- "$(dirname -- "$0")"
 [[ $EUID -eq 0 ]] || { echo "Run as root"; exit 1; }
 sha256sum -c SHA256SUMS
+[[ $# -eq 0 || ( $# -eq 1 && $1 == --packages-only ) ]] || { echo "Usage: bash install.sh [--packages-only]"; exit 2; }
+packages_only=${1:-}
 . /etc/os-release
 [[ $ID == ubuntu && $VERSION_ID == 26.04 && $(dpkg --print-architecture) == amd64 ]] || { echo "Wrong OS/architecture"; exit 1; }
 /usr/bin/python3 -c 'import sys; assert sys.version_info[:2] == (3,14)'
@@ -24,6 +26,18 @@ done
 /usr/bin/python3 -c 'import json; m=json.load(open("manifest.json")); print("Bundle complete:", m["complete"], "Known gaps:", m["pending"])'
 audit=$(dpkg --audit)
 [[ -z $audit ]] || { printf '%s\n' "$audit"; exit 1; }
+# Back up the existing station configuration before any package maintainer scripts run.
+umask 077
+backup=$(mktemp -d /var/backups/owrx-upgrade.XXXXXXXX)
+saved=()
+for path in /etc/openwebrx /var/lib/openwebrx /etc/codecserver /etc/systemd/system/openwebrx.service.d; do
+    [[ ! -e $path && ! -L $path ]] || saved+=("${path#/}")
+done
+if (("${#saved[@]}")); then
+    tar -C / -cpf "$backup/station-config.tar" "${saved[@]}"
+fi
+umask 022
+echo "Station configuration backup: $backup"
 # Resolve ordinary OS dependencies from configured repositories without changing them.
 # The station's APT local-DEB command-line path crashes; use a temporary indexed repo.
 repo=$(mktemp -d /var/tmp/owrx-bundle.XXXXXXXX)
@@ -87,6 +101,10 @@ if ! grep -Eq '^[[:space:]]*driver[[:space:]]*=[[:space:]]*softmbe[[:space:]]*$'
         cp -a -- "$codecconf" "$codecconf.pre-advanced-test5"
         printf '\n[device:softmbe]\ndriver=softmbe\n' >>"$codecconf"
     fi
+fi
+if [[ $packages_only == --packages-only ]]; then
+    echo "Package migration complete; service restart and runtime verification not performed."
+    exit 0
 fi
 systemctl enable codecserver
 systemctl restart codecserver

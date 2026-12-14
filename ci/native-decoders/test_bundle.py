@@ -97,3 +97,15 @@ python3_stub() { echo 'CSDR embedded version: 0.18.2 PyCSDR embedded version: 0.
                 self.assertEqual(result.returncode == 0, ok, result.stderr)
                 if ok:
                     self.assertIn("embedded version: 0.18.2", result.stdout)
+
+
+    def test_live_service_environment(self):
+        from unittest.mock import patch
+        from verify_station import service_environment
+        with patch("verify_station.subprocess.check_output", return_value="123\n"), \
+             patch("verify_station.Path.read_bytes", return_value=b"PATH=/opt/rafael/bin:/usr/bin\0LD_LIBRARY_PATH=/opt/fdk\0PRIVATE_TOKEN=hidden\0"), \
+             patch.dict("os.environ", {"PATH": "/usr/bin", "LD_LIBRARY_PATH": "/root/lib"}, clear=True):
+            env = service_environment()
+            self.assertEqual(env["PATH"], "/opt/rafael/bin:/usr/bin")
+            self.assertEqual(env["LD_LIBRARY_PATH"], "/opt/fdk")
+            self.assertNotIn("PRIVATE_TOKEN", env)

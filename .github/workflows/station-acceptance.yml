@@ -1,0 +1,81 @@
+name: Test6 station migration and recorded-signal acceptance
+on:
+  workflow_dispatch:
+    inputs:
+      baseline_run:
+        description: Test5 native bundle run
+        default: '49214333506'
+        required: true
+      candidate_run:
+        description: Test6 native bundle run
+        default: '49215303839'
+        required: true
+      core_run:
+        description: CSDR core artifact run
+        default: '49215303782'
+        required: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04
+    timeout-minutes: 20
+    steps:
+      - run: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates git python3 sox
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.candidate_run }}
+          github-token: ${{ github.token }}
+          name: resolute-amd64-data
+          path: data
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.candidate_run }}
+          github-token: ${{ github.token }}
+          name: resolute-amd64-aviation
+          path: aviation
+      - name: Install exact candidate packages
+        run: |
+          (cd data && sha256sum -c SHA256SUMS)
+          (cd aviation && sha256sum -c SHA256SUMS)
+          apt-get install -y --no-install-recommends ./data/openwebrx-js8-decoder_*.deb ./data/python3-js8py_*.deb ./data/multimon-ng_*.deb ./aviation/libacars2_*.deb ./aviation/acarsdec_*.deb
+      - run: /usr/bin/python3 ci/station-acceptance/replay.py replay-report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: recorded-signal-report
+          path: replay-report.json
+  migrate:
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04
+    timeout-minutes: 35
+    steps:
+      - run: apt-get update && apt-get install -y ca-certificates git
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.baseline_run }}
+          github-token: ${{ github.token }}
+          name: openwebrx-advanced-test5-resolute-amd64-full
+          path: baseline
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.candidate_run }}
+          github-token: ${{ github.token }}
+          name: openwebrx-advanced-test6-resolute-amd64-full
+          path: candidate
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.core_run }}
+          github-token: ${{ github.token }}
+          name: csdr-core-hotfix-resolute-amd64
+          path: core
+      - name: Verify actual Test5 to Test6 upgrade in isolated container
+        run: |
+          mkdir old new
+          tar -xzf baseline/*.tar.gz -C old
+          tar -xzf candidate/*.tar.gz -C new
+          bash ci/station-acceptance/migrate.sh old new core

@@ -21,6 +21,25 @@ def verify_packages(manifest):
     if errors:
         raise SystemExit(f"Missing/misconfigured packages: {errors}")
 
+def service_environment():
+    """Use the live service's decoder search path, not the invoking root shell."""
+    env = os.environ.copy()
+    pid = subprocess.check_output(
+        ["systemctl", "show", "openwebrx", "--property=MainPID", "--value"],
+        text=True, timeout=10).strip()
+    if not pid.isdecimal() or int(pid) <= 0:
+        raise RuntimeError("OpenWebRX has no running service process")
+    entries = Path("/proc", pid, "environ").read_bytes().split(b"\0")
+    for key in ("PATH", "LD_LIBRARY_PATH"):
+        env.pop(key, None)
+        prefix = os.fsencode(key + "=")
+        for entry in entries:
+            if entry.startswith(prefix):
+                env[key] = os.fsdecode(entry[len(prefix):])
+                break
+    return env
+
+
 def verify_features(manifest):
     features = list(manifest["features"])
     code = """
@@ -46,7 +65,7 @@ print(json.dumps(report))
         os.chown(home, user.pw_uid, user.pw_gid)
         result = subprocess.run(["setpriv", f"--reuid={user.pw_uid}", f"--regid={user.pw_gid}",
             "--init-groups", "/usr/bin/python3", "-c", code, json.dumps(features)],
-            env={k: v for k, v in {**os.environ, "HOME": home}.items() if k != "DISPLAY"},
+            env={k: v for k, v in {**service_environment(), "HOME": home}.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")},
             cwd=home, capture_output=True, text=True, timeout=600, start_new_session=True)
         print(result.stderr, end="")
         if result.returncode:
