@@ -222,9 +222,67 @@ def aprs(root):
     return report
 
 
+# Public CC BY-SA recordings, attributed by xng in each tests/data/README.md.
+# Pinned source and Git blob verify the exact off-air slices.
+AIRFRAMES = ("airframesio/xng", "a4bc7a2e4a267e6ce1705f6a412a1f211b0d5dc1")
+
+
+def aviation_capture(root, mode, name, blob, source_rate, seconds):
+    iq = root / name
+    report = fetch(AIRFRAMES, f"crates/xng-mode-{mode}/tests/data/{name}", blob, iq)
+    raw = np.fromfile(iq, dtype="<i2").reshape(-1, 2)
+    if len(raw) != source_rate * seconds:
+        raise AssertionError(f"Unexpected {mode} recording duration")
+    report.update(source_rate=source_rate, source_license="CC BY-SA (SigidWiki)",
+                  attribution=f"https://github.com/{AIRFRAMES[0]}/blob/{AIRFRAMES[1]}/crates/xng-mode-{mode}/tests/data/README.md")
+    return raw.astype(np.float32) / 32768, report
+
+
+def hfdl(root):
+    samples, report = aviation_capture(root, "hfdl", "hfdl_21931khz_8s.i16",
+                                       "0bb928885cbc679ac4eeba53049ffc291fe14daf", 24000, 8)
+    # Production DumpHfdlModule consumes 12 kHz complex float from stdin.
+    iq = resample_poly(samples, 1, 2, axis=0).astype("<f4")
+    output = run(["dumphfdl", "--iq-file", "-", "--sample-format", "CF32",
+                  "--sample-rate", "12000", "--output", "decoded:json:file:path=-",
+                  "--utc", "--centerfreq", "0", "0"], root, iq.tobytes())
+    frames = [record["hfdl"]["spdu"] for record in json_records(output, "hfdl")
+              if "spdu" in record["hfdl"]]
+    matches = [frame for frame in frames if frame.get("err") is False
+               and frame.get("src", {}).get("id") == 4
+               and frame.get("frame_index") == 2397 and frame.get("frame_offset") == 1
+               and frame.get("systable_version") == 52]
+    if not matches:
+        raise AssertionError("HFDL: CRC-valid Riverhead SPDU known answer absent")
+    report.update(decoded=len(frames), matched=len(matches), input_rate=12000,
+                  boundary="Production CLI stdin format; SPDU only, not aircraft LPDU parser/UI")
+    return report
+
+
+def vdl2(root):
+    samples, report = aviation_capture(root, "vdl2", "vdl2_offair_6s.i16",
+                                       "1e03bf4fafce29dcc829f96c9cdd039c2028f2f6", 50000, 6)
+    # xng fixture has already corrected the original recording's inverted Q.
+    # Production DumpVdl2Module consumes 105 kHz signed int16 IQ.
+    iq = np.clip(resample_poly(samples, 21, 10, axis=0) * 32768, -32768, 32767).astype("<i2")
+    output = run(["dumpvdl2", "--iq-file", "-", "--sample-format", "S16_LE",
+                  "--oversample", "1", "--output", "decoded:json:file:path=-",
+                  "--decode-fragments", "--utc"], root, iq.tobytes())
+    frames = [record["vdl2"]["avlc"] for record in json_records(output, "vdl2")
+              if "avlc" in record["vdl2"]]
+    messages = [frame["acars"] for frame in frames if "acars" in frame]
+    matches = [msg for msg in messages if msg.get("label") == "B9"
+               and msg.get("reg", "").strip(" .") == "HB-IJW"]
+    if not matches or not any(frame.get("frame_type") == "S" for frame in frames):
+        raise AssertionError("VDL2: expected known ACARS and supervisory AVLC frames absent")
+    report.update(decoded=len(frames), matched=len(matches), input_rate=105000,
+                  boundary="Production CLI stdin format; downstream aircraft parser/UI excluded")
+    return report
+
+
 TESTS = {"ft8": lambda root: wsjt(root, "ft8"), "ft4": lambda root: wsjt(root, "ft4"),
          "wspr": lambda root: wsjt(root, "wspr"), "msk144": msk144, "rds": rds,
-         "hd-radio": hd_radio, "adsb": adsb, "ism": ism, "ais": ais, "aprs": aprs}
+         "hd-radio": hd_radio, "adsb": adsb, "ism": ism, "ais": ais, "aprs": aprs, "hfdl": hfdl, "vdl2": vdl2}
 
 
 def main():

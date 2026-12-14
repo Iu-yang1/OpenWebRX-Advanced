@@ -19,6 +19,7 @@ jobs:
           - {group: weak-signal, modes: 'ft8 ft4 wspr msk144', packages: 'wsjtx msk144decoder'}
           - {group: broadcast, modes: 'rds hd-radio', packages: 'redsea nrsc5'}
           - {group: data, modes: 'adsb ism aprs ais', packages: 'dump1090-fa-minimal rtl-433 direwolf'}
+          - {group: aviation, modes: 'hfdl vdl2', packages: 'libacars2 dumphfdl dumpvdl2'}
     steps:
       - run: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates git python3 python3-numpy python3-scipy sox
       - uses: actions/checkout@v4
