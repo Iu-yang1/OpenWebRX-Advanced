@@ -2,7 +2,7 @@ name: P0 JS8 missing-fixture diagnostic
 on:
   push:
     branches: [feature/p0-p2-receiver]
-    paths: ['ci/js8-cpp-candidate/diagnose.py', '.github/workflows/js8-recovery.yml']
+    paths: ['ci/js8-cpp-candidate/diagnose.py', 'ci/js8-cpp-candidate/timing_recovery.py', '.github/workflows/js8-recovery.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -25,8 +25,11 @@ jobs:
           (cd data && sha256sum -c SHA256SUMS)
           apt-get install -y --no-install-recommends ./data/openwebrx-js8-decoder_*.deb ./data/python3-js8py_*.deb
           /usr/bin/python3 ci/js8-cpp-candidate/diagnose.py js8-diagnostic.json
+          /usr/bin/python3 ci/js8-cpp-candidate/timing_recovery.py js8-recovery.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: js8-missing-fixture-diagnostic
-          path: js8-diagnostic.json
+          path: |
+            js8-diagnostic.json
+            js8-recovery.json
