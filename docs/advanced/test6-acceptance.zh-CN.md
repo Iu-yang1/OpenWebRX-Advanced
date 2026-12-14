@@ -81,3 +81,10 @@
 - 诊断报告处理耗时与实时系数、数字 RMS、频谱降噪模型 SNR/噪声估计及 IQ 估计。数字 RMS 未经硬件校准，不是绝对 RF dBm；模型 SNR 不是通用仪表测量。原生 AGC 自定义时间常数/读回、真实硬件回读、神经降噪、独立手写 SIMD 后端仍未完成。
 
 - 第一批原生 CI 暴露频谱 NR 对持续窄带信号估计偏差（误差标准差 0.123211，输入噪声 0.119690）。改用局部中位 PSD 与时间平滑，保留信号峰；独立 Python 复现实验得到误差 0.057692、信号增益 0.976594、误差功率改善约 6.34 dB。CI 的原验收不放宽，增加幅度保持约束及更严格误差阈值。新版本 test7.2 保证已装 test7.1 的 APT 能执行升级；尚需新 CI 和真实台站验证。
+
+## Test7.3 原生 AGC / SAM
+- Test7.2 的 push/PR receiver regression、native bundle、Debian 打包及 aislop 已通过；查询时 3600 秒 soak 未结束。
+- 增加原生 libcsdr AGC 的互斥保护、原子参数设置和实际 gain 读回，不新增数据成员或虚函数；PyCSDR 公开 configure/getGain，绑定包依赖新 libcsdr0。自定义时间为每采样增益指数 ramp 的 e-fold 常数，而非 RF AGC 瞬态的精确 settling time。
+- 原生 Custom 设置单独保存，切换回 native profile 时恢复模式初始化；旧版 native 库不宣称支持 Custom。新增独立 AF Leveler 不变。
+- SAM 增加可选复数载波跟踪、低通相位补偿及弱载波包络回退；默认仍为原生 AFC。新增偏频、fade 有限性、模式/采样率切换测试。
+- 多客户端 soak 增加真实启用 spectral/adaptive NR、IF/IQ、native AGC、SAM、AF leveler 的状态采样，保留之前 PSS/ring/FD/thread 阈值。尚待本次 CI 确认。

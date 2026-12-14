@@ -2,10 +2,12 @@
 from pathlib import Path
 
 from csdr_exec import replace
+from agc_native import port_pycsdr as port_native_agc
 
 
 def port(source: Path):
     port_bindings(source)
+    port_native_agc(source, replace)
     path = source / "src/squelch.cpp"
     replace(path, "static PyType_Slot SquelchSlots[] = {", """static void Squelch_finalize(PyObject* object) {
     auto self = reinterpret_cast<Squelch*>(object);

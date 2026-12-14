@@ -72,7 +72,18 @@ def proc_stats(pid):
 
 
 async def session(uri, duration, number):
-    counts = {"fft": 0, "audio": 0, "nonzero_audio": 0, "switches": 0}
+    from owrx.advanced_dsp import DEFAULT_AUDIO, DEFAULT_IF, DEFAULT_AGC, DEFAULT_SAM
+    counts = {"fft": 0, "audio": 0, "nonzero_audio": 0, "switches": 0, "active_dsp_status": 0}
+    advanced = number != 0
+    settings = {"output_rate": 12000, "hd_output_rate": 48000}
+    if advanced:
+        algorithm = "adaptive" if number == 2 else "spectral"
+        settings.update(audio_enhancement={**DEFAULT_AUDIO, "nr": algorithm, "highpass": 200,
+                                           "lowpass": 4500, "eq_mid": 3, "leveler": True},
+                        if_enhancement={**DEFAULT_IF, "dc": True, "wide_nb": number == 2,
+                                        "notch": True, "notch_hz": -3200},
+                        native_agc={**DEFAULT_AGC, "attack_ms": 5, "release_ms": 200},
+                        agc_profile="Custom", sam_tracking={**DEFAULT_SAM, "enabled": True})
     async with websockets.connect(uri, open_timeout=20, close_timeout=5, max_size=2**22) as ws:
         await ws.send("SERVER DE CLIENT type=receiver")
         deadline = time.monotonic()+60
@@ -88,8 +99,8 @@ async def session(uri, duration, number):
                         break
         if not configured:
             raise AssertionError("Receiver did not advertise replay SDR")
-        await ws.send(json.dumps({"type":"connectionproperties","params":{"output_rate":12000,"hd_output_rate":48000}}))
-        modes = [("nfm",-4500,4500), ("am",-4500,4500), ("usb",300,2700)]
+        await ws.send(json.dumps({"type":"connectionproperties","params":settings}))
+        modes = [("nfm",-4500,4500), ("am",-4500,4500), ("usb",300,2700), ("sam",-4500,4500)]
         async def select_mode(index, start=False):
             mode, low, high = modes[index % len(modes)]
             msg = {"type":"dspcontrol","params":{"mod":mode,"offset_freq":0,
@@ -101,16 +112,26 @@ async def session(uri, duration, number):
         start = time.monotonic()
         last_audio = last_fft = start
         next_switch = start+30
+        next_status = start+5
         while time.monotonic()-start < duration:
             now = time.monotonic()
             if now >= next_switch:
                 counts["switches"] += 1
                 await select_mode(counts["switches"])
                 next_switch += 30
+            if advanced and now >= next_status:
+                await ws.send(json.dumps({"type": "dspstatus"}))
+                next_status += 5
             try:
                 message = await asyncio.wait_for(ws.recv(), timeout=5)
             except asyncio.TimeoutError:
                 message = None
+            if isinstance(message, str) and message.startswith("{"):
+                payload = json.loads(message)
+                if payload.get("type") == "dspstatus":
+                    stages = payload["value"]["advanced"]
+                    if all(stages[name]["active"] and stages[name].get("samples", 0) > 0 for name in ("audio", "front", "if")):
+                        counts["active_dsp_status"] += 1
             if isinstance(message, bytes) and message:
                 if message[0] == 1:
                     counts["fft"] += 1
@@ -123,6 +144,8 @@ async def session(uri, duration, number):
                         counts["nonzero_audio"] += 1
             if time.monotonic()-min(last_audio,last_fft) > 25:
                 raise AssertionError(f"Client {number}: audio or FFT stalled: {counts}")
+        if advanced and not counts["active_dsp_status"]:
+            raise AssertionError(f"Client {number}: no active DSP sample telemetry")
         if min(counts["fft"], counts["audio"], counts["nonzero_audio"]) == 0:
             raise AssertionError(f"Client {number}: missing data: {counts}")
     print(f"client {number}: {counts}", flush=True)

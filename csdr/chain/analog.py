@@ -188,6 +188,9 @@ class Empty(BaseDemodulatorChain):
 
 class SAm(BaseDemodulatorChain):
     def __init__(self, sampleRate: int, agcProfile: AgcProfile = AgcProfile.SLOW):
+        from owrx.advanced_dsp import DEFAULT_SAM
+        self.sampleRate = sampleRate
+        self.carrierConfig = dict(DEFAULT_SAM)
         agc = Agc(Format.FLOAT)
         agc.setProfile(agcProfile)
         self.agc = agc
@@ -202,6 +205,27 @@ class SAm(BaseDemodulatorChain):
         super().__init__(workers)
 
 
+    def _carrierWorker(self):
+        if self.carrierConfig["enabled"]:
+            from csdr.module.interference import SamCarrierModule
+            return SamCarrierModule(self.sampleRate, self.carrierConfig)
+        return Afc(self.sampleRate)
+
+    def setSampleRate(self, sampleRate):
+        if sampleRate != self.sampleRate:
+            self.sampleRate = sampleRate
+            self.replace(0, self._carrierWorker())
+
+    def setCarrierTracking(self, config):
+        if config != self.carrierConfig:
+            self.carrierConfig = dict(config)
+            self.replace(0, self._carrierWorker())
+
+    def carrierStats(self):
+        worker = self.workers[0]
+        return worker.getStats() if self.carrierConfig["enabled"] else {"active": False}
+
+
 class IqStream(BaseDemodulatorChain, FixedAudioRateChain, HdStereo):
     def __init__(self, sampleRate: int = 48000):
         self.sampleRate = sampleRate
@@ -214,7 +238,7 @@ class IqStream(BaseDemodulatorChain, FixedAudioRateChain, HdStereo):
         return self.sampleRate
 
 
-def select_receiver_agc(demod, requested):
+def select_receiver_agc(demod, requested, custom=None, rate=12000):
     """Replace native AGC with unity gain for an explicit bypass; restore a
     newly constructed AGC with the original mode-specific initialization."""
     current = demod.agc
@@ -223,10 +247,12 @@ def select_receiver_agc(demod, requested):
             replacement = Gain(Format.FLOAT, 1.0)
             demod.replace(demod.indexOf(current), replacement)
             demod.agc = replacement
+        demod.agcCustom = False
         return "Off"
 
-    profile = demod.defaultAgcProfile if not requested else AgcProfile(requested)
-    if isinstance(current, Gain):
+    custom_selected = requested == "Custom"
+    profile = demod.defaultAgcProfile if not requested or custom_selected else AgcProfile(requested)
+    if isinstance(current, Gain) or (getattr(demod, "agcCustom", False) and not custom_selected):
         replacement = Agc(Format.FLOAT)
         if isinstance(demod, (Am, SAm)):
             replacement.setInitialGain(200)
@@ -237,4 +263,11 @@ def select_receiver_agc(demod, requested):
         demod.agc = replacement
     else:
         current.setProfile(profile)
+    demod.agcCustom = custom_selected and hasattr(demod.agc, "configure")
+    if custom_selected and not demod.agcCustom:
+        return "Custom unavailable (native library)"
+    if demod.agcCustom:
+        from owrx.advanced_dsp import DEFAULT_AGC, agc_coefficients
+        demod.agc.configure(*agc_coefficients(custom or DEFAULT_AGC, rate))
+        return "Custom"
     return profile.value

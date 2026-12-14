@@ -208,6 +208,52 @@ class TestNativeReceiver(unittest.TestCase):
         self.assertLess(window[500], window[850] * 0.01)
         self.assertGreater(window[850], 500)
 
+    def test_native_agc_custom_actual_gain(self):
+        from owrx.advanced_dsp import DEFAULT_AGC, agc_coefficients
+        from csdr.chain.analog import select_receiver_agc
+        from csdr.chain.analog import Ssb
+        rate = 12000
+        config = {**DEFAULT_AGC, "max_gain_db": 20, "reference_db": -6, "release_ms": 20}
+        agc = Agc(Format.FLOAT)
+        agc.configure(*agc_coefficients(config, rate))
+        agc.setInitialGain(1.)
+        samples = np.full(rate, .05, dtype=np.float32)
+        result = transfer(agc, Format.FLOAT, samples, np.float32, output_count=len(samples)-100)
+        self.assertAlmostEqual(agc.getGain(), 10, delta=.2)
+        self.assertAlmostEqual(float(np.mean(result[-1000:])), .5, delta=.02)
+        demod = Ssb()
+        try:
+            self.assertEqual(select_receiver_agc(demod, "Custom", config, rate), "Custom")
+            self.assertTrue(hasattr(demod.agc, "getGain"))
+            self.assertEqual(select_receiver_agc(demod, "Fast"), "Fast")
+            self.assertFalse(demod.agcCustom)
+        finally:
+            demod.stop()
+
+    def test_sam_carrier_offset_and_fade(self):
+        from csdr.module.sam import CarrierTracker
+        from csdr.chain.analog import SAm
+        rate = 12000
+        t = np.arange(rate*2)/rate
+        reference = .3*np.sin(2*np.pi*800*t)
+        x = ((1+reference)*np.exp(2j*np.pi*75*t)).astype(np.complex64)
+        tracker = CarrierTracker(rate, 150)
+        result = np.concatenate([tracker.process(b) for b in np.array_split(x, 80)])
+        self.assertAlmostEqual(tracker.frequency, 75, delta=1)
+        self.assertTrue(tracker.locked)
+        self.assertGreater(np.corrcoef(result[rate:].real, reference[rate:])[0,1], .98)
+        self.assertTrue(np.all(np.isfinite(tracker.process(np.zeros(rate, np.complex64)))))
+        demod = SAm(rate)
+        try:
+            demod.setCarrierTracking({"enabled": True, "bandwidth_hz": 150})
+            self.assertTrue(demod.carrierStats()["active"])
+            demod.setSampleRate(24000)
+            self.assertEqual(demod.workers[0].rate, 24000)
+            demod.setCarrierTracking({"enabled": False, "bandwidth_hz": 100})
+            self.assertFalse(demod.carrierStats()["active"])
+        finally:
+            demod.stop()
+
     def test_advanced_audio_kernels(self):
         from csdr.module.advanced_dsp import AudioEngine, SpectralNR, AdaptiveNR, Leveler
         from owrx.advanced_dsp import DEFAULT_AUDIO

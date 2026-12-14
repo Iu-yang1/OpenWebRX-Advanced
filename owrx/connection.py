@@ -275,7 +275,9 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
         globalConfig = Config.get().filter(*OpenWebRxReceiverClient.global_config_keys)
         self.configSubs.append(globalConfig.wire(writeConfig))
         from pycsdr.types import AgcProfile
-        writeConfig({**globalConfig.__dict__(), "agc_profiles": ["Off", *[p.value for p in AgcProfile]]})
+        from pycsdr.modules import Agc
+        custom = ["Custom"] if hasattr(Agc, "configure") else []
+        writeConfig({**globalConfig.__dict__(), "agc_profiles": ["Off", *[p.value for p in AgcProfile], *custom]})
 
     def onStateChange(self, state: SdrSourceState):
         if state is SdrSourceState.RUNNING:

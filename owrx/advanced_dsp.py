@@ -61,3 +61,25 @@ def audio_enabled(c):
 
 def if_enabled(c):
     return any(c[k] for k in ("dc", "iq_auto", "iq_gain_db", "iq_phase_deg", "notch", "wide_nb"))
+
+
+DEFAULT_AGC = {"attack_ms": 10, "release_ms": 500, "hang_ms": 100, "reference_db": -3, "max_gain_db": 60}
+AGC_RANGES = {"attack_ms": (1, 200), "release_ms": (20, 5000), "hang_ms": (0, 3000),
+              "reference_db": (-40, 0), "max_gain_db": (0, 96)}
+DEFAULT_SAM = {"enabled": False, "bandwidth_hz": 100}
+
+
+def valid_agc(value):
+    return valid_section(value, DEFAULT_AGC, AGC_RANGES, {})
+
+
+def valid_sam(value):
+    return valid_section(value, DEFAULT_SAM, {"bandwidth_hz": (20, 300)}, {})
+
+
+def agc_coefficients(config, rate):
+    """Native ramp e-fold times, not exact signal-level settling times."""
+    attack = -math.expm1(-1000/(rate*config["attack_ms"]))
+    decay = math.expm1(1000/(rate*config["release_ms"]))
+    hang = round(rate*config["hang_ms"]/1000)
+    return attack, decay, hang, 10**(config["reference_db"]/20), 10**(config["max_gain_db"]/20)

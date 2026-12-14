@@ -788,6 +788,17 @@ UI.setInterference = function() {
 };
 
 UI.updateInterferenceState = function(state) {
+    if (state.native_agc) {
+        const gain = state.native_agc.gain;
+        $("#dsp-native-agc-meter").text(gain == null ? "Native gain unavailable / bypass" :
+            "Native gain: " + (20*Math.log10(Math.max(gain, 1e-12))).toFixed(1) + " dB");
+    }
+    if (state.sam) {
+        const sam = state.sam;
+        $("#dsp-sam-status").text(!sam.active ? "Native AFC / inactive" :
+            (sam.locked ? "Tracking" : "Acquiring / envelope fallback") +
+            (sam.frequency_hz == null ? "" : " · offset " + sam.frequency_hz.toFixed(1) + " Hz"));
+    }
     const nr = state.nr;
     $("#openwebrx-nr-status").text(nr.active ? "NR active · threshold " + nr.threshold_db + " dB" :
         (nr.requested && !nr.supported ? "NR requested; mono audio only" :
@@ -821,13 +832,13 @@ UI.updateInterferenceState = function(state) {
 };
 UI.requestInterferenceState = function() {
     if (ws && ws.readyState === WebSocket.OPEN &&
-            ["interference", "if_dsp", "dsp_diagnostics"].some(name =>
+            ["interference", "if_dsp", "dsp_diagnostics", "gain"].some(name =>
                 !$("#openwebrx-section-" + name).next().hasClass("closed"))) {
         ws.send(JSON.stringify({type:"dspstatus"}));
     }
 };
 
-UI.enhancementDefaults = {audio: {"nr":"off","strength":0.6,"adaptive_anf":false,"anf_strength":0.8,"highpass":0,"lowpass":0,"apf":0,"apf_width":100,"eq_low":0,"eq_mid":0,"eq_high":0,"leveler":false,"target_db":-18,"attack_ms":10,"release_ms":500,"hang_ms":100,"max_gain_db":24}, if: {"dc":false,"iq_auto":false,"iq_gain_db":0,"iq_phase_deg":0,"notch":false,"notch_hz":0,"notch_width":100,"wide_nb":false,"nb_threshold":20}};
+UI.enhancementDefaults = {audio: {"nr":"off","strength":0.6,"adaptive_anf":false,"anf_strength":0.8,"highpass":0,"lowpass":0,"apf":0,"apf_width":100,"eq_low":0,"eq_mid":0,"eq_high":0,"leveler":false,"target_db":-18,"attack_ms":10,"release_ms":500,"hang_ms":100,"max_gain_db":24}, if: {"dc":false,"iq_auto":false,"iq_gain_db":0,"iq_phase_deg":0,"notch":false,"notch_hz":0,"notch_width":100,"wide_nb":false,"nb_threshold":20}, agc: {"attack_ms":10,"release_ms":500,"hang_ms":100,"reference_db":-3,"max_gain_db":60}, sam: {"enabled":false,"bandwidth_hz":100}};
 UI.enhancementField = function(group, key) {
     return document.getElementById("dsp-" + group + "-" + key);
 };
@@ -865,7 +876,7 @@ UI.applyEnhancement = function(group) {
     }
     LS.save("dsp_" + group, JSON.stringify(config));
     if (ws && ws.readyState === WebSocket.OPEN) {
-        const name = group === "audio" ? "audio_enhancement" : "if_enhancement";
+        const name = {audio:"audio_enhancement", if:"if_enhancement", agc:"native_agc", sam:"sam_tracking"}[group];
         ws.send(JSON.stringify({type:"connectionproperties", params:{[name]:config}}));
     }
 };

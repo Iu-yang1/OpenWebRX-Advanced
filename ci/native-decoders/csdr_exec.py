@@ -1,5 +1,6 @@
 """Targeted fixes to the pinned CSDR external-process bridge."""
 from pathlib import Path
+from agc_native import port_csdr as port_native_agc
 
 def replace(path, old, new):
     text = path.read_text()
@@ -8,6 +9,7 @@ def replace(path, old, new):
     path.write_text(text.replace(old, new, 1))
 
 def port(source: Path):
+    port_native_agc(source, replace)
     cpp = source / "src/lib/exec.cpp"
     h = source / "include/exec.hpp"
     replace(h, "#include <vector>", "#include <vector>\n#include <atomic>")

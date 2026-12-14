@@ -90,6 +90,9 @@ def adapt(name, source, core):
         assert version == LOCK["target"]["csdr"], (name, version)
     if name == "pycsdr":
         port_pycsdr_lifetime(source)
+        if not core:
+            data = data.replace("libcsdr0 (>= 0.18.45)", "libcsdr0 (>= 0.18.45+advanced.resolute3)")
+            data = data.replace("libcsdr-dev (>= 0.18.45)", "libcsdr-dev (>= 0.18.45+advanced.resolute3)")
     if name == "csdr":
         port_csdr_exec(source)
         data = data.replace("Build-Depends:", "Build-Depends: cmake, pkg-config,")
@@ -120,7 +123,7 @@ def adapt(name, source, core):
         compat.write_text("10\n")
     if not core:
         version = run("dpkg-parsechangelog", "-SVersion", cwd=source, capture=True).strip()
-        run("dch", "--newversion", version + {"msk144decoder": "+advanced.resolute2", "rade": "+advanced.resolute2", "dream": "+advanced.resolute5", "dump1090": "+advanced.resolute4", "csdr": "+advanced.resolute2", "pycsdr": "+advanced.resolute3", "digiham": "+advanced.resolute2", "dxlaprs-lora": "+advanced.resolute2", "dump978": "+advanced.resolute3", "dumpvdl2": "+advanced.resolute2", "dumphfdl": "+advanced.resolute2"}.get(name, "+advanced.resolute1"), "--distribution", "resolute",
+        run("dch", "--newversion", version + {"msk144decoder": "+advanced.resolute2", "rade": "+advanced.resolute2", "dream": "+advanced.resolute5", "dump1090": "+advanced.resolute4", "csdr": "+advanced.resolute3", "pycsdr": "+advanced.resolute4", "digiham": "+advanced.resolute2", "dxlaprs-lora": "+advanced.resolute2", "dump978": "+advanced.resolute3", "dumpvdl2": "+advanced.resolute2", "dumphfdl": "+advanced.resolute2"}.get(name, "+advanced.resolute1"), "--distribution", "resolute",
             "Rebuild pinned upstream source for Ubuntu 26.04 / OpenWebRX-Advanced.", cwd=source)
     # Old CMake projects also need the policy floor when debhelper invokes CMake.
     rules = source / "debian/rules"
