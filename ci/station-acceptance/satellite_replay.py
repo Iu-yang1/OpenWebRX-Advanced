@@ -123,12 +123,25 @@ def decode(root, mode, info):
         raise AssertionError("SatDump timed out; recovered product inventory retained in report")
     if info["exit_code"]:
         raise AssertionError(f"SatDump exited {info['exit_code']}; recovered products retained in report")
-    if mode.startswith("apt"):
-        if not any("raw_sync" in p["file"] and p["width"]>=2000 and p["height"]>=2 for p in images):
-            raise AssertionError("No valid synchronized APT image")
-    elif not images or info["cadu_bytes"]<1024:
-        raise AssertionError("No decoded Meteor images and CADU frames")
+    verify_products(mode, info)
     info["boundary"]="Offline raw signal and image decoding; georeferencing and current Meteor M2-x/live pipe excluded"
+    if mode == "apt-iq":
+        info["boundary"] += "; short IQ fixture does not exercise radiometric calibration"
+
+
+def verify_products(mode, info):
+    dimensions = {p["file"]: (p["width"], p["height"]) for p in info["images"]}
+    if mode.startswith("apt"):
+        rows = 6 if mode == "apt-iq" else 1525
+        expected = {"raw_sync.png": (2080, rows), "APT-A.png": (909, rows),
+                    "APT-B.png": (909, rows)}
+    else:
+        expected = {f"MSU-MR/MSU-MR-{n}.png": (1568, 1328) for n in (1, 2, 3)}
+        if info["cadu_bytes"] != 1667072:
+            raise AssertionError(f"Unexpected CADU size: {info['cadu_bytes']}")
+    for name, shape in expected.items():
+        if dimensions.get(name) != shape:
+            raise AssertionError(f"Expected nonconstant {name} {shape}, got {dimensions.get(name)}")
 
 
 def main():

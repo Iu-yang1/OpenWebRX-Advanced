@@ -2,13 +2,32 @@ name: P1 satellite recorded signal replay
 on:
   push:
     branches: [feature/p0-p2-receiver]
-    paths: ['.github/workflows/satellite-replay.yml', 'ci/station-acceptance/satellite_replay.py']
+    paths:
+      - '.github/workflows/satellite-replay.yml'
+      - 'ci/station-acceptance/satellite_replay.py'
+      - 'ci/native-decoders/satdump_cli.py'
+      - 'ci/native-decoders/build_satdump.sh'
   workflow_dispatch:
 permissions:
   contents: read
   actions: read
 jobs:
+  build-satdump:
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04
+    timeout-minutes: 100
+    steps:
+      - run: apt-get update && apt-get install -y ca-certificates git
+      - uses: actions/checkout@v4
+      - name: Rebuild pinned Ubuntu package with CLI status fix
+        run: bash ci/native-decoders/build_satdump.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: satdump-cli-hotfix
+          path: satdump-dist/
+          if-no-files-found: error
   replay:
+    needs: build-satdump
     runs-on: ubuntu-24.04
     container: ubuntu:26.04
     timeout-minutes: 25
@@ -21,15 +40,20 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          run-id: '49215303839'
-          github-token: ${{ github.token }}
-          name: resolute-amd64-system
+          name: satdump-cli-hotfix
           path: system
-      - name: Install verified SatDump packages
+      - name: Install current-run patched SatDump packages
         run: |
           (cd system && sha256sum -c SHA256SUMS)
           apt-get install -y --no-install-recommends ./system/satdump_*.deb ./system/satdump-data_*.deb
           dpkg-query -W satdump satdump-data
+      - name: Check failure status for invalid CLI invocation
+        run: |
+          if satdump > invalid-cli.log 2>&1; then
+            cat invalid-cli.log
+            exit 1
+          fi
+          cat invalid-cli.log
       - run: /usr/bin/python3 ci/station-acceptance/satellite_replay.py "${{ matrix.mode }}" satellite-report.json
       - uses: actions/upload-artifact@v4
         if: always()
