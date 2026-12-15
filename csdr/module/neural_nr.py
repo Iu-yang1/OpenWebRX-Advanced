@@ -5,7 +5,7 @@ import os
 import weakref
 from functools import lru_cache
 import numpy as np
-from scipy.signal import resample_poly
+from scipy.signal import firwin, resample_poly
 from csdr.module.native_dsp import FLOAT_P, NATIVE_DIR
 
 
@@ -29,13 +29,27 @@ def available():
     return library() is not None
 
 
+@lru_cache(maxsize=32)
+def resampling_taps(up, down):
+    """Same Kaiser FIR as scipy.resample_poly's float32 default.
+
+    Design once for each rational sample-rate pair rather than allocating a
+    new filter on every 10 ms inference frame or client reconnect.
+    """
+    rate = max(up, down)
+    taps = firwin(20*rate+1, 1./rate, window=("kaiser", 5.0)).astype(np.float32)
+    taps.flags.writeable = False
+    return taps
+
+
 class FrameResampler:
-    """Three adjacent 10 ms frames; resample the middle with both boundaries."""
+    """Three adjacent segments; resample the middle with both boundaries."""
     def __init__(self, source, target, segments_per_second=100):
         self.source = source//segments_per_second
         self.target = target//segments_per_second
         divisor = math.gcd(source, target)
         self.up, self.down = target//divisor, source//divisor
+        self.taps = resampling_taps(self.up, self.down) if self.up != self.down else None
         self.history = np.zeros(self.source*2, np.float32)
 
     def push(self, x):
@@ -43,7 +57,7 @@ class FrameResampler:
             return x
         context = np.concatenate((self.history, x))
         self.history = context[-2*self.source:].copy()
-        y = resample_poly(context, self.up, self.down)
+        y = resample_poly(context, self.up, self.down, window=self.taps)
         return y[self.target:2*self.target].astype(np.float32, copy=False)
 
 

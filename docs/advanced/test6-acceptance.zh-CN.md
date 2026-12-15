@@ -102,3 +102,8 @@
 - CI 新增实际模型推理、分块不变性、静音状态推进、干湿对齐、独立声道、配置变化不重建模型、安装后服务账号推理。四客户端压力测试必须收到 neural_active 和 DeepFilterNet inference_frames，不能把 bypass 当成成功。保留原有内存增长门限。
 - 语音评估使用公开语音记录 + 可复现的 300–2700 Hz AWGN/单音/脉冲混合，比较 RNNoise、DFN3 在 -5/0/+5 dB 的 SNR、SI-SDR、RTF；并非真实短波空口录音。所有新测试结果需等待对应 CI，不提前宣称通过。
 - 上游代码双许可 MIT/Apache-2.0；权重来自上游固定源，发布前核对模型与 Rust 依赖再分发要求。
+
+## Test7.4 发布前复核（2026-12-15）
+- 74ac831 的 11 个工作流 9 通过、2 失败；Push 同提交全量安装迁移通过，PR Meteor legacy 回放 1626 CADU，原始基准 1628，三通道 1568×1328 均正常。源码发现 SatDump 文件 EOF 与并行 FIFO 停止存在尾部处理竞态。历史离线回放添加明确记录的 12×8193 零 IQ post-roll、禁用两模块并行文件流水线；原始录音及 SHA256 不变，CADU 恢复下限仍为 1628，增加整帧及 ASM 检查、记录输出 SHA256。未改动实际卫星接收路径或 SatDump 包；此为待 CI 验证的离线回放稳定化，尚不能证明底层通用 EOF 问题已修复。
+- 600 s soak PSS 稳态增长 32904 KiB 超原 32768 KiB 门限；3600 s 同提交通过（6310 KiB）。不放宽门限。复用完全相同的 float32 Kaiser FIR 系数，减少每帧滤波器设计分配；在 DeepFilterNet 原生状态销毁后，glibc 环境归还空闲 heap pages（非实时推理路径）。新增逐样本等价性测试，实际内存改善待复测。
+- 双架构 DeepFilterNet 已实际推理：0 dB 输入 x86-64 输出 SNR 7.0053 dB / SI-SDR 10.0571 dB / RTF 0.1237，ARM64 RTF 0.0466；12 kHz 延迟 60 ms，补偿后互相关残余偏移 0 样点。RNNoise 同输入 SNR 4.5380 dB / SI-SDR 2.7856 dB / 延迟 40 ms。

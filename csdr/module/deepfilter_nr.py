@@ -38,6 +38,26 @@ def available():
     return library() is not None
 
 
+@lru_cache(maxsize=1)
+def _allocator_trim():
+    # Ubuntu uses glibc. Return unused native heap pages after a heavyweight
+    # model is destroyed, not on the real-time inference path.
+    try:
+        trim = ctypes.CDLL(None).malloc_trim
+        trim.argtypes = [ctypes.c_size_t]
+        trim.restype = ctypes.c_int
+        return trim
+    except AttributeError:
+        return None
+
+
+def _destroy_state(free, state):
+    free(state)
+    trim = _allocator_trim()
+    if trim is not None:
+        trim(0)
+
+
 class DeepFilterNR:
     """48 kHz inference; chunk invariant, latency-aligned dry/wet mix.
 
@@ -67,7 +87,7 @@ class DeepFilterNR:
         if not self.state:
             self.error = "DeepFilterNet3 model initialization failed"
             return
-        self.finalizer = weakref.finalize(self, self.lib.owrx_df_free, self.state)
+        self.finalizer = weakref.finalize(self, _destroy_state, self.lib.owrx_df_free, self.state)
         native_rate = self.lib.owrx_df_rate(self.state)
         self.hop = self.lib.owrx_df_frame(self.state)
         delay = self.lib.owrx_df_delay(self.state)

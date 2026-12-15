@@ -177,8 +177,17 @@ def decode(root, mode, info):
         info["fixture"]=download(SOURCES[mode],wav)
         target=root/"meteor.cf32"
         info["iq"]=iq_wav(wav,target,150000)
+        # Pinned SatDump's demod_should_run() uses file_source->eof(), not a
+        # drained DSP graph. Give the asynchronous demod stages a deterministic
+        # post-roll so EOF cannot cut off the last real IQ blocks. The recorded
+        # samples and fixture checksum remain unchanged. Decode the intermediate
+        # soft-symbol file rather than stopping a second FIFO on producer EOF.
+        guard_samples = 12*8193
+        with target.open("ab") as stream:
+            stream.write(bytes(guard_samples*8))
+        info["iq"]["zero_postroll_samples"] = guard_samples
         args=["satdump","meteor_m2_lrpt","baseband",str(target),str(output),"--samplerate","150000",
-              "--baseband_format","cf32","--dc_block"]
+              "--baseband_format","cf32","--dc_block","--disable_multi_modules"]
     if info["fixture"]["sha256"] != SHA256[mode]:
         raise ValueError("Public fixture SHA256 differs from first recorded run")
     # The receiver's boundary is raw demodulation/decoding. Historical
@@ -205,7 +214,16 @@ def decode(root, mode, info):
             if pixels.size and np.ptp(pixels)>0:
                 images.append({"file":str(path.relative_to(output)),"width":image.width,"height":image.height})
     info["images"]=images
-    info["cadu_bytes"]=sum(p.stat().st_size for p in output.rglob("*.cadu"))
+    cadus = sorted(output.rglob("*.cadu"))
+    info["cadu_bytes"] = sum(p.stat().st_size for p in cadus)
+    if mode == "meteor-legacy":
+        if len(cadus) != 1:
+            raise AssertionError(f"Expected one Meteor CADU file, got {cadus}")
+        data = cadus[0].read_bytes()
+        info["cadu_sha256"] = hashlib.sha256(data).hexdigest()
+        info["cadu_frames"] = len(data)//1024
+        info["cadu_asm_errors"] = sum(data[i:i+4] != bytes.fromhex("1acffc1d")
+                                      for i in range(0,len(data),1024))
     if timed_out:
         raise AssertionError("SatDump timed out; recovered product inventory retained in report")
     if info["exit_code"]:
@@ -224,8 +242,12 @@ def verify_products(mode, info):
                     "APT-B.png": (909, rows)}
     else:
         expected = {f"MSU-MR/MSU-MR-{n}.png": (1568, 1328) for n in (1, 2, 3)}
-        if info["cadu_bytes"] != 1667072:
-            raise AssertionError(f"Unexpected CADU size: {info['cadu_bytes']}")
+        # Do not lower the original recovery floor (1628 whole CADUs). An
+        # EOF-safe run may recover additional complete RS-decoded frames.
+        if (info["cadu_bytes"] < 1667072 or info["cadu_bytes"] % 1024
+                or info.get("cadu_asm_errors", -1) != 0):
+            raise AssertionError(f"Unexpected CADU recovery: {info['cadu_bytes']} bytes, "
+                                 f"ASM errors: {info.get('cadu_asm_errors')}")
     for name, shape in expected.items():
         if dimensions.get(name) != shape:
             raise AssertionError(f"Expected nonconstant {name} {shape}, got {dimensions.get(name)}")

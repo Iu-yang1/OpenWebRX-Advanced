@@ -321,6 +321,26 @@ class TestNativeReceiver(unittest.TestCase):
             self.assertGreater(np.std(wet[rate:]), 1e-6)
             self.assertTrue(0 <= nr.vad <= 1)
 
+    def test_neural_resampler_reuses_exact_fir(self):
+        from scipy.signal import resample_poly
+        from csdr.module.neural_nr import FrameResampler, resampling_taps
+        rng = np.random.default_rng(84)
+        for source, target in ((12000,48000),(48000,12000),(44100,48000),(11025,48000),(48000,22050)):
+            from math import gcd
+            segments = gcd(source, 100)
+            if target % segments:
+                segments = gcd(segments, target)
+            a = FrameResampler(source,target,segments)
+            b = FrameResampler(source,target,segments)
+            self.assertIs(a.taps,b.taps)
+            self.assertIs(a.taps,resampling_taps(a.up,a.down))
+            self.assertFalse(a.taps.flags.writeable)
+            for _ in range(8):
+                x = rng.standard_normal(a.source).astype(np.float32)
+                context = np.concatenate((a.history,x))
+                expected = resample_poly(context,a.up,a.down)[a.target:2*a.target]
+                np.testing.assert_array_equal(a.push(x), expected)
+
     def test_deepfilter_native_stream_and_state(self):
         import os
         from csdr.module.deepfilter_nr import DeepFilterNR, available
