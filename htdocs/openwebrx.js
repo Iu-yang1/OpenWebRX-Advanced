@@ -1535,6 +1535,7 @@ function openwebrx_init() {
     digimodes_init();
     initSpectrum();
     initPanels();
+    UI.initReceiverPanelLayout();
     $('#openwebrx-panel-receiver').demodulatorPanel();
     window.addEventListener('resize', openwebrx_resize);
     bookmarks = new BookmarkBar();
@@ -1556,7 +1557,10 @@ function openwebrx_init() {
 function initSliders() {
     $('#openwebrx-panel-receiver').on('wheel', 'input[type=range]', function(ev){
         var $slider = $(this);
-        if (!$slider.attr('step') || $slider.attr('disabled')) return;
+        // Scrolling over the control panel must not accidentally adjust a slider.
+        // A focused slider retains deliberate wheel adjustment.
+        if (document.activeElement !== this || !$slider.attr('step') || $slider.attr('disabled')) return;
+        ev.preventDefault();
         var val = Number($slider.val());
         var step = Number($slider.attr('step'));
         if (ev.originalEvent.deltaY > 0) {

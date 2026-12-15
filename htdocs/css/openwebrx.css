@@ -2337,3 +2337,57 @@ img.openwebrx-mirror-img
 .dsp-field input:not([type="checkbox"]), .dsp-field select { min-width: 0; width: 100%; box-sizing: border-box; }
 .dsp-field input[type="checkbox"] { justify-self: end; }
 .dsp-actions { display: flex; gap: 6px; flex-wrap: wrap; padding: 4px 0; }
+
+
+/* Keep the floating plugin stack outside the scrollport. The available
+   waterfall height is measured by UI.initReceiverPanelLayout(). */
+#openwebrx-panel-receiver {
+    position: relative;
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: column;
+    min-height: 0;
+    max-height: max(0px, calc(var(--receiver-available-height, 100vh - 180px) - 36px));
+    max-width: max(0px, calc(100vw - 36px));
+    overflow: visible;
+}
+.openwebrx-receiver-toolbar {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding-bottom: 5px;
+    font-size: 11px;
+    font-weight: 600;
+}
+.openwebrx-receiver-toolbar button {
+    border: 0;
+    font: inherit;
+    cursor: pointer;
+}
+.openwebrx-receiver-scroll {
+    flex: 0 1 auto;
+    min-height: 0;
+    min-width: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior-y: contain;
+    scrollbar-width: thin;
+    scrollbar-gutter: stable;
+}
+.openwebrx-receiver-scroll > .openwebrx-section:not(.closed) {
+    max-height: none;
+    overflow: visible;
+}
+.openwebrx-receiver-scroll > .openwebrx-section.closed {
+    visibility: hidden;
+}
+.openwebrx-receiver-scroll > .openwebrx-section-divider {
+    cursor: pointer;
+}
+.openwebrx-receiver-scroll .advanced-gain-row input[type="password"] {
+    min-width: 0;
+    width: 48%;
+    box-sizing: border-box;
+}

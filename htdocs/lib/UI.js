@@ -26,10 +26,10 @@ UI.opBumped = null;
 UI.sections = {
     'modes'   : true,
     'controls': true,
-    'gain': true,
-    'interference': true,
+    'gain': false,
+    'interference': false,
     'if_dsp': false,
-    'dsp_diagnostics': true,
+    'dsp_diagnostics': false,
     'settings': false,
     'display' : true
 };
@@ -430,6 +430,25 @@ UI.toggleSection = function(el, on) {
             LS.save(el.id, false);
         }
     }
+};
+
+// Measure actual waterfall height (header, bookmarks and spectrum can resize).
+UI.initReceiverPanelLayout = function() {
+    const panel = document.getElementById('openwebrx-panel-receiver');
+    const waterfall = document.getElementById('webrx-canvas-background');
+    if (!panel || !waterfall) return;
+    const update = () => panel.style.setProperty('--receiver-available-height', waterfall.clientHeight + 'px');
+    update();
+    if (this.receiverLayoutObserver) this.receiverLayoutObserver.disconnect();
+    this.receiverLayoutObserver = new ResizeObserver(update);
+    this.receiverLayoutObserver.observe(waterfall);
+};
+
+UI.collapseReceiverSections = function() {
+    const scroll = document.getElementById('openwebrx-receiver-scroll');
+    // Includes plugin sections inserted before Settings by Plugins.js.
+    scroll.querySelectorAll(':scope > .openwebrx-section-divider').forEach(el => this.toggleSection(el, false));
+    scroll.scrollTop = 0;
 };
 
 // Show or hide spectrum display

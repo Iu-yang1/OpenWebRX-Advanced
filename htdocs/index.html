@@ -225,8 +225,13 @@
                 </div>
             </div>
             <div id="openwebrx-panels-container-right">
-                <div class="openwebrx-panel" id="openwebrx-panel-receiver" data-panel-name="client-params" style="width: 259px;">
+                <div class="openwebrx-panel" id="openwebrx-panel-receiver" data-panel-name="client-params" style="width: 271px;">
                     <div class="openwebrx-plugin-stack" id="openwebrx-panel-plugins"></div>
+                    <div class="openwebrx-receiver-toolbar">
+                        <span>Receiver</span>
+                        <button type="button" class="openwebrx-button" title="Collapse all receiver sections and return to the top" onclick="UI.collapseReceiverSections()">Collapse all</button>
+                    </div>
+                    <div id="openwebrx-receiver-scroll" class="openwebrx-receiver-scroll" role="region" aria-label="Receiver controls" tabindex="0">
                     <div class="openwebrx-panel-line frequencies-container">
                         <div class="frequencies">
                             <div class="webrx-actual-freq"></div>
@@ -353,7 +358,7 @@
                             <div id="dsp-hardware-readback" class="advanced-control-status">Waiting for driver readback</div>
                         </div>
                     </div>
-                    <div id="openwebrx-section-if_dsp" class="openwebrx-section-divider" onclick="UI.toggleSection(this);">&blacktriangle;&nbsp;IF / IQ processing</div>
+                    <div id="openwebrx-section-if_dsp" title="IF processing affects the selected channel and decoder input." class="openwebrx-section-divider" onclick="UI.toggleSection(this);">&blacktriangle;&nbsp;IF / IQ processing</div>
                     <div class="openwebrx-section advanced-receiver-section closed dsp-workspace">
                         <fieldset class="dsp-group"><legend>Passband (current channel)</legend>
                             <label class="dsp-field"><span>Low cut Hz</span><input id="dsp-low-cut" type="number" step="10"></label>
@@ -368,7 +373,7 @@
                             <label class="dsp-field"><span>Wideband NB (before DDC)</span><input id="dsp-if-wide_nb" type="checkbox"></label>
                             <label class="dsp-field"><span>Wide NB threshold dB</span><input id="dsp-if-nb_threshold" type="number" min="3" max="60" step="1" value="20"></label>
                         </fieldset>
-                        <fieldset class="dsp-group"><legend>IQ correction</legend>
+                        <fieldset class="dsp-group"><legend title="Per-client IQ correction, not hardware ADC calibration.">IQ correction</legend>
                             <label class="dsp-field"><span>DC removal</span><input id="dsp-if-dc" type="checkbox"></label>
                             <label class="dsp-field"><span>Auto IQ (circular input)</span><input id="dsp-if-iq_auto" type="checkbox" title="Use on circular noise/calibration input; coherent signals can bias estimates"></label>
                             <label class="dsp-field"><span>Q gain error dB</span><input id="dsp-if-iq_gain_db" type="number" min="-6" max="6" step="0.1" value="0"></label>
@@ -386,18 +391,17 @@
                             <div id="dsp-sam-status" class="advanced-control-status">Native AFC / inactive</div>
                         </fieldset>
                         <div class="dsp-actions"><button type="button" onclick="UI.applyEnhancement('if')">Apply IF</button><button type="button" onclick="UI.resetEnhancement('if')">Reset IF</button></div>
-                        <div class="advanced-control-status">IF controls affect the selected channel and its decoder input. IQ correction is per client, not ADC calibration.</div>
                     </div>
-                    <div id="openwebrx-section-interference" class="openwebrx-section-divider" onclick="UI.toggleSection(this);">&blacktriangle;&nbsp;Audio DSP / enhancement</div>
+                    <div id="openwebrx-section-interference" title="Listening audio only; digital decoder input is unchanged." class="openwebrx-section-divider" onclick="UI.toggleSection(this);">&blacktriangle;&nbsp;Audio DSP / enhancement</div>
                     <div class="openwebrx-section advanced-receiver-section closed dsp-workspace">
                         <fieldset class="dsp-group"><legend>Noise reduction</legend>
                         <div class="advanced-gain-row">
-                            <label><input type="checkbox" id="openwebrx-nr-enabled" class="openwebrx-nr-toggle" onchange="UI.toggleNR(this.checked)"> Audio NR</label>
+                            <label title="Legacy noise reduction supports mono audio only."><input type="checkbox" id="openwebrx-nr-enabled" class="openwebrx-nr-toggle" onchange="UI.toggleNR(this.checked)"> Audio NR</label>
                             <input title="Noise reduction level" disabled id="openwebrx-panel-nr" class="openwebrx-panel-slider" type="range" min="-20" max="20" value="0" step="1" onchange="UI.setNR(this.value)">
                             <output id="openwebrx-nr-value">0 dB</output>
                         </div>
                         <div id="openwebrx-nr-status" class="advanced-control-status" aria-live="polite">Waiting for DSP</div>
-                            <label class="dsp-field"><span>Additional NR algorithm</span><select id="dsp-audio-nr"><option value="off">Off</option><option value="spectral">Spectral Wiener</option><option value="adaptive">Adaptive block NLMS</option><option value="rnnoise">RNNoise (speech)</option><option value="deepfilternet">DeepFilterNet3 (speech)</option></select></label>
+                            <label class="dsp-field"><span>Additional NR algorithm</span><select id="dsp-audio-nr" title="Spectral and adaptive NR support stereo. RNNoise and DeepFilterNet3 are for speech, not CW or digital modulation."><option value="off">Off</option><option value="spectral">Spectral Wiener</option><option value="adaptive">Adaptive block NLMS</option><option value="rnnoise">RNNoise (speech)</option><option value="deepfilternet">DeepFilterNet3 (speech)</option></select></label>
                             <label class="dsp-field"><span>NR strength</span><input id="dsp-audio-strength" type="number" min="0" max="1" step="0.05" value="0.6"></label>
                         </fieldset>
                         <fieldset class="dsp-group"><legend>Audio notches</legend>
@@ -419,7 +423,7 @@
                             <label class="dsp-field"><span>1 kHz dB</span><input id="dsp-audio-eq_mid" type="number" min="-12" max="12" step="1" value="0"></label>
                             <label class="dsp-field"><span>3 kHz dB</span><input id="dsp-audio-eq_high" type="number" min="-12" max="12" step="1" value="0"></label>
                         </fieldset>
-                        <fieldset class="dsp-group"><legend>AF leveler (after demodulator)</legend>
+                        <fieldset class="dsp-group"><legend title="Audio gain after demodulation; separate from native and hardware AGC.">AF leveler</legend>
                             <label class="dsp-field"><span>Enable AF leveler</span><input id="dsp-audio-leveler" type="checkbox"></label>
                             <label class="dsp-field"><span>Target dBFS</span><input id="dsp-audio-target_db" type="number" min="-40" max="-3" step="1" value="-18"></label>
                             <label class="dsp-field"><span>Attack ms</span><input id="dsp-audio-attack_ms" type="number" min="1" max="200" step="1" value="10"></label>
@@ -428,7 +432,6 @@
                             <label class="dsp-field"><span>Max gain dB</span><input id="dsp-audio-max_gain_db" type="number" min="0" max="60" step="1" value="24"></label>
                         </fieldset>
                         <div class="dsp-actions"><button type="button" onclick="UI.applyEnhancement('audio')">Apply audio</button><button type="button" onclick="UI.resetEnhancement('audio')">Reset audio</button></div>
-                        <div class="advanced-control-status">Enhancement affects listening audio; decoder input remains upstream. Spectral, adaptive and neural NR support stereo; legacy NR remains mono. RNNoise and DeepFilterNet3 are speech-oriented, not for CW or digital modulation.</div>
                     </div>
                     <div id="openwebrx-section-dsp_diagnostics" class="openwebrx-section-divider" onclick="UI.toggleSection(this);">&blacktriangle;&nbsp;DSP diagnostics</div>
                     <div class="openwebrx-section advanced-receiver-section closed dsp-workspace">
@@ -515,6 +518,7 @@
                             <div id="openwebrx-clock-utc">00:00 UTC</div>
                             <div id="openwebrx-smeter-db">0 dB</div>
                         </div>
+                    </div>
                     </div>
                 </div>
             </div>
