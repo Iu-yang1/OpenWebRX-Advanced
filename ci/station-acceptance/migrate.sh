@@ -28,8 +28,12 @@ git -C "$work/source" checkout --detach 5b014234cf0f1f49b01ec85f8b29d04c471d28ac
 apt-get install -y --no-install-recommends "$work"/*.deb
 # Test5 baseline: use actual prior bundle installer up to service management.
 # Only the container's service-management boundary is substituted.
-sed '/^systemctl enable codecserver$/,$d' "$old/install.sh" > "$old/install-package-test.sh"
-(cd "$old" && bash install-package-test.sh)
+if grep -q 'packages_only=' "$old/install.sh"; then
+    (cd "$old" && bash install.sh --packages-only)
+else
+    sed '/^systemctl enable codecserver$/,$d' "$old/install.sh" > "$old/install-package-test.sh"
+    (cd "$old" && bash install-package-test.sh)
+fi
 mkdir -p /etc/systemd/system/openwebrx.service.d /opt/openwebrx-drm/rafael/bin
 printf '#!/bin/sh\nexit 0\n' > /opt/openwebrx-drm/rafael/bin/dream
 chmod 755 /opt/openwebrx-drm/rafael/bin/dream

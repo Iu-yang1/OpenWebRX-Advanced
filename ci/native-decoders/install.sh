@@ -16,11 +16,11 @@ core_configured=true
 for pkg in libcsdr0 python3-csdr; do
     metadata=$(dpkg-query -W -f='${db:Status-Abbrev} ${Version}' "$pkg" 2>/dev/null) || { echo "Missing CSDR package: $pkg" >&2; exit 1; }
     read -r status release <<<"$metadata"
-    if [[ ! $status =~ ^i[iUFWt]$ || ! $release =~ ^([0-9]+:)?0\.18\.45($|[-+~]) ]]; then
+    if [[ ! $status =~ ^[ih][iUFWt]$ || ! $release =~ ^([0-9]+:)?0\.18\.45($|[-+~]) ]]; then
         printf 'Expected installed %s release 0.18.45; found %s\n' "$pkg" "$metadata" >&2
         exit 1
     fi
-    [[ $status == ii ]] || core_configured=false
+    [[ $status == ii || $status == hi ]] || core_configured=false
     printf '%s: %s\n' "$pkg" "$release"
 done
 if $core_configured; then
@@ -64,7 +64,8 @@ while IFS= read -r file; do
     pkg=$(dpkg-deb -f "$file" Package)
     ver=$(dpkg-deb -f "$file" Version)
     install -m 644 -- "$file" "$repo/packages/$(basename -- "$file")"
-    installed=$(dpkg-query -W -f='${Version}' "$pkg" 2>/dev/null || true)
+    metadata=$(dpkg-query -W -f='${db:Status-Abbrev} ${Version}' "$pkg" 2>/dev/null || true)
+    read -r status installed <<<"$metadata"
     # SatDump is an ABI-matched pair, not two independently retainable packages.
     case "$pkg" in
         satdump|satdump-data)
@@ -84,6 +85,12 @@ while IFS= read -r file; do
             continue
             ;;
     esac
+    # A fully installed held package that satisfies the bundle is not an
+    # install request. Keep its current version and administrator's hold.
+    if [[ $status == hi && -n $installed ]] && dpkg --compare-versions "$installed" ge "$ver"; then
+        printf 'Retaining held installed %s: %s (bundle minimum %s)\n' "$pkg" "$installed" "$ver"
+        continue
+    fi
     if [[ -n $installed ]] && dpkg --compare-versions "$installed" gt "$ver"; then
         printf 'Retaining newer installed %s: %s > %s\n' "$pkg" "$installed" "$ver"
         requests+=("$pkg=$installed")

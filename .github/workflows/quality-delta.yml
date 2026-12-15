@@ -1,7 +1,7 @@
 name: P2 aislop differential quality
 on:
   push:
-    branches: [feature/p0-p2-receiver]
+    branches: [feature/p0-p2-receiver, release/v1.0.0]
   workflow_dispatch:
 permissions:
   contents: read

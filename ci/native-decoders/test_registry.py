@@ -30,6 +30,38 @@ class TestDecoderRegistry(unittest.TestCase):
         self.assertEqual(LOCK["target"]["csdr"], "0.18.45")
         self.assertEqual(LOCK["target"]["python"], "3.14")
 
+    def test_installed_held_package_verification(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from unittest.mock import patch
+        from subprocess import CompletedProcess
+        from verify_station import verify_packages
+
+        for status, installed, minimum, ok in (
+            ("ii ", "0.1.1+advanced.resolute1", "0.1.1+advanced.resolute1", True),
+            ("hi ", "0.2.0", "0.1.1+advanced.resolute1", True),
+            ("hi ", "0.1.1", "0.2.0", False),
+            ("hiR", "0.2.0", "0.1.1", False),
+            ("iU ", "0.2.0", "0.1.1", False),
+            ("iF ", "0.2.0", "0.1.1", False),
+        ):
+            with self.subTest(status=status, installed=installed):
+                manifest = {"packages": {"python3-js8py": {"version": minimum}}}
+                import subprocess
+                real_run = subprocess.run
+
+                def command(args, **kwargs):
+                    if args[0] == "dpkg-query":
+                        return CompletedProcess(args, 0, status + " " + installed)
+                    return real_run(args, **kwargs)
+
+                with patch("verify_station.subprocess.run", side_effect=command), redirect_stdout(StringIO()):
+                    if ok:
+                        verify_packages(manifest)
+                    else:
+                        with self.assertRaises(SystemExit):
+                            verify_packages(manifest)
+
     def test_builder_parses(self):
         ast.parse((ROOT / "ci/native-decoders/build.py").read_text())
         ast.parse((ROOT / "ci/native-decoders/deepfilter_native.py").read_text())

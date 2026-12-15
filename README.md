@@ -1,89 +1,58 @@
-OpenWebRX+
-=========
+# OpenWebRX-Advanced
 
-This is the **improved version** of the OpenWebRX online SDR. The pre-built OpenWebRX+ packages are available from the [package repository](https://luarvique.github.io/ppa/). Pre-built disk images are available from the [Releases page](https://github.com/luarvique/openwebrx/releases). OpenWebRX+ [documentation](https://fms.komkon.org/OWRX/) draft is now available. News, support, and general discussion can be found in the [Telegram channel](https://t.me/openwebrx) and related [chat](https://t.me/openwebrx_chat). Features found in OpenWebRX+ that are not present in the original version:
-* AIS, SSTV, FAX, FLEX, POCSAG, HFDL, VDL2, ADSB, ACARS, ISM, RDS, SAM, SITOR-B, RTTY, and CW decoders.
-* DTMF, EEA, EIA, CCIR, and several ZVEY SELCALL decoders.
-* Background SSTV and FAX decoding with received images browser.
-* Built-in chat between receiver users.
-* Built-in recorder for received audio.
-* Built-in scanner over bookmarks.
-* Ability for the admin to see user connections and ban abusive users.
-* Adjustable noise filtering based on spectral subtraction.
-* Adjustable tuning step.
-* Automatically created bookmarks for shortwave broadcasts.
-* Automatically created bookmarks for nearby HAM repeaters.
-* Waterfall panning and zooming on touchscreen based devices.
-* Bandpass control with the scroll wheel.
-* Improved tuning in CW mode.
-* More reliable SDRPlay devices operation.
-* Map shows other public web SDRs from all around the world.
-* Map shows shortwave broadcasters from all around the world.
-* Map shows aircraft positions received over ADSB, VDL2, HFDL.
-* Map shows nearby HAM repeaters.
-* Better map information, with distances, APRS paths, weather, etc.
-* Support for configurable session timeout, with a policy page.
-* HTTPS protocol support (requires certificate).
-* Foldable receiver panel with configurable opacity.
-* Spectrum display.
+**An enhanced, multi-user web SDR receiver for amateur radio, weak-signal listening and radio observation.**
 
-Original OpenWebRX
-=========
+[Releases](https://github.com/Iu-yang1/OpenWebRX-Advanced/releases) · [Actions / builds](https://github.com/Iu-yang1/OpenWebRX-Advanced/actions) · [Issues](https://github.com/Iu-yang1/OpenWebRX-Advanced/issues) · [中文说明](README.zh-CN.md)
 
-OpenWebRX is a multi-user SDR receiver software with a web interface.
+OpenWebRX-Advanced is an independent community fork of [OpenWebRX+ (luarvique)](https://github.com/luarvique/openwebrx), building on the original [OpenWebRX](https://github.com/jketterl/openwebrx). It retains the upstream web receiver and plugins, while adding a more complete receiver DSP chain, native decoder integration, and repeatable station-upgrade verification.
 
-![OpenWebRX](https://www.openwebrx.de/gfx/openwebrx-screenshot.png)
+## What makes Advanced different?
 
-It has the following features:
+| Area | Advanced capabilities |
+| --- | --- |
+| RF / hardware | SDRplay RFGR / IFGR, hardware AGC, driver-reported gain and range readback via an isolated Soapy connector. Actual capabilities depend on the device and driver. |
+| Digital IF / IQ | Wideband and channel NB, complex IF notch, IF shift and independent passband edges, DC removal, manual IQ correction and optional statistical IQ estimation. |
+| Demodulation | Native AGC bypass and custom attack / release / hang / reference / maximum gain, gain telemetry, optional SAM carrier tracker with envelope fallback. |
+| Listening audio | Spectral Wiener-like NR, adaptive NLMS NR/ANF, manual and automatic notches, CW APF, HPF/LPF, three-band EQ, AF leveler and stereo processing. |
+| Neural NR | Native RNNoise and DeepFilterNet3 (Rust/Tract, embedded model), adjustable strength and latency-aligned mix; no runtime PyTorch or model download. |
+| Web interface | WebGL/worker waterfall paths, responsive scrollable receiver sidebar, one-click collapse, contextual hints, plugin access and DSP diagnostics. |
+| Native performance | C++ IQ correction with scalar/AVX2/NEON dispatch; native buffer lifecycle fixes and multi-client resource tests. |
+| Decoders & observation | Expanded pinned native package inventory, JS8 decoder integration, CW skimmer, digital voice, broadcast, aviation, data and SatDump weather-satellite reception paths. |
 
-- [csdr](https://github.com/jketterl/csdr) based demodulators (AM/FM/SSB/CW/BPSK31/BPSK63)
-- filter passband can be set from GUI
-- it extensively uses HTML5 features like WebSocket, Web Audio API, and Canvas
-- it works in Google Chrome, Chromium and Mozilla Firefox
-- supports a wide range of [SDR hardware](https://github.com/jketterl/openwebrx/wiki/Supported-Hardware#sdr-devices)
-- Multiple SDR devices can be used simultaneously
-- [digiham](https://github.com/jketterl/digiham) based demodularors (DMR, YSF, Pocsag, D-Star, NXDN)
-- [wsjt-x](https://wsjt.sourceforge.io/) based demodulators (FT8, FT4, WSPR, JT65, JT9, FST4,
-  FST4W)
-- [direwolf](https://github.com/wb2osz/direwolf) based demodulation of APRS packets
-- [JS8Call](http://js8call.com/) support
-- [DRM](https://github.com/jketterl/openwebrx/wiki/DRM-demodulator-notes) support
-- [FreeDV](https://github.com/jketterl/openwebrx/wiki/FreeDV-demodulator-notes) support
-- M17 support based on [m17-cxx-demod](https://github.com/mobilinkd/m17-cxx-demod)
+The audio enhancement path is separate from digital decoder input. IF processing acts before demodulation and can affect decoder input; neural speech NR is intended for listening to voice, not CW or digital modulation. New enhancements are optional. Native AGC timing is specified as gain-ramp time constants, and SNR diagnostics are model estimates rather than calibrated RF measurements.
 
-## Setup
+## Installation and upgrade
 
-The following methods of setting up a receiver are currently available:
+The integrated station bundle currently targets **Ubuntu 26.04 (Resolute), amd64, system Python 3.14, existing CSDR/PyCSDR 0.18.45-based OpenWebRX station**. It is an upgrade bundle, not an offline or clean-system installer. ARM64 native DSP kernels and neural speech replay are tested separately; this does not imply an ARM64 station DEB bundle.
 
-- Raspberry Pi SD card images
-- Debian repository
-- Docker images
-- Manual installation
+1. Open [Releases](https://github.com/Iu-yang1/OpenWebRX-Advanced/releases) and follow the exact-version station bundle link in the release notes. GitHub Actions artifacts may require login and have limited retention. The attached application DEB by itself is not the full station upgrade.
+2. Take a station backup or VM snapshot. Extract the Actions ZIP and its contained tar.gz into a separate directory.
+3. From the extracted bundle directory run:
 
-Please checkout the [setup guide on the wiki](https://github.com/jketterl/openwebrx/wiki/Setup-Guide) for more details
-on the respective methods.
+   ```bash
+   sha256sum -c SHA256SUMS
+   sudo bash install.sh
+   ```
 
-## Community
+4. Check the installed versions, runtime requirements and running service:
 
-If you have trouble setting up or configuring your receiver, you have some great idea you want to see implemented, or
-you just generally want to have some OpenWebRX-related chat, come visit us over on
-[our groups.io group](https://groups.io/g/openwebrx).
+   ```bash
+   sudo /usr/bin/python3 verify_station.py manifest.json
+   systemctl status openwebrx codecserver --no-pager
+   ```
 
-If you want to hang out, chat, or get in touch directly with the developers, receiver operators or users, feel free to
-drop by in [our Discord server](https://discord.gg/gnE9hPz).
+The installer backs up station configuration under /var/backups/owrx-upgrade.*, uses an indexed local APT repository, retains eligible installed newer/held packages, handles the matched SatDump main/data migration and checks runtime requirements. Keep working private DRM codec paths and systemd drop-ins. Ordinary OS dependencies still require accessible configured APT repositories.
 
-## Usage tips
+## Evidence and limits
 
-You can zoom the waterfall display by the mouse wheel. You can also drag the waterfall to pan across it.
+Test 7.4 established the native integration, x86-64/ARM64 speech replay, recorded-signal tests, upgrade migration and 600/3600-second multi-client soak baseline. The scrollable sidebar passed all eight reported field checks on the RSP1 station, including plugin and DeepFilterNet operation. At 0 dB input in a controlled 300–2700 Hz speech/noise/tone/impulse experiment, x86-64 DeepFilterNet3 produced about 7.01 dB output SNR and 60 ms algorithm delay at 12 kHz; RNNoise produced about 4.54 dB. These are sample-specific results, not guaranteed on-air gains or sensitivity specifications.
 
-The filter envelope can be dragged at its ends and moved around to set the passband.
+See [acceptance history](docs/advanced/test6-acceptance.zh-CN.md), [signal coverage](docs/advanced/public-signal-coverage.zh-CN.md), [decoder audit](docs/advanced/decoder-reliability-audit.zh-CN.md), [native build notes](docs/advanced/native-decoder-ci.md), and [spectrum/waterfall audit](docs/advanced/spectrum-waterfall-dsp-audit.md). Package completeness is not proof of successful RF decoding for every protocol. SDRplay driver readback is not independent hardware measurement. Whisper requires an external service. TETRA matching-source and software AMBE redistribution review remain open; full CI bundles are not duplicated as public release attachments.
 
-However, if you hold down the shift key, you can drag the center line (BFO) or the whole passband (PBS).
+## Upstream and credits
 
-## Licensing
+Thanks to the OpenWebRX and OpenWebRX+ maintainers and to the CSDR/PyCSDR, SoapySDR, SatDump, RNNoise, DeepFilterNet, WSJT-X and other decoder projects. This fork is not an official upstream distribution. For upstream documentation see [OpenWebRX+ documentation](https://fms.komkon.org/OWRX/) and the [original setup guide](https://github.com/jketterl/openwebrx/wiki/Setup-Guide). For Advanced-specific bugs, open an issue here with the version, device, relevant logs and reproduction steps.
 
-OpenWebRX is available under Affero GPL v3 license
-([summary](https://tldrlegal.com/license/gnu-affero-general-public-license-v3-(agpl-3.0))).
+## License
 
-OpenWebRX is also available under a commercial license on request. Please contact me at the address
-*&lt;randras@sdr.hu&gt;* for licensing options. 
+The OpenWebRX application is licensed under AGPL-3.0; see [LICENSE.txt](LICENSE.txt). Third-party libraries, models and decoders retain their respective licenses and notices. Source pins and build adaptations are in [ci/native-decoders](ci/native-decoders/). Upstream commercial licensing arrangements are not offered by this fork.

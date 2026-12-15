@@ -1,7 +1,7 @@
 name: Debian station test package
 on:
   push:
-    branches: [feature/p0-p2-receiver]
+    branches: [feature/p0-p2-receiver, release/v1.0.0]
   workflow_dispatch:
 permissions:
   contents: read
@@ -53,7 +53,7 @@ jobs:
           dpkg-deb -I *.deb
       - uses: actions/upload-artifact@v4
         with:
-          name: openwebrx-advanced-debian-test7.4
+          name: openwebrx-advanced-debian-v1.0.0
           path: dist/
           if-no-files-found: error
           retention-days: 30

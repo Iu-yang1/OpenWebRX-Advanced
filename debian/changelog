@@ -1,3 +1,14 @@
+openwebrx (1.2.133+advanced.v1.0.0) bookworm; urgency=medium
+
+  * First official OpenWebRX-Advanced release: modular receiver DSP,
+    native AGC, RNNoise and DeepFilterNet3, SIMD IQ correction and diagnostics.
+  * Integrate field-verified scrollable receiver sidebar and contextual hints.
+  * Merge upstream APRS UTC date handling and regression tests.
+  * Preserve fully installed held packages meeting the bundle version requirement.
+  * Verify upgrades from Test5 and Test7.4 and retain station configuration.
+
+ -- OpenWebRX-Advanced contributors <Iu-yang1@users.noreply.github.com>  Tue, 15 Dec 2026 20:00:00 +0000
+
 openwebrx (1.2.133+advanced.test7.4) bookworm; urgency=medium
 
   * Add optional native DeepFilterNet3 with embedded model and latency-aligned streaming.

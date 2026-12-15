@@ -2,8 +2,9 @@ name: P2 native DSP architecture and speech replay
 on:
   workflow_dispatch:
   push:
-    branches: [feature/p0-p2-receiver, master]
+    branches: [feature/p0-p2-receiver, master, release/v1.0.0]
     paths:
+      - '.github/workflows/publish-v1.0.0.yml'
       - 'native/dsp/**'
       - 'csdr/module/native_dsp.py'
       - 'csdr/module/neural_nr.py'
@@ -13,6 +14,7 @@ on:
       - '.github/workflows/native-dsp-architecture.yml'
   pull_request:
     paths:
+      - '.github/workflows/publish-v1.0.0.yml'
       - 'native/dsp/**'
       - 'csdr/module/native_dsp.py'
       - 'csdr/module/neural_nr.py'
