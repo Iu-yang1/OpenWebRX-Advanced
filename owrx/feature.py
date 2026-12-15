@@ -1,4 +1,5 @@
 import subprocess
+import ctypes
 from functools import reduce
 from operator import and_
 import re
@@ -7,6 +8,7 @@ import inspect
 from owrx.config.core import CoreConfig
 from owrx.config import Config
 import shlex
+from owrx.js8decoder import js8_available
 import os
 from datetime import datetime, timedelta
 
@@ -204,9 +206,11 @@ class FeatureDetector(object):
                 except subprocess.TimeoutExpired:
                     logger.warning("feature check command \"%s\" did not return after 10 seconds!", command)
                     process.kill()
+                    process.wait()
+                    return False
 
             if expected_result is None:
-                return rc != 32512
+                return rc >= 0 and rc not in (126, 127)
             else:
                 return rc == expected_result
         except (FileNotFoundError, PermissionError):
@@ -576,16 +580,12 @@ class FeatureDetector(object):
 
     def has_js8(self):
         """
-        OpenWebRX uses the [JS8Call](http://js8call.com/) software
-        to decode JS8 communications. The `js8call` package is
-        available in most Linux distributions.
-
-        Please note that the `js8` command line decoder is not added
-        to the $PATH variable by some JS8Call package builds. You may
-        have to make a link to it from the `/usr/bin` folder or add
-        its location to the $PATH variable.
+        OpenWebRX requires a standalone JS8 WAV decoder supporting
+        --js8, --sub-mode and --depth. Install openwebrx-js8-decoder
+        or provide a compatible js8 executable on PATH. The JS8Call
+        desktop application alone does not provide this interface.
         """
-        return self.command_is_runnable("js8")
+        return js8_available()
 
     def has_js8py(self):
         """
@@ -651,7 +651,26 @@ class FeatureDetector(object):
         the specially built `dream` package from the OpenWebRX+
         repositories.
         """
-        return self.command_is_runnable("dream --help", 0)
+        return self._dream_help() is not None
+
+    def _dream_help(self):
+        # Check the same headless CLI contract used by the DRM chain and CI.
+        env = os.environ.copy()
+        env.pop("DISPLAY", None)
+        try:
+            result = subprocess.run(["dream", "--help"], stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                    cwd=CoreConfig().get_temporary_directory(), env=env,
+                                    timeout=10, text=True, errors="replace")
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            logger.warning("Dream feature detection failed: %s", exc)
+            return None
+        options = ("--sigsrate", "--audsrate", "--snddevin", "--snddevout")
+        if result.returncode != 0 or not all(option in result.stdout for option in options):
+            logger.warning("Dream CLI unavailable: exit=%s, missing=%s", result.returncode,
+                           [option for option in options if option not in result.stdout])
+            return None
+        return result.stdout
 
     def has_dream_2_2(self):
         """
@@ -661,26 +680,8 @@ class FeatureDetector(object):
         what radio programs are available from the data stream. You can
         install the `dream` package from the OpenWebRX+ repositories.
         """
-        # Will be looking for the --status-socket option
-        dream_status_regex = re.compile(".*--status-socket.*")
-        # Look through the --help output
-        try:
-            process = subprocess.Popen(["dream", "--help"], stderr=subprocess.PIPE)
-            while process.poll() is None:
-                line = process.stderr.readline()
-                if line is None:
-                    # Output ended, old Dream
-                    return False
-                else:
-                    matches = dream_status_regex.match(line.decode())
-                    if matches is not None:
-                        # --status-socket option supported, new Dream!
-                        return True
-        except Exception as e:
-            # Something bad happens, probably no Dream
-            return False
-        # Process ended, old Dream
-        return False
+        helptext = self._dream_help()
+        return helptext is not None and "--status-socket" in helptext
 
     def has_sddc_connector(self):
         """
@@ -817,7 +818,8 @@ class FeatureDetector(object):
                 LooseVersion(csdreti_version) >= required_version
                 and LooseVersion(pycsdreti_version) >= required_version
             )
-        except ImportError:
+        except ImportError as exc:
+            logger.warning("CSDR-ETI feature detection failed: %s", exc)
             return False
 
     def has_dablin(self):
@@ -843,21 +845,17 @@ class FeatureDetector(object):
             return False
 
     def _has_acarsdec_version(self, required_version):
-        acarsdec_version_regex = re.compile(r"^Acarsdec\S*\s+v?(\S+)\s+Copyright")
+        # Some builds emit the banner on stdout or after dependency diagnostics.
+        pattern = re.compile(r"(?mi)^\s*Acarsdec\S*\s+v?(\d+(?:\.\d+)*(?:[-+][^\s]+)?)\s+Copyright")
         try:
-            process = subprocess.Popen(["acarsdec"], stderr=subprocess.PIPE)
-            matches = None
-            for x in range(3):
-                matches = acarsdec_version_regex.match(process.stderr.readline().decode())
-                if matches is not None:
-                    break
-            process.wait(1)
-            if matches is None:
-                return False
-            else:
-                version = LooseVersion(matches.group(1))
-                return version >= required_version
-        except Exception as e:
+            result = subprocess.run(["acarsdec"], stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                    text=True, errors="replace", timeout=3)
+            match = pattern.search(result.stdout)
+            return (result.returncode >= 0 and result.returncode not in (126, 127)
+                    and match is not None
+                    and LooseVersion(match.group(1)) >= required_version)
+        except (OSError, subprocess.TimeoutExpired, ValueError):
             return False
 
     def has_acarsdec(self):
@@ -900,7 +898,16 @@ class FeatureDetector(object):
         to decode HDRadio broadcasts. You can install the `nrsc5` package
         from the OpenWebRX+ repositories.
         """
-        return self.command_is_runnable("nrsc5 -v")
+        if not self.command_is_runnable("nrsc5 -v"):
+            return False
+        try:
+            library = ctypes.CDLL("libnrsc5.so")
+            for symbol in ("nrsc5_open_pipe", "nrsc5_pipe_samples_cs16", "nrsc5_close", "nrsc5_set_callback"):
+                getattr(library, symbol)
+            return True
+        except (OSError, AttributeError):
+            logger.exception("NRSC5 shared library unavailable or incompatible")
+            return False
 
     def has_hamlib(self):
         """
@@ -924,7 +931,8 @@ class FeatureDetector(object):
         to decode radiosonde data. You can install the
         `sonde-decoders` package from the OpenWebRX+ repositories.
         """
-        return self.command_is_runnable("rs41mod -h")
+        return all(self.command_is_runnable(executable + " -h") for executable in
+                   ("rs41mod", "dfm09mod", "mts01mod", "m10mod", "m20mod"))
 
     def has_lorarx(self):
         """

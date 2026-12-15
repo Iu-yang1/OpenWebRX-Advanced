@@ -1,0 +1,57 @@
+name: P1 native media replay
+on:
+  push:
+    branches: [feature/p0-p2-receiver]
+    paths: ['.github/workflows/native-media-replay.yml', 'ci/station-acceptance/native_media_replay.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [sstv, m17, freedv, rade]
+    steps:
+      - run: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates git python3 python3-numpy sox build-essential libcodec2-dev
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        if: matrix.mode == 'sstv'
+        with:
+          run-id: '49215303782'
+          github-token: ${{ github.token }}
+          name: csdr-core-hotfix-resolute-amd64
+          path: core
+      - uses: actions/download-artifact@v4
+        if: matrix.mode != 'sstv'
+        with:
+          run-id: '49215303839'
+          github-token: ${{ github.token }}
+          name: resolute-amd64-${{ matrix.mode }}
+          path: voice
+      - name: Install exact native decoder
+        shell: bash
+        run: |
+          if [ "${{ matrix.mode }}" = sstv ]; then
+            (cd core && sha256sum -c SHA256SUMS)
+            apt-get install -y --no-install-recommends ./core/libcsdr0_*.deb ./core/python3-csdr_*.deb
+          elif [ "${{ matrix.mode }}" = m17 ]; then
+            (cd voice && sha256sum -c SHA256SUMS)
+            apt-get install -y --no-install-recommends ./voice/m17-demod_*.deb ./voice/m17-mod_*.deb
+          elif [ "${{ matrix.mode }}" = rade ]; then
+            (cd voice && sha256sum -c SHA256SUMS)
+            apt-get install -y --no-install-recommends ./voice/webrx-rade-decode_*.deb
+          else
+            (cd voice && sha256sum -c SHA256SUMS)
+            apt-get install -y --no-install-recommends ./voice/openwebrx-freedv-rx_*.deb
+          fi
+      - run: /usr/bin/python3 ci/station-acceptance/native_media_replay.py report.json ${{ matrix.mode }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-media-${{ matrix.mode }}
+          path: report.json

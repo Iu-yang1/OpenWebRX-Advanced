@@ -27,16 +27,15 @@ class M17Module(PopenModule):
     def _getProcess(self):
         return Popen(self.getCommand(), stdin=PIPE, stdout=PIPE, stderr=PIPE)
 
-    def start(self):
-        super().start()
-        Thread(target=self._readOutput).start()
+    def _extraWorkers(self, process):
+        return [Thread(target=self._readOutput, args=(process,), name="m17-metadata")]
 
-    def _readOutput(self):
-        while True:
-            line = self.process.stderr.readline()
+    def _readOutput(self, process):
+        while not self._halt.is_set():
+            line = process.stderr.readline()
             if not line:
                 break
-            self.parseOutput(line.decode())
+            self.parseOutput(line.decode(errors="replace"))
 
     def parseOutput(self, line):
         if self.metawriter is None:

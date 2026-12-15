@@ -29,6 +29,10 @@ class QueueJob(object):
     def run(self):
         logger.debug("processing file %s", self.file)
         tmp_dir = CoreConfig().get_temporary_directory()
+        lines = self.profile.decode_lines(self.file, tmp_dir)
+        if lines is not None:
+            self.writer.sendResult(QueueJobResult(self.profile, self.frequency, lines))
+            return
         decoder = subprocess.Popen(
             ["nice", "-n", "10"] + self.profile.decoder_commandline(self.file),
             stdout=subprocess.PIPE,

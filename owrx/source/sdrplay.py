@@ -3,9 +3,113 @@ from owrx.form.input import Input, CheckboxInput, DropdownInput, NumberInput, Dr
 from owrx.form.input.device import BiasTeeInput, GainInput
 from owrx.form.input.validator import Range, RangeValidator
 from typing import List
+from owrx.property import PropertyLayer
+from owrx.source.gain_query import GainQuery
+import os
+import time
 
 
 class SdrplaySource(SoapyConnectorSource):
+    ADVANCED_CONNECTOR = "/usr/lib/openwebrx-advanced/soapy_connector_advanced"
+
+    def __init__(self, id, props):
+        self.advancedConnector = os.access(self.ADVANCED_CONNECTOR, os.X_OK)
+        self.gainQuery = GainQuery()
+        self.gainStatus = {}
+        self.gainStatusTime = 0.
+        super().__init__(id, props)
+        self.deviceGainDefaults = props
+        self.runtimeGains = PropertyLayer()
+        self.props.addLayer(-1, self.runtimeGains)
+
+    def getCommandMapper(self):
+        mapper = super().getCommandMapper()
+        if getattr(self, "advancedConnector", False):
+            mapper.setBase(self.ADVANCED_CONNECTOR)
+        return mapper
+
+    def postStart(self):
+        super().postStart()
+        self.gainQuery = GainQuery()
+        self.gainStatus = {}
+        self.gainStatusTime = 0.
+
+    def getRuntimeGainStatus(self):
+        if not getattr(self, "advancedConnector", False):
+            return {"supported": False, "reason": "Legacy connector: no driver readback"}
+        with self.modificationLock:
+            if self.controlSocket is None or self.monitor is None:
+                return {"supported": False, "reason": "SDR not running"}
+            now = time.monotonic()
+            if self.gainStatusTime and now-self.gainStatusTime < 1.5:
+                return self.gainStatus
+            try:
+                state = self.gainQuery.read(self.controlSocket)
+            except (OSError, ValueError) as exc:
+                state = {"supported": False, "reason": str(exc)}
+            self.gainStatus = state
+            self.gainStatusTime = time.monotonic()
+            return state
+
+    def setRuntimeGain(self, name, value):
+        # RFGR is a state index; IFGR is a named gain reduction in dB.
+        with self.modificationLock:
+            if name == "rfgain_sel" and type(value) is int and 0 <= value <= 27:
+                status = getattr(self, "gainStatus", {})
+                gains = status.get("gains") or {}
+                settings = status.get("settings") or {}
+                limits = gains.get("RFGR") or {}
+                if limits and not limits["min"] <= value <= limits["max"]:
+                    raise ValueError("RFGR outside driver-advertised range")
+                command = {"rfgr": value} if limits and "rfgain_sel" not in settings else {
+                    "settings": "rfgain_sel={}".format(value)}
+            elif name == "agc_setpoint" and type(value) is int and -60 <= value <= 0:
+                command = {"settings": "agc_setpoint={}".format(value)}
+            elif name == "rf_gain" and (value == "auto" or type(value) is int and 20 <= value <= 59):
+                command = {"rf_gain": "auto" if value == "auto" else "IFGR={}".format(value)}
+            else:
+                raise ValueError("Invalid SDRplay gain request")
+
+            # Property callbacks catch exceptions internally. Send explicitly so
+            # a failed socket write is not acknowledged as a successful request.
+            sent = self.monitor is not None and self.controlSocket is not None
+            if sent:
+                self.sendControlMessage(command)
+            self.gainStatusTime = 0.
+            self._runtimeGainDispatch = name
+            try:
+                self.runtimeGains[name] = value
+            finally:
+                self._runtimeGainDispatch = None
+            self.logger.info("SDRplay runtime gain %s=%s (%s)", name, value,
+                             "connector command sent" if sent else "pending source start")
+            return "sent" if sent else "pending"
+
+    def onPropertyChange(self, changes):
+        # The explicit runtime request already dispatched its own command.
+        changes = {k: v for k, v in changes.items() if k != getattr(self, "_runtimeGainDispatch", None)}
+        if changes:
+            super().onPropertyChange(changes)
+
+    def getCommandValues(self):
+        values = super().getCommandValues()
+        if type(values.get("rf_gain")) in (int, float):
+            values["rf_gain"] = "IFGR={}".format(values["rf_gain"])
+        return values
+
+    def activateProfile(self, profile_id):
+        with self.modificationLock:
+            valid = profile_id in self.getProfiles()
+            super().activateProfile(profile_id)
+            if not valid:
+                return
+            # Restore configured values from the new profile/device only.
+            # If no value exists, retain the live override rather than send
+            # a nonexistent gain to the connector as "None".
+            for name in list(self.runtimeGains.keys()):
+                if name in self.profileCarousel or name in self.deviceGainDefaults:
+                    del self.runtimeGains[name]
+
     def getSoapySettingsMappings(self):
         mappings = super().getSoapySettingsMappings()
         mappings.update(

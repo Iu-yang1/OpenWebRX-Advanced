@@ -1,0 +1,129 @@
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+function load(path, globals) {
+    const context = vm.createContext(globals);
+    vm.runInContext(fs.readFileSync(path, 'utf8'), context);
+    return context;
+}
+
+test('spectrum retains a narrow peak during pixel reduction', () => {
+    const fills = [];
+    const canvas = {
+        style: {}, clientHeight: 100, offsetWidth: 2, offsetHeight: 100,
+        parentElement: {classList: {remove() {}, add() {}}},
+        getContext: () => ({clearRect() {}, fillRect(...args) { fills.push(args); }})
+    };
+    const c = load('htdocs/lib/Spectrum.js', {
+        performance: {now: () => 0},
+        get_visible_freq_range: () => ({start: 0, end: 8, center: 4}),
+        center_freq: 4, bandwidth: 8, fft_size: 8
+    });
+    const spectrum = new c.Spectrum(canvas, 1000/60);
+    spectrum.timer = 1;
+    spectrum.data = [0,0,10,0,0,0,0,1];
+    spectrum.min = 0;
+    spectrum.max = 10;
+    spectrum.draw();
+    assert.deepEqual(fills, [[0,100,1,-100],[1,100,1,-10]]);
+});
+
+test('spectrum decay matches across incoming frame rates', () => {
+    let clock = 0;
+    const c = load('htdocs/lib/Spectrum.js', {
+        performance: {now: () => clock},
+        Waterfall: {getRange: () => ({min: -100, max: 0})}
+    });
+    function decay(rate) {
+        clock = 0;
+        const s = new c.Spectrum({style: {}, clientHeight: 1, parentElement: {classList: {remove() {}}}}, 16.67);
+        s.timer = 1;
+        s.update([0]);
+        for (let i=1; i<=rate; i++) {
+            clock = i*1000/rate;
+            s.update([-100]);
+        }
+        return s.data[0];
+    }
+    assert.ok(Math.abs(decay(30)-decay(120)) < 1e-9);
+});
+
+test('waterfall writes clamped RGBA and clears unused pixels', () => {
+    const c = load('htdocs/lib/Waterfall.js', {chroma: {scale: () => ({colors: () => [[0,0,0],[255,255,255]]})}});
+    c.Waterfall.colors = [[0,0,0],[255,255,255]];
+    c.Waterfall.levels = {min: -100, max: 0};
+    const out = new Uint8ClampedArray(24).fill(123);
+    c.Waterfall.drawLine(out, [-200,-50,1,NaN,0]);
+    assert.deepEqual(Array.from(out), [
+        0,0,0,255,128,128,128,255,255,255,255,255,
+        0,0,0,255,255,255,255,255,0,0,0,0
+    ]);
+});
+
+
+test('DRM receiver status uses the Dream enum rather than boolean semantics', () => {
+    const c = load('htdocs/lib/MetaPanel.js', {$: {fn: {}}});
+    const values = [];
+    const panel = {setIndicator: (name, value) => values.push([name, value])};
+    const f = c.DrmMetaPanel.prototype.setRxIndicator;
+    for (const status of [0, 1, 2, -1, undefined]) f.call(panel, 'msc', status);
+    assert.deepEqual(values, [['msc',1],['msc',-1],['msc',-1],['msc',0],['msc',0]]);
+});
+
+test('DSP controls send NR parameters and shared hardware key without storing it', () => {
+    const fields = new Map();
+    const sent = [];
+    const saved = [];
+    const c = load('htdocs/lib/UI.js', {
+        $: selector => ({
+            val(value) { if (arguments.length) { fields.set(selector, value); return this; } return fields.get(selector); },
+            prop(name, value) { fields.set(selector + name, value); return this; },
+            attr() { return this; },
+            text(value) { fields.set(selector + 'text', value); return this; }
+        }),
+        LS: {save: (k, v) => saved.push([k, v])},
+        ws: {readyState: 1, send: message => sent.push(JSON.parse(message))},
+        WebSocket: {OPEN: 1}
+    });
+    c.UI.setNR(-5);
+    c.UI.toggleNR(true);
+    assert.equal(fields.get('#openwebrx-nr-enabledchecked'), true);
+    assert.equal(fields.get('#openwebrx-nr-valuetext'), '-5 dB');
+    assert.deepEqual(sent.at(-1).params, {nr_enabled: true, nr_threshold: -5});
+    c.UI.hardwareGainSupported = c.UI.hardwareGainAllowed = true;
+    c.UI.getDemodulatorPanel = () => ({getMagicKey: () => 'url-key'});
+    fields.set('#openwebrx-gain-key', 'entered-key');
+    c.UI.setHardwareGain('rf_gain', 'auto');
+    assert.deepEqual(sent.at(-1), {type: 'sethardwaregain', params: {name: 'rf_gain', value: 'auto', key: 'entered-key'}});
+    assert.ok(!saved.some(([, value]) => value === 'entered-key'));
+    c.UI.updateInterferenceState({
+        nr: {active: true, threshold_db: -5},
+        nb: {active: true, samples: 1000, blanked: 12},
+        notch: {active: true, samples: 12000, auto: true, auto_frequency: 1000}
+    });
+    assert.match(fields.get('#openwebrx-interference-statustext'), /12\/1000.*1000\.0 Hz/);
+});
+
+test('advanced DSP defaults, IF and audio commands stay per client', () => {
+    const fields = new Map(), sent = [], saved = new Map();
+    const c = load('htdocs/lib/UI.js', {
+        document: {getElementById(id) {
+            if (!fields.has(id)) fields.set(id, {value: '', checked: false, checkValidity: () => true});
+            return fields.get(id);
+        }},
+        LS: {has: k => saved.has(k), loadStr: k => saved.get(k), save: (k,v) => saved.set(k,v)},
+        ws: {readyState: 1, send: message => sent.push(JSON.parse(message))},
+        WebSocket: {OPEN: 1}
+    });
+    c.UI.loadEnhancements();
+    assert.equal(sent.length, 4);
+    assert.equal(sent[0].params.audio_enhancement.nr, 'off');
+    assert.equal(sent[1].params.if_enhancement.wide_nb, false);
+    fields.get('dsp-audio-nr').value = 'spectral';
+    c.UI.applyEnhancement('audio');
+    assert.equal(sent.at(-1).params.audio_enhancement.nr, 'spectral');
+    c.UI.resetEnhancement('audio');
+    assert.equal(sent.at(-1).params.audio_enhancement.nr, 'off');
+});

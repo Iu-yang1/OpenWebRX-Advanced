@@ -50,11 +50,22 @@ class Chain(Module):
         except StopIteration:
             return -1
 
+    @staticmethod
+    def _stopWorker(worker):
+        worker.stop()
+        # Available in the patched native core. Python modules already release
+        # their own bindings in stop(); older third-party modules retain their API.
+        release = getattr(worker, "releaseBindings", None)
+        if release is not None:
+            release()
+
     def replace(self, index, newWorker):
         if index >= len(self.workers):
             raise IndexError("Index {} does not exist".format(index))
 
-        self.workers[index].stop()
+        if self.workers[index] is newWorker:
+            return
+        self._stopWorker(self.workers[index])
         self.workers[index] = newWorker
 
         error = None
@@ -121,7 +132,7 @@ class Chain(Module):
     def remove(self, index):
         removedWorker = self.workers[index]
         self.workers.remove(removedWorker)
-        removedWorker.stop()
+        self._stopWorker(removedWorker)
 
         if index == 0:
             if self.reader is not None and len(self.workers):
@@ -136,7 +147,7 @@ class Chain(Module):
 
     def stop(self):
         for w in self.workers:
-            w.stop()
+            self._stopWorker(w)
         super().stop()
 
     def getInputFormat(self) -> Format:

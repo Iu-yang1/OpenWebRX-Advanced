@@ -4,19 +4,21 @@ Section: hamradio
 Priority: optional
 Rules-Requires-Root: no
 Standards-Version: 4.2.0
-Build-Depends: debhelper (>= 11),
+Build-Depends: debhelper (>= 13),
                dh-python,
                python3-all (>= 3.5),
                python3-setuptools
-Homepage: https://www.openwebrx.de/
-Vcs-Browser: https://github.com/luarvique/openwebrx
-Vcs-Git: https://github.com/luarvique/openwebrx.git
+Homepage: https://github.com/Iu-yang1/OpenWebRX-Advanced
+Vcs-Browser: https://github.com/Iu-yang1/OpenWebRX-Advanced
+Vcs-Git: https://github.com/Iu-yang1/OpenWebRX-Advanced.git
 
 Package: openwebrx
 Architecture: all
 Depends: adduser,
          python3 (>= 3.5),
          python3-distutils-extra,
+         python3-numpy,
+         python3-scipy,
 	 owrx-connector (>= 0.6.5),
 	 python3-csdr (>= 0.18.45),
          ${python3:Depends},
@@ -24,12 +26,11 @@ Depends: adduser,
 Recommends: python3-digiham (>= 0.6.11),
             direwolf (>= 1.4),
             wsjtx,
-            js8call,
+            openwebrx-js8-decoder | js8call,
             runds-connector (>= 0.2),
             hpsdrconnector,
             aprs-symbols,
             m17-demod,
-            js8call,
             python3-js8py (>= 0.1),
             nmux (>= 0.18),
             codecserver (>= 0.1),

@@ -1,0 +1,37 @@
+name: P2 aislop differential quality
+on:
+  push:
+    branches: [feature/p0-p2-receiver]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Scan pinned Test6 baseline and candidate
+        shell: bash
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/aislop-baseline" b59c065091461bd2777bbd8f8fc823fc43305e07
+          mkdir -p "$RUNNER_TEMP/aislop-reports"
+          scan() {
+            local target=$1 out=$2 rc=0
+            (cd "$target" && npx --yes aislop@0.22.1 ci) > "$out" || rc=$?
+            if [ "$rc" -gt 1 ]; then return "$rc"; fi
+            python3 -m json.tool "$out" >/dev/null
+          }
+          scan "$RUNNER_TEMP/aislop-baseline" "$RUNNER_TEMP/aislop-reports/baseline.json"
+          scan "$GITHUB_WORKSPACE" "$RUNNER_TEMP/aislop-reports/current.json"
+          python3 ci/quality/aislop_delta.py "$RUNNER_TEMP/aislop-reports/baseline.json" "$RUNNER_TEMP/aislop-reports/current.json" "$RUNNER_TEMP/aislop-reports/delta.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aislop-baseline-and-delta
+          path: ${{ runner.temp }}/aislop-reports/

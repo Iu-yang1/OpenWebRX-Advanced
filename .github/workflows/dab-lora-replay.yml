@@ -1,0 +1,51 @@
+name: P1 DAB and LoRa recorded RF replay
+on:
+  push:
+    branches: [feature/p0-p2-receiver]
+    paths: ['.github/workflows/dab-lora-replay.yml', 'ci/station-acceptance/dab_replay.py', 'ci/station-acceptance/lora_replay.py', 'owrx/lora.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [dab, lora]
+    steps:
+      - run: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates git python3 python3-numpy python3-scipy
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        if: matrix.mode == 'dab'
+        with:
+          run-id: '49215303782'
+          github-token: ${{ github.token }}
+          name: csdr-core-hotfix-resolute-amd64
+          path: core
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: '49215303839'
+          github-token: ${{ github.token }}
+          name: resolute-amd64-${{ matrix.mode }}
+          path: decoders
+      - name: Install verified production decoder packages
+        shell: bash
+        run: |
+          (cd decoders && sha256sum -c SHA256SUMS)
+          if [ "${{ matrix.mode }}" = dab ]; then
+            (cd core && sha256sum -c SHA256SUMS)
+            apt-get install -y --no-install-recommends ./core/libcsdr0_*.deb ./core/python3-csdr_*.deb
+            apt-get install -y --no-install-recommends ./decoders/libcsdr-eti0_*.deb ./decoders/python3-csdr-eti_*.deb dablin
+          else
+            apt-get install -y --no-install-recommends ./decoders/dxlaprs-lora_*.deb
+          fi
+      - run: PYTHONPATH="$PWD" /usr/bin/python3 ci/station-acceptance/${{ matrix.mode }}_replay.py report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: recorded-${{ matrix.mode }}
+          path: report.json

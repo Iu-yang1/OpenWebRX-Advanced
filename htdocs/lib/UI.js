@@ -1,3 +1,4 @@
+/* global $, ws, LS */
 //
 // User Interface functions
 //
@@ -25,6 +26,10 @@ UI.opBumped = null;
 UI.sections = {
     'modes'   : true,
     'controls': true,
+    'gain': true,
+    'interference': true,
+    'if_dsp': false,
+    'dsp_diagnostics': true,
     'settings': false,
     'display' : true
 };
@@ -42,6 +47,13 @@ UI.loadSettings = function() {
     this.setWfTheme(LS.has('wf_theme')? LS.loadStr('wf_theme') : 'default');
     this.setNR(LS.has('nr_threshold')? LS.loadInt('nr_threshold') : 0);
     this.toggleNR(LS.has('nr_enabled')? LS.loadBool('nr_enabled') : false);
+
+    if (this.agcProfiles) this.setAgcProfile(LS.has('agc_profile') ? LS.loadStr('agc_profile') : '');
+
+    this.setWaterfallRenderer(LS.has('waterfall_renderer_v2') ? LS.loadStr('waterfall_renderer_v2') : 'webgl');
+
+    this.loadInterference();
+    this.loadEnhancements();
 
     // Toggle UI sections
     for (section in this.sections) {
@@ -315,12 +327,14 @@ UI.loadBandpass = function(mode) {
 // Set noise reduction threshold in decibels.
 UI.setNR = function(x) {
     x = Math.round(parseFloat(x));
-    if (this.nrThreshold != x) {
-        this.nrThreshold = x;
-        LS.save('nr_threshold', x);
-        $('#openwebrx-panel-nr').attr('title', 'Noise reduction level (' + x + ' dB)').val(x);
-        this.updateNR();
-    }
+    if (!Number.isFinite(x)) return;
+    x = Math.max(-20, Math.min(20, x));
+    const changed = this.nrThreshold !== x;
+    this.nrThreshold = x;
+    LS.save('nr_threshold', x);
+    $('#openwebrx-panel-nr').attr('title', 'Noise reduction level (' + x + ' dB)').val(x);
+    $('#openwebrx-nr-value').text(x + ' dB');
+    if (changed) this.updateNR();
 };
 
 // Toggle noise reduction function.
@@ -332,11 +346,13 @@ UI.toggleNR = function(on) {
 
     LS.save('nr_enabled', this.nrEnabled);
     $nrPanel.prop('disabled', !this.nrEnabled);
+    $('#openwebrx-nr-enabled').prop('checked', this.nrEnabled);
     this.updateNR();
 }
 
 // Send changed noise reduction parameters to the server.
 UI.updateNR = function() {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
     ws.send(JSON.stringify({
         'type': 'connectionproperties',
         'params': {
@@ -673,4 +689,260 @@ UI.wfThemes = {
         0xAA1501, 0xA71401, 0xA41201, 0xA11101, 0x9E1001, 0x9B0F01, 0x980D01, 0x950C01,
         0x920B01, 0x8E0A01, 0x8B0901, 0x880801, 0x850701, 0x810602, 0x7E0502, 0x7A0402
     ]
+};
+
+// Per-client AGC selection; values are advertised by the native backend.
+UI.setAgcProfiles = function(profiles) {
+    this.agcProfiles = profiles;
+    var select = $("#openwebrx-agc-profile").empty();
+    $("<option>").val("").text("Receiver default").appendTo(select);
+    profiles.forEach(function(profile) { $("<option>").val(profile).text(profile).appendTo(select); });
+    this.setAgcProfile(LS.has("agc_profile") ? LS.loadStr("agc_profile") : "");
+};
+UI.setAgcProfile = function(profile) {
+    if (!this.agcProfiles || (profile !== "" && !this.agcProfiles.includes(profile))) profile = "";
+    $("#openwebrx-agc-profile").val(profile);
+    LS.save("agc_profile", profile);
+    $("#openwebrx-agc-status").text(this.agcProfiles ? "Waiting for DSP confirmation…" : "Waiting for AGC profiles");
+    if (this.agcProfiles && ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({type: "connectionproperties", params: {agc_profile: profile}}));
+    }
+};
+
+UI.updateAgcState = function(state) {
+    $("#openwebrx-agc-status").text(state.supported ?
+        "Native profile selected: " + state.applied + " (audio AGC; not RF gain)" :
+        "Saved for AM / SAM / SSB / CW / NFM; current demodulator has no adjustable AGC");
+};
+
+UI.setWaterfallRenderer = function(renderer) {
+    if (renderer !== "webgl") renderer = "canvas";
+    $("#openwebrx-waterfall-renderer").val(renderer);
+    LS.save("waterfall_renderer_v2", renderer);
+    setWaterfallRenderer(renderer);
+    if (renderer === "canvas") $("#openwebrx-renderer-status").text("Canvas 2D");
+};
+
+UI.configureHardwareGain = function(config) {
+    if ("runtime_gain_supported" in config) this.hardwareGainSupported = config.runtime_gain_supported;
+    if ("allow_hardware_gain_changes" in config) this.hardwareGainAllowed = config.allow_hardware_gain_changes;
+    const enabled = !!this.hardwareGainSupported && !!this.hardwareGainAllowed;
+    $("#openwebrx-hardware-gain :input").prop("disabled", !enabled);
+    if ("runtime_gain_supported" in config || "allow_hardware_gain_changes" in config) {
+        $("#openwebrx-gain-status").text(!this.hardwareGainSupported ?
+            "Selected SDR does not advertise live gain control" :
+            (!this.hardwareGainAllowed ? "Hardware gain disabled in receiver settings" :
+            "Shared hardware · magic key required if configured"));
+    }
+    if ("agc_setpoint" in config && config.agc_setpoint != null) $("#openwebrx-agc-setpoint").val(config.agc_setpoint);
+    if ("rfgain_sel" in config && config.rfgain_sel != null) $("#openwebrx-rf-state").val(config.rfgain_sel);
+    if ("rf_gain" in config && config.rf_gain != null) {
+        $("#openwebrx-hardware-agc").val(config.rf_gain === "auto" ? "auto" : "manual");
+        if (config.rf_gain !== "auto") {
+            const match = String(config.rf_gain).match(/(?:^|,)IFGR=([0-9.]+)/);
+            const value = match ? Number(match[1]) : Number(config.rf_gain);
+            if (Number.isFinite(value)) $("#openwebrx-ifgr").val(value);
+        }
+    }
+};
+UI.setHardwareGain = function(name, value) {
+    if (!this.hardwareGainSupported || !this.hardwareGainAllowed || !ws || ws.readyState !== WebSocket.OPEN) return;
+    const panel = this.getDemodulatorPanel();
+    ws.send(JSON.stringify({type: "sethardwaregain", params: {
+        name, value: value === "auto" ? value : Number(value),
+        key: $("#openwebrx-gain-key").val() || panel.getMagicKey()
+    }}));
+    $("#openwebrx-gain-status").text("Sending request...");
+};
+
+UI.loadInterference = function() {
+    const saved = LS.has("interference") ? JSON.parse(LS.loadStr("interference")) : null;
+    const value = saved || {nb:false, threshold_db:20, auto:false, frequencies:[], width:50};
+    $("#openwebrx-nb").prop("checked", value.nb);
+    $("#openwebrx-nb-threshold").val(value.threshold_db);
+    $("#openwebrx-anf").prop("checked", value.auto);
+    $("#openwebrx-notch-frequencies").val(value.frequencies.join(", "));
+    $("#openwebrx-notch-width").val(value.width);
+    this.setInterference();
+};
+UI.setInterference = function() {
+    const input = $("#openwebrx-notch-frequencies").val().trim();
+    const frequencies = input ? input.split(",").map(v => Number(v.trim())) : [];
+    const value = {
+        nb: $("#openwebrx-nb").prop("checked"),
+        threshold_db: Number($("#openwebrx-nb-threshold").val()),
+        auto: $("#openwebrx-anf").prop("checked"),
+        frequencies,
+        width: Number($("#openwebrx-notch-width").val())
+    };
+    if (frequencies.length > 8 || frequencies.some(f => !Number.isFinite(f) || f < 20 || f > 24000) ||
+        value.threshold_db < 3 || value.threshold_db > 60 || value.width < 5 || value.width > 500) {
+        $("#openwebrx-interference-status").text("Check DSP parameters");
+        return;
+    }
+    LS.save("interference", JSON.stringify(value));
+    if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({type:"connectionproperties", params:{interference:value}}));
+        $("#openwebrx-interference-status").text("Waiting for DSP status…");
+    }
+};
+
+UI.updateInterferenceState = function(state) {
+    if (state.hardware_gain) this.updateHardwareReadback(state.hardware_gain);
+    if (state.native_agc) {
+        const gain = state.native_agc.gain;
+        $("#dsp-native-agc-meter").text(gain == null ? "Native gain unavailable / bypass" :
+            "Native gain: " + (20*Math.log10(Math.max(gain, 1e-12))).toFixed(1) + " dB");
+    }
+    if (state.sam) {
+        const sam = state.sam;
+        $("#dsp-sam-status").text(!sam.active ? "Native AFC / inactive" :
+            (sam.locked ? "Tracking" : "Acquiring / envelope fallback") +
+            (sam.frequency_hz == null ? "" : " · offset " + sam.frequency_hz.toFixed(1) + " Hz"));
+    }
+    const nr = state.nr;
+    $("#openwebrx-nr-status").text(nr.active ? "NR active · threshold " + nr.threshold_db + " dB" :
+        (nr.requested && !nr.supported ? "NR requested; mono audio only" :
+        (nr.requested ? "NR requested; not active" : "NR off")));
+    const nb = state.nb, notch = state.notch;
+    const nbText = nb.active ? "IF NB: " + nb.blanked + "/" + nb.samples + " samples blanked" :
+        (nb.requested ? "IF NB requested; not active" : "IF NB off");
+    let notchText = notch.active ? "Audio notch: " + notch.samples + " samples processed" :
+        (notch.requested ? (notch.supported ? "Audio notch requested; not active" : "Audio notch: mono audio only") : "Audio notch off");
+    if (notch.active && notch.auto) {
+        const frequencies = notch.auto_frequencies || [notch.auto_frequency];
+        const locked = frequencies.filter(f => f != null);
+        notchText += locked.length ? " · ANF locked " + locked.map(f => f.toFixed(1)).join(" / ") + " Hz" : " · ANF searching";
+    }
+    $("#openwebrx-interference-status").text(nbText + " · " + notchText);
+    if (state.advanced) {
+        const summary = Object.entries(state.advanced).map(([name, stage]) => {
+            if (!stage.active) return name + ": bypassed";
+            let result = name + ": " + (stage.samples || 0) + " samples";
+            if (stage.gain_db != null) result += " · AF gain " + stage.gain_db.toFixed(1) + " dB";
+            if (stage.nr) result += " · NR " + stage.nr + " · latency " + stage.latency_ms + " ms";
+            if (stage.nr_error) result += " · " + stage.nr_error;
+            if (stage.nr_initializing) result += " · initializing model";
+            if (stage.model) result += " · " + stage.model + " · frames " + (stage.inference_frames || 0);
+            if (stage.vad != null) result += " · speech probability " + stage.vad.toFixed(2);
+            if (stage.iq_backend) result += " · kernel " + stage.iq_backend;
+            if (stage.blanked != null) result += " · interpolated " + stage.blanked;
+            if (stage.realtime_factor != null) result += " · DSP/real-time " + (stage.realtime_factor*100).toFixed(1) + "%";
+            if (stage.rms_out_dbfs != null) result += " · RMS " + stage.rms_out_dbfs.toFixed(1) + " dBFS";
+            if (stage.snr_estimate_db != null) result += " · model SNR " + stage.snr_estimate_db.toFixed(1) + " dB";
+            if (name === "front" && stage.iq_gain_db != null) result += " · IQ " + stage.iq_gain_db.toFixed(2) + " dB / " + stage.iq_phase_deg.toFixed(2) + "°";
+            return result;
+        });
+        $("#dsp-advanced-status").text(summary.join(" | "));
+    }
+};
+UI.requestInterferenceState = function() {
+    if (ws && ws.readyState === WebSocket.OPEN &&
+            ["interference", "if_dsp", "dsp_diagnostics", "gain"].some(name =>
+                !$("#openwebrx-section-" + name).next().hasClass("closed"))) {
+        ws.send(JSON.stringify({type:"dspstatus"}));
+    }
+};
+
+UI.enhancementDefaults = {audio: {"nr":"off","strength":0.6,"adaptive_anf":false,"anf_strength":0.8,"highpass":0,"lowpass":0,"apf":0,"apf_width":100,"eq_low":0,"eq_mid":0,"eq_high":0,"leveler":false,"target_db":-18,"attack_ms":10,"release_ms":500,"hang_ms":100,"max_gain_db":24}, if: {"dc":false,"iq_auto":false,"iq_gain_db":0,"iq_phase_deg":0,"notch":false,"notch_hz":0,"notch_width":100,"wide_nb":false,"nb_threshold":20}, agc: {"attack_ms":10,"release_ms":500,"hang_ms":100,"reference_db":-3,"max_gain_db":60}, sam: {"enabled":false,"bandwidth_hz":100}};
+UI.enhancementField = function(group, key) {
+    return document.getElementById("dsp-" + group + "-" + key);
+};
+UI.populateEnhancement = function(group, config) {
+    Object.entries(config).forEach(([key, value]) => {
+        const field = this.enhancementField(group, key);
+        if (typeof value === "boolean") field.checked = value;
+        else field.value = value;
+    });
+};
+UI.loadEnhancements = function() {
+    Object.entries(this.enhancementDefaults).forEach(([group, defaults]) => {
+        let saved = {};
+        if (LS.has("dsp_" + group)) {
+            try { saved = JSON.parse(LS.loadStr("dsp_" + group)); }
+            catch (error) { console.warn("Invalid DSP preference", group, error.message); }
+        }
+        const config = Object.fromEntries(Object.keys(defaults).map(key => [key, saved[key] ?? defaults[key]]));
+        this.populateEnhancement(group, config);
+        this.applyEnhancement(group);
+    });
+};
+UI.setRnnoiseAvailable = function(available) {
+    const field = document.getElementById("dsp-audio-nr");
+    const option = field.querySelector('option[value="rnnoise"]');
+    option.disabled = !available;
+    option.textContent = available ? "RNNoise (speech)" : "RNNoise (native library unavailable)";
+};
+UI.setDeepfilterAvailable = function(available) {
+    const option = document.getElementById("dsp-audio-nr").querySelector('option[value="deepfilternet"]');
+    option.disabled = !available;
+    option.textContent = available ? "DeepFilterNet3 (speech)" : "DeepFilterNet3 (native library unavailable)";
+};
+UI.applyEnhancement = function(group) {
+    const defaults = this.enhancementDefaults[group];
+    const config = {};
+    for (const [key, defaultValue] of Object.entries(defaults)) {
+        const field = this.enhancementField(group, key);
+        if (!field.checkValidity()) { field.reportValidity(); return; }
+        config[key] = typeof defaultValue === "boolean" ? field.checked :
+            (typeof defaultValue === "number" ? Number(field.value) : field.value);
+    }
+    if (group === "audio" && config.lowpass && config.highpass >= config.lowpass) {
+        document.getElementById("dsp-advanced-status").textContent = "High-pass must be below low-pass";
+        return;
+    }
+    LS.save("dsp_" + group, JSON.stringify(config));
+    if (ws && ws.readyState === WebSocket.OPEN) {
+        const name = {audio:"audio_enhancement", if:"if_enhancement", agc:"native_agc", sam:"sam_tracking"}[group];
+        ws.send(JSON.stringify({type:"connectionproperties", params:{[name]:config}}));
+    }
+};
+UI.resetEnhancement = function(group) {
+    this.populateEnhancement(group, this.enhancementDefaults[group]);
+    this.applyEnhancement(group);
+};
+UI.readDspPassband = function() {
+    const demod = this.getDemodulator();
+    if (!demod) return;
+    const passband = demod.getBandpass();
+    document.getElementById("dsp-low-cut").value = passband.low_cut;
+    document.getElementById("dsp-high-cut").value = passband.high_cut;
+    document.getElementById("dsp-if-shift").value = 0;
+};
+UI.applyDspPassband = function() {
+    const demod = this.getDemodulator();
+    if (!demod) return;
+    const low = document.getElementById("dsp-low-cut");
+    const high = document.getElementById("dsp-high-cut");
+    const shift = Number(document.getElementById("dsp-if-shift").value);
+    const lo = Number(low.value)+shift, hi = Number(high.value)+shift;
+    const status = document.getElementById("dsp-passband-status");
+    if (!low.value || !high.value || !Number.isFinite(lo) || !Number.isFinite(hi) || lo >= hi) {
+        status.textContent = "Read current passband or enter valid cutoffs";
+        return;
+    }
+    demod.setBandpass({low_cut:lo, high_cut:hi});
+    this.readDspPassband();
+    status.textContent = "Requested " + lo + " to " + hi + " Hz";
+};
+
+UI.updateHardwareReadback = function(state) {
+    const output = document.getElementById("dsp-hardware-readback");
+    if (!state.supported) {
+        output.textContent = state.reason || state.error || "Driver readback unavailable";
+        return;
+    }
+    const parts = [state.hardware || "SDR", state.agc === undefined ? "AGC unknown" : "AGC " + (state.agc ? "Auto" : "Manual")];
+    const gains = state.gains || {};
+    for (const [name, field] of [["RFGR", "openwebrx-rf-state"], ["IFGR", "openwebrx-ifgr"]]) {
+        const gain = gains[name];
+        if (!gain) continue;
+        const input = document.getElementById(field);
+        input.min = gain.min;
+        input.max = gain.max;
+        parts.push(name + " " + gain.value + " [" + gain.min + "–" + gain.max + "]");
+    }
+    const target = state.settings && state.settings.agc_setpoint;
+    if (target && target.value != null) parts.push("Target " + target.value + " dBFS");
+    output.textContent = "Driver-reported · " + parts.join(" · ");
 };

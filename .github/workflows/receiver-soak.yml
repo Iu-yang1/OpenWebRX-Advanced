@@ -1,0 +1,60 @@
+name: P2 whole receiver multi-client soak
+on:
+  push:
+    branches: [feature/p0-p2-receiver]
+    paths: ['.github/workflows/receiver-soak.yml', 'ci/station-acceptance/receiver_soak.py', 'owrx/websocket.py', 'owrx/connection.py', 'owrx/dsp.py', 'owrx/property/**', 'ci/native-decoders/csdr_exec.py', 'ci/native-decoders/pycsdr_lifetime.py', 'ci/native-decoders/build.py', 'csdr/chain/**', 'csdr/module/**', 'owrx/advanced_dsp.py', 'ci/native-decoders/agc_native.py', 'ci/native-decoders/deepfilter_native.py', 'native/dsp/**']
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: 'Continuous receiver run duration (seconds)'
+        default: '3600'
+        required: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  soak:
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04
+    timeout-minutes: 155
+    strategy:
+      fail-fast: false
+      matrix:
+        seconds: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('[{0}]', inputs.seconds) || '[600,3600]') }}
+    steps:
+      - run: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates git build-essential cmake pkg-config dpkg-dev debhelper dh-python python3 python3-all-dev python3-setuptools python3-packaging python3-wheel python3-numpy python3-scipy devscripts equivs libfftw3-dev libsamplerate0-dev
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: '49214333506'
+          github-token: ${{ github.token }}
+          name: openwebrx-advanced-test5-resolute-amd64-full
+          path: baseline
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: '49215303839'
+          github-token: ${{ github.token }}
+          name: openwebrx-advanced-test6-resolute-amd64-full
+          path: candidate
+      - name: Build native core from this exact checkout
+        run: |
+          python3 ci/native-decoders/build.py core-hotfix
+          mv native-dist core
+      - name: Install real receiver packages and connector
+        run: |
+          mkdir old new
+          tar -xzf baseline/*.tar.gz -C old
+          tar -xzf candidate/*.tar.gz -C new
+          bash ci/station-acceptance/migrate.sh old new core
+          apt-get install -y python3-websockets
+      - name: Real HTTP / WebSocket / DSP receiver soak
+        env:
+          SOAK_SECONDS: ${{ matrix.seconds }}
+        run: PYTHONPATH="$PWD" /usr/bin/python3 ci/station-acceptance/receiver_soak.py "$SOAK_SECONDS" receiver-soak.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: receiver-soak-report-${{ matrix.seconds }}
+          path: |
+            receiver-soak.json
+            receiver.log

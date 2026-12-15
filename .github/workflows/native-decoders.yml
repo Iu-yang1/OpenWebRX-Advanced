@@ -1,0 +1,175 @@
+name: Native decoder packages (Ubuntu 26.04)
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/p0-p2-receiver, master]
+    paths:
+      - 'ci/native-decoders/**'
+      - 'native/dsp/**'
+      - '.github/workflows/native-decoders.yml'
+      - '.github/workflows/satellite-replay.yml'
+      - 'ci/station-acceptance/satellite_replay.py'
+      - 'ci/station-acceptance/satellite_m2x.py'
+      - 'csdr/satdump.py'
+      - 'csdr/module/satellite.py'
+  pull_request:
+    paths:
+      - 'ci/native-decoders/**'
+      - 'native/dsp/**'
+      - '.github/workflows/native-decoders.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install bundle test tools
+        run: sudo apt-get update && sudo apt-get install -y dpkg-dev
+      - name: Validate decoder registry
+        run: python3 -m unittest discover -s ci/native-decoders -p 'test_*.py' -v
+  build:
+    needs: inventory
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [core-hotfix, dream, dab, voice, skimmer, hd-radio, aviation, uat, data, rds, aprs, m17, msk144, adsb, rade, sonde, lora, tetra, freedv, system]
+    steps:
+      - name: Prepare native toolchain
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates git build-essential cmake pkg-config dpkg-dev debhelper dh-python python3 python3-all-dev python3-setuptools python3-packaging python3-wheel python3-numpy python3-scipy devscripts equivs libfftw3-dev libsamplerate0-dev
+      - uses: actions/checkout@v4
+      - name: Prevent service startup in build container
+        run: |
+          printf '#!/bin/sh\nexit 101\n' >/usr/sbin/policy-rc.d
+          chmod +x /usr/sbin/policy-rc.d
+      - name: Build and test decoder group
+        run: /usr/bin/python3 ci/native-decoders/build.py "${{ matrix.group }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: resolute-amd64-${{ matrix.group }}
+          path: native-dist/
+          if-no-files-found: error
+          retention-days: 30
+
+  application:
+    needs: inventory
+    runs-on: ubuntu-24.04
+    container: debian:12
+    steps:
+      - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git build-essential dpkg-dev debhelper dh-python python3-all python3-setuptools python3-distutils-extra
+      - uses: actions/checkout@v4
+      - run: dpkg-buildpackage -b -us -uc && mkdir app-dist && cp ../openwebrx_*_all.deb app-dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundle-application
+          path: app-dist/
+          if-no-files-found: error
+  satdump-verified:
+    uses: ./.github/workflows/satellite-replay.yml
+  satdump:
+    needs: [inventory, satdump-verified]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      # Same-run artifact, accepted by the reusable satellite replay workflow.
+      - uses: actions/download-artifact@v4
+        with:
+          name: satdump-cli-hotfix
+          path: native-dist
+      - name: Verify approved patched SatDump package provenance
+        run: |
+          (cd native-dist && sha256sum -c SHA256SUMS)
+          python3 - <<'PY'
+          import json, pathlib, subprocess
+          root = pathlib.Path('native-dist')
+          expected = '1.2.2+gb79af48-2+owrx2'
+          names = {}
+          for path in root.glob('*.deb'):
+              name, version = (subprocess.check_output(['dpkg-deb','-f',str(path),field],text=True).strip() for field in ('Package','Version'))
+              if version != expected:
+                  raise ValueError(f'Unexpected SatDump version: {name} {version}')
+              names[name] = version
+          if set(names) != {'satdump','satdump-data'}:
+              raise ValueError(f'Unexpected SatDump package set: {names}')
+          target = json.loads(pathlib.Path('ci/native-decoders/sources.json').read_text())['target']
+          (root/'build-report.json').write_text(json.dumps(dict(group='satdump',target=target,smoke='passed',source_run=int(__import__('os').environ['GITHUB_RUN_ID']),packages=names),indent=2)+'\n')
+          PY
+          (cd native-dist && sha256sum *.deb *.patch build-report.json > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: resolute-amd64-satdump
+          path: native-dist/
+          if-no-files-found: error
+  station-bundle:
+    needs: [build, application, satdump]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y dpkg-dev
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: resolute-amd64-*
+          path: inputs
+      - uses: actions/download-artifact@v4
+        with:
+          name: bundle-application
+          path: inputs/application
+      - name: Assemble and validate all decoder groups
+        id: bundle
+        run: |
+          python3 ci/native-decoders/bundle.py inputs station-bundle
+          bash -n station-bundle/install.sh
+          (cd station-bundle && sha256sum -c SHA256SUMS)
+          tar -czf openwebrx-advanced-test7.4-resolute-amd64.tar.gz -C station-bundle .
+          kind=$(python3 -c 'import json; print("full" if json.load(open("station-bundle/manifest.json"))["complete"] else "candidate")')
+          echo "kind=$kind" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openwebrx-advanced-test7.4-resolute-amd64-${{ steps.bundle.outputs.kind }}
+          path: openwebrx-advanced-test7.4-resolute-amd64.tar.gz
+          if-no-files-found: error
+          retention-days: 30
+
+  station-migration:
+    needs: station-bundle
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04
+    timeout-minutes: 45
+    steps:
+      - run: apt-get update && apt-get install -y ca-certificates git
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: '49214333506'
+          github-token: ${{ github.token }}
+          name: openwebrx-advanced-test5-resolute-amd64-full
+          path: baseline
+      # Install the old core with the baseline, then upgrade from the same-run bundle.
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: '49215303782'
+          github-token: ${{ github.token }}
+          name: csdr-core-hotfix-resolute-amd64
+          path: core
+      - uses: actions/download-artifact@v4
+        with:
+          name: openwebrx-advanced-test7.4-resolute-amd64-full
+          path: candidate
+      - name: Test5 to exact current-run Test7.4 upgrade
+        run: |
+          mkdir old new
+          tar -xzf baseline/*.tar.gz -C old
+          tar -xzf candidate/*.tar.gz -C new
+          bash ci/station-acceptance/migrate.sh old new core
+          test "$(dpkg-query -W -f='${Version}' openwebrx)" = '1.2.133+advanced.test7.4'
+          test "$(dpkg-query -W -f='${Version}' libcsdr0)" = '0.18.45+advanced.resolute3'
+          test "$(dpkg-query -W -f='${Version}' python3-csdr)" = '0.18.45+advanced.resolute4'
+          test "$(dpkg-query -W -f='${Version}' satdump)" = '1.2.2+gb79af48-2+owrx2'
+          test "$(dpkg-query -W -f='${Version}' openwebrx-deepfilternet)" = '0.5.6+advanced.resolute1'
+          /usr/bin/python3 -c 'import numpy as np; from csdr.module.deepfilter_nr import DeepFilterNR; nr=DeepFilterNR(12000); nr.process(np.full(1200,.01,np.float32),1); assert nr.active and nr.frames == 10, nr.error'

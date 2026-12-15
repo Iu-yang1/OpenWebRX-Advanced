@@ -12,6 +12,7 @@ Waterfall.cont_levels  = { min: -150, max: 0 };
 Waterfall.auto_min_range = 0;
 Waterfall.measure_minmax_now = false;
 Waterfall.measure_minmax_continuous = false;
+Waterfall.lastRangeUpdate = null;
 
 // Get current waterfall min/max levels range.
 Waterfall.getRange = function() {
@@ -56,6 +57,7 @@ Waterfall.toggleContinuousRange = function(on) {
     on = typeof(on) === 'undefined'? !this.measure_minmax_continuous : on;
 
     this.measure_minmax_continuous = on;
+    this.lastRangeUpdate = null;
 
     var autoButton = $('#openwebrx-waterfall-colors-auto');
     autoButton[on ? 'addClass' : 'removeClass']('highlighted');
@@ -111,16 +113,20 @@ Waterfall.resetContinuousColors = function() {
 
 // Update continous min/max levels.
 Waterfall.updateContinuousColors = function(levels) {
+    var now = performance.now();
+    var dt = this.lastRangeUpdate === null ? 1000 / 30 : Math.min(250, now - this.lastRangeUpdate);
+    this.lastRangeUpdate = now;
+    var step = dt * 30 / 1000;
     if (levels.max > this.cont_levels.max + 1) {
-        this.cont_levels.max += 1;
+        this.cont_levels.max += Math.min(step, levels.max - this.cont_levels.max);
     } else if (levels.max < this.cont_levels.max - 1) {
-        this.cont_levels.max -= 0.1;
+        this.cont_levels.max -= Math.min(0.1 * step, this.cont_levels.max - levels.max);
     }
 
     if (levels.min < this.cont_levels.min - 1) {
-        this.cont_levels.min -= 1;
+        this.cont_levels.min -= Math.min(step, this.cont_levels.min - levels.min);
     } else if (levels.min > this.cont_levels.min + 1) {
-        this.cont_levels.min += 0.1;
+        this.cont_levels.min += Math.min(0.1 * step, levels.min - this.cont_levels.min);
     }
 
     this.updateAutoColors(this.cont_levels);
@@ -146,11 +152,15 @@ Waterfall.measureRange = function(data) {
         range.end = range.start + range.bw / bandwidth;
 
     // Find min/max levels within the range
-    data = data.slice(range.start * data.length, range.end * data.length);
-    var levels = {
-        min: Math.min.apply(Math, data),
-        max: Math.max.apply(Math, data)
-    };
+    var first = Math.max(0, Math.floor(range.start * data.length));
+    var end = Math.min(data.length, Math.floor(range.end * data.length));
+    var levels = { min: Infinity, max: -Infinity };
+    for (var i = first; i < end; i++) {
+        if (!Number.isFinite(data[i])) continue;
+        levels.min = Math.min(levels.min, data[i]);
+        levels.max = Math.max(levels.max, data[i]);
+    }
+    if (!Number.isFinite(levels.min)) return;
 
     if (this.measure_minmax_now) {
         this.measure_minmax_now = false;
@@ -185,12 +195,23 @@ Waterfall.makeColor = function(db) {
 
 // Draw a single line of waterfall pixels based on the input data.
 Waterfall.drawLine = function(out, data, offset = 0) {
-    var y = 0;
-    for (var x = 0; x < data.length; x++) {
-        var color = this.makeColor(data[x] + offset);
-        out[y++] = color[0];
-        out[y++] = color[1];
-        out[y++] = color[2];
-        out[y++] = 255;
+    var colors = this.colors;
+    var min = this.levels.min;
+    var span = this.levels.max - min;
+    var last = colors.length - 1;
+    var count = Math.min(data.length, out.length / 4);
+    for (var x = 0; x < count; x++) {
+        var normalized = (data[x] + offset - min) / span;
+        var v = Number.isNaN(normalized) ? 0 : Math.max(0, Math.min(1, normalized)) * last;
+        var i = Math.floor(v);
+        var mix = v - i;
+        var c0 = colors[i];
+        var c1 = colors[Math.min(i + 1, last)];
+        var y = x * 4;
+        out[y] = c0[0] + mix * (c1[0] - c0[0]);
+        out[y + 1] = c0[1] + mix * (c1[1] - c0[1]);
+        out[y + 2] = c0[2] + mix * (c1[2] - c0[2]);
+        out[y + 3] = 255;
     }
+    out.fill(0, count * 4);
 };

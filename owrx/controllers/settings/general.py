@@ -141,6 +141,11 @@ class GeneralSettingsController(SettingsFormController):
                     "allow_center_freq_changes",
                     "Allow users to change center frequency",
                 ),
+                CheckboxInput(
+                    "allow_hardware_gain_changes",
+                    "Allow users to change shared SDR hardware gain",
+                    infotext="Uses the existing magic key authorization; does not require center frequency changes.",
+                ),
                 TextInput(
                     "magic_key",
                     "Magic key",

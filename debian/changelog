@@ -1,3 +1,89 @@
+openwebrx (1.2.133+advanced.test7.4) bookworm; urgency=medium
+
+  * Add optional native DeepFilterNet3 with embedded model and latency-aligned streaming.
+  * Preserve RNNoise and existing DSP paths; validate neural inference in receiver soak.
+  * Package DeepFilterNet separately without PyTorch or runtime model downloads.
+
+ -- OpenWebRX-Advanced contributors <Iu-yang1@users.noreply.github.com>  Mon, 14 Dec 2026 13:00:00 +0000
+
+openwebrx (1.2.133+advanced.test7.3) bookworm; urgency=medium
+
+  * Add native AGC custom timing and gain readback, optional SAM carrier tracker.
+  * Exercise active receiver DSP during four-client mode and reconnect soak.
+
+ -- OpenWebRX-Advanced contributors <Iu-yang1@users.noreply.github.com>  Mon, 14 Dec 2026 12:00:00 +0000
+
+openwebrx (1.2.133+advanced.test7.2) bookworm; urgency=medium
+
+  * Add modular IF/IQ and audio DSP controls, streaming enhancement and diagnostics.
+  * Repair station package migration and keep hardware gain authorization.
+  * Preserve existing decoder and plugin paths; new DSP settings default to bypass.
+
+ -- OpenWebRX-Advanced contributors <Iu-yang1@users.noreply.github.com>  Mon, 14 Dec 2026 11:20:00 +0000
+
+openwebrx (1.2.133+advanced.test7.1) bookworm; urgency=medium
+
+  * Release retired native DSP bindings on mode changes and receiver teardown.
+  * Version the revised PyCSDR package and preserve the full soak acceptance.
+
+ -- OpenWebRX-Advanced contributors <Iu-yang1@users.noreply.github.com>  Mon, 14 Dec 2026 08:30:00 +0000
+
+openwebrx (1.2.133+advanced.test7) bookworm; urgency=medium
+
+  * Include validated JS8 recovery, native core lifetime fixes and LoRa CLI compatibility.
+  * Bundle the verified patched SatDump and versioned native core packages.
+
+ -- OpenWebRX-Advanced contributors <Iu-yang1@users.noreply.github.com>  Mon, 14 Dec 2026 07:30:00 +0000
+
+openwebrx (1.2.133+advanced.test6) bookworm; urgency=medium
+
+  * Validate and package the standalone JS8 WAV decoder separately from JS8Call.
+  * Retain DRM PCM and common decoder process lifecycle fixes.
+
+ -- OpenWebRX-Advanced contributors <Iu-yang1@users.noreply.github.com>  Mon, 14 Dec 2026 05:00:00 +0000
+
+openwebrx (1.2.133+advanced.test5) bookworm; urgency=medium
+
+  * Expand native decoder inventory and anonymous stream tests.
+  * Assemble a checksummed station upgrade bundle with explicit coverage reporting.
+  * Retain the Dream live stdin fix and avoid local DEB APT parser failures.
+
+ -- OpenWebRX-Advanced contributors <Iu-yang1@users.noreply.github.com>  Sun, 13 Dec 2026 14:45:00 +0000
+
+openwebrx (1.2.133+advanced.test4) bookworm; urgency=medium
+
+  * Send explicit SDRplay IFGR and runtime command delivery status.
+  * Report digital AGC applicability and applied native DSP profile.
+  * Check Dream headless CLI and log decoder detection failures.
+
+ -- OpenWebRX-Advanced contributors <Iu-yang1@users.noreply.github.com>  Sun, 13 Dec 2026 14:15:00 +0000
+
+openwebrx (1.2.133+advanced.test3) bookworm; urgency=medium
+
+  * Group DRM, DAB/DAB+ and HD Radio under DIG.
+  * Preserve primary demodulation, metadata, audio service selection and native decoder capability detection.
+  * Include all Test 2 gain controls and default WebGL2 waterfall improvements.
+
+ -- OpenWebRX-Advanced contributors <Iu-yang1@users.noreply.github.com>  Sun, 13 Dec 2026 13:45:00 +0000
+
+openwebrx (1.2.133+advanced.test2) bookworm; urgency=medium
+
+  * Default to the station-validated WebGL2 + Worker waterfall.
+  * Separate gain and interference controls; remove legacy clipping.
+  * Decouple shared gain permission from center-frequency permission.
+  * Retain existing magic-key authorization and Canvas fallback.
+
+ -- OpenWebRX-Advanced contributors <Iu-yang1@users.noreply.github.com>  Sun, 13 Dec 2026 13:30:00 +0000
+
+openwebrx (1.2.133+advanced.test1) bookworm; urgency=medium
+
+  * OpenWebRX-Advanced initial station acceptance build.
+  * Include TCP_NODELAY, frame pacing, WebGL2 waterfall and worker processing.
+  * Include runtime SDRplay gain controls and receiver interference DSP.
+  * Retain upstream package name, service, and configuration locations.
+
+ -- OpenWebRX-Advanced contributors <Iu-yang1@users.noreply.github.com>  Sun, 13 Dec 2026 04:45:00 +0000
+
 openwebrx (1.2.133) bullseye jammy; urgency=low
 
   * Added sample rates supported by new AirspyHF+ firmware.

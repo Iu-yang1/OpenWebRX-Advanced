@@ -791,12 +791,11 @@ DrmMetaPanel.prototype.update = function(data) {
     if (!this.isSupported(data)) return;
 
     // Update panel
-    this.setIndicator('io', data.status.io);
-    this.setIndicator('time', data.status.time);
-    this.setIndicator('frame', data.status.frame);
-    this.setIndicator('fac', data.status.fac);
-    this.setIndicator('sdc', data.status.sdc);
-    this.setIndicator('msc', data.status.msc);
+    // Dream status: 0=RX_OK, 1=CRC_ERROR, 2=DATA_ERROR, -1=NOT_PRESENT.
+    // The generic indicator uses positive=on, zero=off, negative=error.
+    for (const name of ['io', 'time', 'frame', 'fac', 'sdc', 'msc']) {
+        this.setRxIndicator(name, data.status[name]);
+    }
 
     this.setIndicator('guide', data.media.program_guide);
     this.setIndicator('journaline', data.media.journaline);
@@ -908,6 +907,11 @@ DrmMetaPanel.prototype.setQam = function(name, n) {
 
 DrmMetaPanel.prototype.setText = function(name, text) {
     $(this.el).find('.drm-' + name).text(text);
+};
+
+DrmMetaPanel.prototype.setRxIndicator = function(name, status) {
+    const value = status === 0 ? 1 : (status === 1 || status === 2 ? -1 : 0);
+    this.setIndicator(name, value);
 };
 
 DrmMetaPanel.prototype.setIndicator = function(name, value, text = null) {

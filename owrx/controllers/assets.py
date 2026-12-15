@@ -138,6 +138,8 @@ class CompiledAssetsController(GzipMixin, ModificationAwareController):
             "lib/Modes.js",
             "lib/MetaPanel.js",
             "lib/Waterfall.js",
+            "lib/WaterfallWorker.js",
+            "lib/GpuWaterfall.js",
             "lib/Shortcuts.js",
             "lib/Bandplan.js",
             "lib/Spectrum.js",

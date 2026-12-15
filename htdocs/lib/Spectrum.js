@@ -6,6 +6,8 @@ function Spectrum(el, msec) {
     this.max   = 0;
     this.timer = 0;
     this.data  = [];
+    this.lastUpdate = null;
+    this.lastDraw = null;
 
     // Make sure canvas fills the container
     el.style.width  = '100%';
@@ -29,10 +31,14 @@ Spectrum.prototype.update = function(data) {
         for(var j=i; j<data.length; ++j) this.data[j] = data[j];
     }
 
-    // Average level over time
+    // Preserve the former 30 FPS decay rate at any incoming FFT cadence.
+    var now = performance.now();
+    var dt = this.lastUpdate === null ? 1000 / 30 : now - this.lastUpdate;
+    this.lastUpdate = now;
+    var decay = 1 - Math.pow(0.9, dt * 30 / 1000);
     for(var j=0; j<i; ++j) {
         this.data[j] = data[j]>this.data[j]?
-            data[j] : this.data[j] + (data[j] - this.data[j]) / 10.0;
+            data[j] : this.data[j] + (data[j] - this.data[j]) * decay;
     }
 
 //    this.min = Math.min(...data);
@@ -83,11 +89,17 @@ Spectrum.prototype.draw = function() {
 //    }
 
     // Draw spectrum
+    if (data_width <= 0 || data_height <= 0 || !this.data.length) return;
     if(spec_width <= data_width) {
         var x_ratio = data_width / spec_width;
         var y_ratio = spec_height / data_height;
         for(var x=0; x<spec_width; x++) {
-            var y = (this.data[data_start + ((x * x_ratio) | 0)] - this.min) * y_ratio;
+            var lo = Math.max(0, data_start + Math.floor(x * x_ratio));
+            var hi = Math.min(this.data.length, data_start + Math.floor((x + 1) * x_ratio));
+            var peak = -Infinity;
+            for (var i = lo; i < hi; i++) peak = Math.max(peak, this.data[i]);
+            var y = (peak - this.min) * y_ratio;
+            if (!Number.isFinite(y)) continue;
             this.ctx.fillRect(x, spec_height, 1, -y);
         }
     } else {
@@ -109,12 +121,14 @@ Spectrum.prototype.close = function() {
 
     // Stop redraw timer
     if (this.timer) {
-        clearInterval(this.timer);
+        cancelAnimationFrame(this.timer);
         this.timer = 0;
     }
 
     // Clear spectrum data
     this.data = [];
+    this.lastUpdate = null;
+    this.lastDraw = null;
 };
 
 Spectrum.prototype.open = function() {
@@ -124,7 +138,15 @@ Spectrum.prototype.open = function() {
     // Start redraw timer
     if (!this.timer) {
         var me = this;
-        this.timer = setInterval(function() { me.draw(); }, this.msec);
+        function tick(now) {
+            if (!me.timer) return;
+            if (me.lastDraw === null || now - me.lastDraw >= me.msec - 1) {
+                me.lastDraw = now;
+                me.draw();
+            }
+            if (me.timer) me.timer = requestAnimationFrame(tick);
+        }
+        this.timer = requestAnimationFrame(tick);
     }
 };
 

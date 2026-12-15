@@ -1,5 +1,6 @@
 from owrx.audio import AudioChopperProfile, ConfigWiredProfileSource
 from owrx.audio.chopper import AudioChopperParser
+from owrx.js8decoder import js8_executable, decode_js8, split_timing_recovery
 import re
 from js8py import Js8
 from js8py.frames import Js8FrameHeartbeat, Js8FrameCompound
@@ -29,7 +30,12 @@ class Js8Profile(AudioChopperProfile, metaclass=ABCMeta):
         return "%y%m%d_%H%M%S"
 
     def decoder_commandline(self, file):
-        return ["js8", "--js8", "-b", self.get_sub_mode(), "-d", str(self.decoding_depth()), file]
+        return [js8_executable(), "--js8", "-b", self.get_sub_mode(), "-d", str(self.decoding_depth()), file]
+
+    def decode_lines(self, file, temporary_directory):
+        if self.get_sub_mode() != "A":
+            return None
+        return decode_js8(file, self.get_sub_mode(), self.decoding_depth(), temporary_directory)
 
     @abstractmethod
     def get_sub_mode(self):
@@ -91,6 +97,7 @@ class Js8Parser(AudioChopperParser):
             if freq is not None:
                 band = Bandplan.getSharedInstance().findBand(freq)
 
+            raw_msg, timing_shift = split_timing_recovery(raw_msg)
             msg = raw_msg.decode().rstrip()
             if Js8Parser.decoderRegex.match(msg):
                 return
@@ -122,7 +129,7 @@ class Js8Parser(AudioChopperParser):
                 "msg": str(frame),
                 "timestamp": frame.timestamp,
                 "db": frame.db,
-                "dt": frame.dt,
+                "dt": float(frame.dt) - timing_shift if timing_shift else frame.dt,
                 "freq": freq + frame.freq,
                 "thread_type": frame.thread_type,
                 "js8mode": frame.mode,

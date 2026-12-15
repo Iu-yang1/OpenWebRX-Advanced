@@ -16,7 +16,8 @@ from owrx.modes import Modes, DigitalMode
 from owrx.config import Config
 from owrx.waterfall import WaterfallOptions
 from owrx.websocket import Handler
-from queue import Queue, Full, Empty
+from queue import Full
+from owrx.client_send_queue import ClientSendQueue
 from abc import ABCMeta, abstractmethod
 import json
 import threading
@@ -27,31 +28,25 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-PoisonPill = object()
-
-
 class Client(Handler, metaclass=ABCMeta):
     def __init__(self, conn):
         self.conn = conn
-        self.multithreadingQueue = Queue(100)
+        self.multithreadingQueue = ClientSendQueue()
 
         def mp_passthru():
-            run = True
-            while run:
+            while True:
+                data = self.multithreadingQueue.get()
+                if data is None:
+                    return
                 try:
-                    data = self.multithreadingQueue.get()
-                    if data is PoisonPill:
-                        run = False
-                    else:
-                        self.send(data)
-                    self.multithreadingQueue.task_done()
+                    self.send(data)
                 except (EOFError, OSError, ValueError):
-                    run = False
+                    self.close(error=True)
+                    return
                 except Exception:
                     logger.exception("Exception on client multithreading queue")
-
-            # unset the queue object to free shared memory file descriptors
-            self.multithreadingQueue = None
+                    self.close(error=True)
+                    return
 
         threading.Thread(target=mp_passthru, name="connection_mp_passthru").start()
 
@@ -61,29 +56,16 @@ class Client(Handler, metaclass=ABCMeta):
                 return
         except IOError:
             logger.exception("error in Client::send()")
-        # either exception happened or connection closed
         logger.warning("other side must have closed connection")
         self.close(error=True)
 
     def close(self, error: bool = False):
-        if self.multithreadingQueue is not None:
-            while True:
-                try:
-                    self.multithreadingQueue.get(block=False)
-                except Empty:
-                    break
-            try:
-                self.multithreadingQueue.put(PoisonPill, block=False)
-            except Full:
-                # this shouldn't happen, we just emptied the queue, but it's not worth risking the exception
-                logger.exception("impossible queue state: Full after Empty")
+        self.multithreadingQueue.close()
         self.conn.close(socketError=error)
 
-    def mp_send(self, data):
-        if self.multithreadingQueue is None:
-            return
+    def mp_send(self, data, spectrum=False):
         try:
-            self.multithreadingQueue.put(data, block=False)
+            self.multithreadingQueue.put(data, spectrum=spectrum)
         except Full:
             self.close(error=True)
 
@@ -133,6 +115,9 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
         "sdr_id",
         "profile_id",
         "squelch_auto_margin",
+        "rfgain_sel",
+        "rf_gain",
+        "agc_setpoint",
     ]
 
     global_config_keys = [
@@ -146,6 +131,7 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
         "max_clients",
         "tuning_precision",
         "allow_center_freq_changes",
+        "allow_hardware_gain_changes",
         "allow_audio_recording",
         "allow_chat",
         "callsign_url",
@@ -160,6 +146,7 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
         super().__init__(conn)
 
         self.dsp = None
+        self.stack = None
         self.dspLock = threading.RLock()
         self.sdr = None
         self.configSubs = []
@@ -170,7 +157,7 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
         self.lastProfileChange = time.time()
         self.robotAlert = ClientRegistry.getSharedInstance().robotScore(self)
         # Ban the suspected robot
-        if self.robotAlert >= 30 and self.stack["bot_ban_enabled"]:
+        if self.robotAlert >= 30 and Config.get()["bot_ban_enabled"]:
             ClientRegistry.getSharedInstance().banClient(self, 60 * 12)
 
         try:
@@ -222,6 +209,7 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
                 config["start_offset_freq"] = configProps["start_freq"] - configProps["center_freq"]
             if (changes is None or "profile_id" in changes) and self.sdr is not None:
                 config["sdr_id"] = self.sdr.getId()
+            config["runtime_gain_supported"] = hasattr(self.sdr, "setRuntimeGain")
             self.write_config(config)
 
         def sendBookmarks(*args):
@@ -286,7 +274,13 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
 
         globalConfig = Config.get().filter(*OpenWebRxReceiverClient.global_config_keys)
         self.configSubs.append(globalConfig.wire(writeConfig))
-        writeConfig(globalConfig.__dict__())
+        from pycsdr.types import AgcProfile
+        from pycsdr.modules import Agc
+        custom = ["Custom"] if hasattr(Agc, "configure") else []
+        from csdr.module.neural_nr import available as rnnoise_available
+        from csdr.module.deepfilter_nr import available as deepfilter_available
+        writeConfig({**globalConfig.__dict__(), "rnnoise_available": rnnoise_available(),
+                     "deepfilter_available": deepfilter_available(), "agc_profiles": ["Off", *[p.value for p in AgcProfile], *custom]})
 
     def onStateChange(self, state: SdrSourceState):
         if state is SdrSourceState.RUNNING:
@@ -359,6 +353,22 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
                         if self.stack["allow_center_freq_changes"] and self._allowed(params) and freq >= 0:
                             self.sdr.setCenterFreq(freq)
 
+                elif message["type"] == "sethardwaregain":
+                    params = message.get("params", {})
+                    if (self.sdr is not None and hasattr(self.sdr, "setRuntimeGain")
+                            and self.stack["allow_hardware_gain_changes"] and self._allowed(params)):
+                        try:
+                            state = self.sdr.setRuntimeGain(params.get("name"), params.get("value"))
+                        except (ValueError, OSError) as exc:
+                            self.send({"type": "hardwaregain", "value": {"accepted": False, "reason": str(exc)}})
+                        else:
+                            self.send({"type": "hardwaregain", "value": {"accepted": True, "state": state, "name": params.get("name"), "value": params.get("value")}})
+                    else:
+                        self.send({"type": "hardwaregain", "value": {"accepted": False, "reason": ("Unsupported SDR source" if self.sdr is None or not hasattr(self.sdr, "setRuntimeGain") else "Hardware gain disabled in receiver settings" if not self.stack["allow_hardware_gain_changes"] else "Magic Key required or incorrect")}})
+
+                elif message["type"] == "dspstatus":
+                    self.writeDspStatus()
+
                 elif message["type"] == "connectionproperties":
                     if "params" in message:
                         self.connectionProperties.update(message["params"])
@@ -384,6 +394,16 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
 
         except json.JSONDecodeError:
             logger.warning("message is not json: {0}".format(message))
+
+    def writeDspStatus(self):
+        with self.dspLock:
+            state = self.dsp.getInterferenceState() if self.dsp is not None else None
+        if state is None:
+            return
+        source = self.sdr
+        if hasattr(source, "getRuntimeGainStatus"):
+            state["hardware_gain"] = source.getRuntimeGainStatus()
+        self.send({"type": "dspstatus", "value": state})
 
     def setProfile(self, sdr: str, profile: str, allowed: bool = False):
         # Set new SDR source
@@ -434,6 +454,7 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
             self.sdr.removeClient(self)
 
         self.sdr = next
+        self.write_config({"runtime_gain_supported": hasattr(next, "setRuntimeGain")})
 
         if next is None:
             # exit condition: no sdrs available
@@ -456,6 +477,7 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
             return
         dsp.setProperties(self.connectionProperties)
         self.stack.replaceLayer(0, self.sdr.getProps())
+        self.write_config({"runtime_gain_supported": hasattr(self.sdr, "setRuntimeGain")})
         self.sdr.addSpectrumClient(self)
 
     def handleNoSdrsAvailable(self):
@@ -474,6 +496,9 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
         if self.bookmarkSub is not None:
             self.bookmarkSub.cancel()
             self.bookmarkSub = None
+        if self.stack is not None:
+            self.stack.close()
+            self.stack = None
         super().close(error)
 
     def stopDsp(self):
@@ -492,7 +517,7 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
             return self.dsp
 
     def write_spectrum_data(self, data):
-        self.mp_send(bytes([0x01]) + data)
+        self.mp_send(bytes([0x01]) + data, spectrum=True)
 
     def write_dsp_data(self, data):
         self.send(bytes([0x02]) + data)
@@ -512,7 +537,10 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
             logger.warning("unable to send smeter value: %s", str(level))
 
     def write_cpu_usage(self, usage):
-        self.mp_send({"type": "cpuusage", "value": usage})
+        depth, pending, dropped = self.multithreadingQueue.stats()
+        self.mp_send({"type": "cpuusage", "value": usage, "fft_queue": {
+            "depth": depth, "pending": pending, "dropped": dropped
+        }})
 
     def write_temperature(self, temp):
         self.mp_send({"type": "temperature", "value": temp})
@@ -537,6 +565,9 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
 
     def write_profiles(self, profiles):
         self.send({"type": "profiles", "value": profiles})
+
+    def write_agc_state(self, state):
+        self.send({"type": "agcstate", "value": state})
 
     def write_features(self, features):
         self.send({"type": "features", "value": features})

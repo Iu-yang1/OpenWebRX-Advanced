@@ -1,0 +1,209 @@
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+
+(async () => {
+    const server = http.createServer((req,res) => {
+        if (req.url === '/') {
+            res.setHeader('Content-Type','text/html');
+            return res.end('<div id="target" style="height:4px;width:8px"></div><script src="/static/lib/WaterfallWorker.js"></script><script src="/static/lib/GpuWaterfall.js"></script>');
+        }
+        const allowed = ['/static/lib/WaterfallWorker.js','/static/lib/GpuWaterfall.js'];
+        if (!allowed.includes(req.url)) {res.writeHead(404);return res.end();}
+        res.setHeader('Content-Type','text/javascript');
+        res.end(fs.readFileSync(path.join('htdocs',req.url.slice(8))));
+    });
+    await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+    let browser;
+    try {
+        browser = await chromium.launch({headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+        const page = await browser.newPage();
+        await page.goto('http://127.0.0.1:'+server.address().port);
+        const result = await page.evaluate(async()=>{
+            const w = new GpuWaterfall(document.getElementById('target'),8,()=>{});
+            const hasWorker = !!w.worker;
+            const palette=[[0,0,0],[255,255,255]];
+            for(const level of [0,25,50,75,100]) w.add(new Float32Array(8).fill(level),palette,0,100);
+            const limit=performance.now()+5000;
+            while(w.pending.size && performance.now()<limit) await new Promise(r=>setTimeout(r,20));
+            w.present();
+            const pixels=new Uint8Array(8*4*4);
+            w.gl.readPixels(0,0,8,4,w.gl.RGBA,w.gl.UNSIGNED_BYTE,pixels);
+            const rows=Array.from({length:4},(_,i)=>pixels[i*8*4]);
+            const error=w.gl.getError(),pending=w.pending.size,count=w.count;
+            w.close();
+            return {hasWorker,rows,error,pending,count};
+        });
+        assert.equal(result.hasWorker,true);
+        assert.equal(result.pending,0);
+        assert.equal(result.error,0);
+        assert.equal(result.count,4);
+        assert.deepEqual(result.rows,[64,128,191,255]);
+        console.log('WebGL2 shader, Worker transfer and texture ring wrap passed',result);
+        const large = await page.evaluate(async()=>{
+            const target = document.getElementById('target');
+            target.style.width = '320px';
+            const w = new GpuWaterfall(target,16384,()=>{});
+            const palette = [[0,0,0],[255,255,255]];
+            const data = new Float32Array(16384).fill(25);
+            data.fill(100,8192);
+            w.add(data,palette,0,100);
+            const limit = performance.now()+5000;
+            while(w.pending.size && performance.now()<limit) await new Promise(r=>setTimeout(r,20));
+            w.present();
+            const width=w.canvas.width;
+            const pixels=new Uint8Array(width*4);
+            w.gl.readPixels(0,3,width,1,w.gl.RGBA,w.gl.UNSIGNED_BYTE,pixels);
+            const before={width,left:pixels[0],right:pixels[4*(width-1)],error:w.gl.getError(),pending:w.pending.size};
+            target.style.width='640px';
+            w.present();
+            const resized=w.canvas.width;
+            w.disableWorker();
+            w.add(new Float32Array(16384).fill(50),palette,0,100);
+            w.present();
+            const after=new Uint8Array(4);
+            w.gl.readPixels(0,3,1,1,w.gl.RGBA,w.gl.UNSIGNED_BYTE,after);
+            const result={...before,resized,fallback:after[0],count:w.count,textureWidth:w.width,afterError:w.gl.getError()};
+            w.close();
+            return result;
+        });
+        assert.equal(large.textureWidth,16384);
+        assert.equal(large.width,320);
+        assert.equal(large.resized,640);
+        assert.equal(large.left,64);
+        assert.equal(large.right,255);
+        assert.equal(large.pending,0);
+        assert.equal(large.error,0);
+        assert.equal(large.afterError,0);
+        assert.equal(large.fallback,128);
+        assert.equal(large.count,2);
+        console.log('16384-bin texture, display-width resize, and synchronous fallback passed',large);
+        // Exercise the real receiver controls and stylesheet rather than mocked DOM layout.
+        const html = fs.readFileSync('htdocs/index.html','utf8');
+        const start = html.indexOf('<div id="openwebrx-section-gain"');
+        const end = html.indexOf('<div id="openwebrx-section-settings"',start);
+        assert.ok(start >= 0 && end > start);
+        const css=fs.readFileSync('htdocs/css/openwebrx.css','utf8');
+        await page.setContent('<style>'+css+'</style><div style="width:259px">'+html.slice(start,end)+'</div>');
+        await page.addScriptTag({content:fs.readFileSync('htdocs/lib/jquery-3.7.1.min.js','utf8')});
+        await page.addScriptTag({content:fs.readFileSync('htdocs/lib/UI.js','utf8')});
+        const controls = await page.evaluate(()=>{
+            const store = new Map([['waterfall_renderer','canvas'],['agc_profile','slow']]);
+            window.LS = {has:k=>store.has(k),loadStr:k=>store.get(k),loadBool:k=>store.get(k),loadInt:k=>store.get(k),save:(k,v)=>store.set(k,v)};
+            const sent=[];
+            window.ws={readyState:WebSocket.OPEN,send:value=>sent.push(JSON.parse(value))};
+            window.setWaterfallRenderer=renderer=>{window.selectedRenderer=renderer;};
+            UI.getDemodulatorPanel=()=>({getMagicKey:()=> 'test-key'});
+            UI.setAgcProfiles(['fast','slow']);
+            UI.configureHardwareGain({allow_center_freq_changes:false,allow_hardware_gain_changes:true,runtime_gain_supported:true,rf_gain:40,rfgain_sel:2});
+            UI.setHardwareGain('rfgain_sel',3);
+            UI.setHardwareGain('rf_gain',30);
+            UI.setHardwareGain('rf_gain','auto');
+            UI.configureHardwareGain({rf_gain:'auto'});
+            const gain=document.getElementById('openwebrx-gain-controls');
+            const visible=Array.from(gain.querySelectorAll('input,select,button')).every(el=>{
+                const r=el.getBoundingClientRect(), g=gain.getBoundingClientRect();
+                return r.height>0 && r.bottom<=g.bottom+1 && !el.disabled;
+            });
+            const auto=document.getElementById('openwebrx-hardware-agc').value;
+            UI.configureHardwareGain({runtime_gain_supported:false});
+            const unsupportedDisabled=document.getElementById('openwebrx-rf-state').disabled;
+            const unsupportedStatus=document.getElementById('openwebrx-gain-status').textContent;
+            for(const key of ['setTheme','setOpacity','toggleOpacity','toggleCrossFreq','toggleFrame','toggleWheelSwap','toggleSpectrum','toggleBandplan','setWfTheme','setNR','toggleNR','loadInterference']) UI[key]=()=>{};
+            UI.loadSettings();
+            const defaultRenderer=window.selectedRenderer;
+            UI.setWaterfallRenderer('canvas');
+            UI.loadSettings();
+            return {visible,auto,unsupportedDisabled,unsupportedStatus,sent,defaultRenderer,savedRenderer:window.selectedRenderer,agc:document.getElementById('openwebrx-agc-profile').value};
+        });
+        assert.equal(controls.visible,true);
+        assert.equal(controls.auto,'auto');
+        assert.equal(controls.unsupportedDisabled,true);
+        assert.match(controls.unsupportedStatus,/does not advertise/);
+        assert.equal(controls.defaultRenderer,'webgl');
+        assert.equal(controls.savedRenderer,'canvas');
+        assert.equal(controls.agc,'slow');
+        assert.deepEqual(controls.sent.filter(x=>x.type==='sethardwaregain').map(x=>x.params),[
+            {name:'rfgain_sel',value:3,key:'test-key'},
+            {name:'rf_gain',value:30,key:'test-key'},
+            {name:'rf_gain',value:'auto',key:'test-key'}
+        ]);
+        assert.ok(controls.sent.some(x=>x.type==='connectionproperties'&&x.params.agc_profile==='slow'));
+        console.log('Receiver gain controls visible, independent authorization, AGC restore and renderer migration passed');
+        // Exercise the real menu and Demodulator DSP wire messages.
+        await page.setContent('<div id="receiver"><div class="openwebrx-modes"></div><input class="openwebrx-squelch-slider"><div class="openwebrx-squelch-auto"></div></div><div id="openwebrx-panel-digimodes"></div><div id="openwebrx-panel-metadata-drm" class="openwebrx-meta-panel"></div><div id="openwebrx-panel-metadata-dab" class="openwebrx-meta-panel"></div><div id="openwebrx-panel-metadata-hdr" class="openwebrx-meta-panel"></div>');
+        for(const file of ['Modes.js','Demodulator.js','DemodulatorPanel.js']) {
+            await page.addScriptTag({content:fs.readFileSync('htdocs/lib/'+file,'utf8')});
+        }
+        const broadcast = await page.evaluate(()=>{
+            const messages=[], panels={};
+            window.ws={send:s=>messages.push(JSON.parse(s))};
+            window.audioEngine={getOutputRate:()=>12000};
+            window.get_visible_freq_range=()=>({});
+            window.mkenvelopes=()=>{};
+            window.toggle_panel=(id,on)=>{panels[id]=!!on;};
+            $.fn.metaPanel=function(){return {each:()=>{}};};
+            UI.loadBandpass=()=>null;
+            const primary=(modulation, name, bandpass, ifRate)=>new Mode({modulation,name,type:'analog',bandpass,ifRate,squelch:!['drm','dab','hdr'].includes(modulation)});
+            Modes.modes=[
+                primary('nfm','FM',{low_cut:-4000,high_cut:4000}),
+                primary('usb','USB',{low_cut:150,high_cut:2750}),
+                primary('drm','DRM',{low_cut:-5000,high_cut:5000}),
+                new Mode({modulation:'ft8',name:'FT8',type:'digimode',underlying:['usb'],secondaryFft:true,squelch:true})
+            ];
+            const panel=Object.create(DemodulatorPanel.prototype);
+            Object.assign(panel,{el:$('#receiver'),demodulator:null,mode:null,lastNonBroadcastMode:'nfm',center_freq:10000000,tuneableFrequencyDisplay:{setFrequency:()=>{}},collectParams:()=>({offset_frequency:100,squelch_level:-150})});
+            panel.render();
+            const missing=[...document.querySelectorAll('optgroup[label="Digital broadcast"] option')].map(e=>[e.value,e.disabled]);
+            Modes.modes.push(primary('dab','DAB',null,2048000),primary('hdr','HDR',{low_cut:-200000,high_cut:200000}));
+            panel.render();
+            const grouped=[...document.querySelectorAll('optgroup[label="Digital broadcast"] option')].map(e=>[e.value,e.disabled]);
+            const primaryButtons=[...document.querySelectorAll('.openwebrx-modes-grid [data-modulation]')].map(e=>e.dataset.modulation);
+            const states=[];
+            for(const mode of ['usb','drm','dab','hdr','ft8']) {
+                panel.setMode(mode);
+                const demod=panel.getDemodulator();
+                const params=messages.filter(m=>m.type==='dspcontrol'&&m.params&&m.params.mod).at(-1).params;
+                states.push({mode,mod:params.mod,secondary:params.secondary_mod,low:params.low_cut,high:params.high_cut,ifRate:demod.ifRate||null,menu:$('.openwebrx-secondary-demod-listbox').val(),dig:$('.openwebrx-button-dig').hasClass('highlighted'),meta:panels['openwebrx-panel-metadata-'+mode]||false,secondaryFft:panels['openwebrx-panel-digimodes']});
+            }
+            panel.setMode('usb');
+            panel.setMode('drm');
+            panel.disableDigiMode();
+            return {missing,grouped,primaryButtons,states,restored:panel.getDemodulator().get_modulation()};
+        });
+        assert.deepEqual(broadcast.missing,[['drm',false],['dab',true],['hdr',true]]);
+        assert.deepEqual(broadcast.grouped,[['drm',false],['dab',false],['hdr',false]]);
+        assert.deepEqual(broadcast.primaryButtons,['nfm','usb']);
+        for(const mode of ['drm','dab','hdr']) {
+            const state=broadcast.states.find(s=>s.mode===mode);
+            assert.equal(state.mod,mode);
+            assert.equal(state.secondary,false);
+            assert.equal(state.menu,mode);
+            assert.equal(state.dig,true);
+            assert.equal(state.meta,true);
+            assert.equal(state.secondaryFft,false);
+        }
+        const drm=broadcast.states.find(s=>s.mode==='drm');
+        assert.equal(drm.low,-5000);
+        assert.equal(drm.high,5000);
+        const dab=broadcast.states.find(s=>s.mode==='dab');
+        assert.equal(dab.ifRate,2048000);
+        assert.equal(dab.low,null);
+        const hdr=broadcast.states.find(s=>s.mode==='hdr');
+        assert.equal(hdr.low,-200000);
+        assert.equal(hdr.high,200000);
+        const ft8=broadcast.states.find(s=>s.mode==='ft8');
+        assert.equal(ft8.mod,'usb');
+        assert.equal(ft8.secondary,'ft8');
+        assert.equal(ft8.secondaryFft,true);
+        assert.equal(broadcast.restored,'usb');
+        console.log('DIG broadcast grouping, real primary/secondary DSP messages, metadata and mode restore passed');
+
+
+    } finally {
+        if(browser) await browser.close();
+        server.close();
+    }
+})().catch(error=>{console.error(error);process.exitCode=1;});

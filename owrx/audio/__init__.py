@@ -20,6 +20,10 @@ class AudioChopperProfile(ABC):
     def decoder_commandline(self, file):
         pass
 
+    def decode_lines(self, file, temporary_directory):
+        """Optional mode-specific decoder; None selects the ordinary command."""
+        return None
+
 
 class ProfileSourceSubscriber(ABC):
     @abstractmethod

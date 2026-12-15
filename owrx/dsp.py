@@ -8,11 +8,14 @@ from csdr.chain.demodulator import BaseDemodulatorChain, FixedIfSampleRateChain,
     SecondaryDemodulator, DialFrequencyReceiver, MetaProvider, SlotFilterChain, SecondarySelectorChain, \
     DeemphasisTauChain, DemodulatorError, RdsChain, AudioServiceSelector
 from csdr.chain.selector import Selector, SecondarySelector
-from csdr.chain.clientaudio import ClientAudioChain
+from csdr.chain.clientaudio import ClientAudioChain, isStereo
 from csdr.chain.fft import FftChain
 from csdr.chain.dummy import DummyDemodulator
 from pycsdr.modules import Buffer, Writer
 from pycsdr.types import Format, AgcProfile
+from owrx.interference_config import valid_interference_config
+from owrx.advanced_dsp import DEFAULT_AUDIO, DEFAULT_IF, valid_audio, valid_if, \
+    DEFAULT_AGC, DEFAULT_SAM, valid_agc, valid_sam
 from typing import Union, Optional
 from io import BytesIO
 from abc import ABC, abstractmethod
@@ -89,7 +92,13 @@ class ClientDemodulatorChain(Chain):
         if self.selector is not None:
             self.selector.stop()
             self.selector = None
+        self.workers.clear()
         self.selectorBuffer = None
+        self.audioBuffer = None
+        self.metaWriter = None
+        self.secondaryFftWriter = None
+        self.secondaryWriter = None
+        self.secondaryDspEventReceiver = None
 
     def _connect(self, w1, w2, buffer: Optional[Buffer] = None) -> None:
         if w1 is self.selector:
@@ -196,6 +205,10 @@ class ClientDemodulatorChain(Chain):
         self._updateDialFrequency()
         self._syncSquelch()
 
+        if self.secondarySelector is not None:
+            self.secondarySelector.stop()
+            self.secondarySelector = None
+
         if isinstance(self.secondaryDemodulator, SecondarySelectorChain):
             bandwidth = self.secondaryDemodulator.getBandwidth()
             self.secondarySelector = SecondarySelector(rate, bandwidth)
@@ -276,6 +289,10 @@ class ClientDemodulatorChain(Chain):
 
     def setAudioCompression(self, compression: str) -> None:
         self.clientAudioChain.setAudioCompression(compression)
+
+    def setInterference(self, config):
+        self.selector.setNoiseBlanker(config['nb'], config['threshold_db'])
+        self.clientAudioChain.setNotches({k: config[k] for k in ('auto', 'frequencies', 'width')})
 
     def setNrEnabled(self, nrEnabled: bool) -> None:
         self.clientAudioChain.setNrEnabled(nrEnabled)
@@ -466,8 +483,15 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
             "audio_service_id": "int",
             "nr_enabled": "bool",
             "nr_threshold": "int",
+            "interference": valid_interference_config,
+            "audio_enhancement": valid_audio,
+            "if_enhancement": valid_if,
+            "native_agc": valid_agc,
+            "sam_tracking": valid_sam,
+            "agc_profile": lambda value: value in ("", "Off", "Custom") or value in [p.value for p in AgcProfile],
             "rig_transmit": "bool",
         }
+        self._bandpass_batch = False
         self.localProps = PropertyValidator(PropertyLayer().filter(*validators.keys()), validators)
 
         self.props.addLayer(0, self.localProps)
@@ -502,7 +526,13 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
                 hd_output_rate=48000,
                 digital_voice_codecserver="",
                 nr_enabled=False,
-                nr_threshold=0
+                nr_threshold=0,
+                agc_profile="",
+                native_agc=dict(DEFAULT_AGC),
+                sam_tracking=dict(DEFAULT_SAM),
+                audio_enhancement=dict(DEFAULT_AUDIO),
+                if_enhancement=dict(DEFAULT_IF),
+                interference={"nb": False, "threshold_db": 20, "auto": False, "frequencies": [], "width": 50}
             ).readonly()
         )
 
@@ -549,7 +579,7 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
             self.props.wireProperty("fft_fps", self.chain.setSecondaryFftFps),
             self.props.wireProperty("digimodes_fft_size", self.setSecondaryFftSize),
             self.props.wireProperty("samp_rate", self.chain.setSampleRate),
-            self.props.wireProperty("output_rate", self.chain.setOutputRate),
+            self.props.wireProperty("output_rate", self.setOutputRate),
             self.props.wireProperty("hd_output_rate", self.chain.setHdOutputRate),
             self.props.wireProperty("offset_freq", self.chain.setFrequencyOffset),
             self.props.wireProperty("center_freq", self.chain.setCenterFrequency),
@@ -565,6 +595,12 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
             self.props.wireProperty("secondary_offset_freq", self.chain.setSecondaryFrequencyOffset),
             self.props.wireProperty("nr_enabled", self.chain.setNrEnabled),
             self.props.wireProperty("nr_threshold", self.chain.setNrThreshold),
+            self.props.wireProperty("agc_profile", self.setAgcProfile),
+            self.props.wireProperty("native_agc", self.setNativeAgc),
+            self.props.wireProperty("sam_tracking", self.setSamTracking),
+            self.props.wireProperty("interference", self.chain.setInterference),
+            self.props.wireProperty("audio_enhancement", self.chain.clientAudioChain.setEnhancement),
+            self.props.wireProperty("if_enhancement", self.chain.selector.setEnhancement),
         ]
 
         # wire power level output
@@ -672,6 +708,8 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
             if demodulator is None:
                 raise ValueError("unsupported demodulator: {}".format(mod))
             self.chain.setDemodulator(demodulator)
+            self.setAgcProfile(self.props['agc_profile'])
+            self.setSamTracking(self.props["sam_tracking"])
 
             if isinstance(demodulator, HdStereo):
                 output = "hd_stereo"
@@ -681,6 +719,8 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
                 output = "audio"
 
             if output != self.audioOutput:
+                if self.audioOutput is not None:
+                    self.unwireOutput(self.audioOutput)
                 self.audioOutput = output
                 # re-wire the audio to the correct client API
                 buffer = Buffer(self.chain.getOutputFormat())
@@ -849,10 +889,9 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
             # this should only run as a service though
             from csdr.chain.satellite import NoaaAptDemodulator
             return NoaaAptDemodulator(satellite=19)
-        elif mod == "meteor-lrpt":
-            # this should only run as a service though
+        elif mod in ("meteor-lrpt", "meteor-lrpt-80k"):
             from csdr.chain.satellite import MeteorLrptDemodulator
-            return MeteorLrptDemodulator()
+            return MeteorLrptDemodulator(symbolrate=80 if mod.endswith("80k") else 72)
         elif mod == "elektro-lrit":
             # this should only run as a service though
             from csdr.chain.satellite import ElektroLritDemodulator
@@ -885,11 +924,67 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
         self.chain.setSecondaryFftWriter(buffer)
         self.wireOutput("secondary_fft", buffer)
 
+    def getInterferenceState(self):
+        audio = self.chain.clientAudioChain
+        converter = audio.converter
+        config = self.props["interference"]
+        nb = self.chain.selector.noiseBlanker
+        notch = converter.notches
+        mono = not isStereo(audio.format)
+        stages = {"audio": converter.enhancement, "front": self.chain.selector.frontEnhancement,
+                  "if": self.chain.selector.ifEnhancement}
+        demod = self.chain.demodulator
+        agc = getattr(demod, "agc", None)
+        gain = agc.getGain() if hasattr(agc, "getGain") else None
+        return {
+            "native_agc": {"gain": gain, "supported": gain is not None},
+            "sam": demod.carrierStats() if hasattr(demod, "carrierStats") else {"active": False},
+            "advanced": {name: {"active": module is not None, **(module.getStats() if module else {})}
+                         for name, module in stages.items()},
+            "nr": {"requested": self.props["nr_enabled"], "supported": mono,
+                   "active": mono and converter.nr is not None, "threshold_db": audio.nrThreshold},
+            "nb": {"requested": config["nb"], "active": nb is not None,
+                   **(nb.getStats() if nb is not None else {"samples": 0, "blanked": 0})},
+            "notch": {"requested": bool(config["auto"] or config["frequencies"]),
+                      "supported": True, "active": notch is not None, "auto": config["auto"],
+                      **(notch.getStats() if notch is not None else {"samples": 0, "auto_frequency": None})},
+        }
+
+    def setOutputRate(self, rate):
+        self.chain.setOutputRate(rate)
+        if self.props["agc_profile"] == "Custom":
+            self.setAgcProfile("Custom")
+
+    def setNativeAgc(self, config):
+        if self.props["agc_profile"] == "Custom":
+            self.setAgcProfile("Custom")
+
+    def setSamTracking(self, config):
+        demod = self.chain.demodulator
+        if hasattr(demod, "setCarrierTracking"):
+            demod.setCarrierTracking(config)
+
+    def setAgcProfile(self, profile):
+        demod = self.chain.demodulator
+        requested = "" if not profile or profile is PropertyDeleted else profile
+        supported = demod is not None and hasattr(demod, "defaultAgcProfile")
+        selected = None
+        if supported:
+            from csdr.chain.analog import select_receiver_agc
+            selected = select_receiver_agc(demod, requested, self.props["native_agc"], self.chain._getClientAudioInputRate())
+        self.handler.write_agc_state({
+            "requested": requested,
+            "supported": supported,
+            "applied": selected,
+        })
+
     def setLowCut(self, lowCut: Union[float, PropertyDeletion]):
-        self.chain.setLowCut(None if lowCut is PropertyDeleted else lowCut)
+        if not self._bandpass_batch:
+            self.chain.setLowCut(None if lowCut is PropertyDeleted else lowCut)
 
     def setHighCut(self, highCut: Union[float, PropertyDeletion]):
-        self.chain.setHighCut(None if highCut is PropertyDeleted else highCut)
+        if not self._bandpass_batch:
+            self.chain.setHighCut(None if highCut is PropertyDeleted else highCut)
 
     def start(self):
         if self.sdrSource.isAvailable():
@@ -956,15 +1051,35 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
             sub.cancel()
         self.subscriptions = []
         self.rigControl.stop()
+        self.props.close()
 
     def setProperties(self, props):
+        paired = "low_cut" in props and "high_cut" in props
+        if paired:
+            for key in ("low_cut", "high_cut"):
+                if props[key] is not None:
+                    self.localProps.validate(key, props[key])
+            if props["low_cut"] is not None and props["high_cut"] is not None:
+                if not props["low_cut"] < props["high_cut"]:
+                    raise ValueError("low_cut must be below high_cut")
         for k, v in props.items():
-            self.setProperty(k, v)
+            if not paired or k not in ("low_cut", "high_cut"):
+                self.setProperty(k, v)
+        if paired:
+            self._bandpass_batch = True
+            try:
+                self.setProperty("low_cut", props["low_cut"])
+                self.setProperty("high_cut", props["high_cut"])
+            finally:
+                self._bandpass_batch = False
+            self.chain.setBandpass(props["low_cut"], props["high_cut"])
 
     def setProperty(self, prop, value):
         if value is None:
             if prop in self.localProps:
                 del self.localProps[prop]
+        elif prop == "agc_profile" and prop in self.localProps and self.localProps[prop] == value:
+            self.setAgcProfile(value)
         else:
             self.localProps[prop] = value
 

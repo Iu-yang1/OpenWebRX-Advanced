@@ -1,3 +1,4 @@
+/* global UI */
 /*
 
 	This file is part of OpenWebRX,
@@ -888,6 +889,11 @@ function on_ws_recv(evt) {
                     case "config":
                         var config = json['value'];
 
+                        if ('agc_profiles' in config) UI.setAgcProfiles(config.agc_profiles);
+                        if ('rnnoise_available' in config) UI.setRnnoiseAvailable(config.rnnoise_available);
+                        if ('deepfilter_available' in config) UI.setDeepfilterAvailable(config.deepfilter_available);
+                        UI.configureHardwareGain(config);
+
                         // Configure waterfall min/max levels, etc
                         Waterfall.configure(config);
 
@@ -1027,7 +1033,23 @@ function on_ws_recv(evt) {
                         smeter_level = json['value'];
                         setSmeterAbsoluteValue(smeter_level);
                         break;
+                    case "agcstate":
+                        UI.updateAgcState(json.value);
+                        break;
+                    case "dspstatus":
+                        UI.updateInterferenceState(json.value);
+                        break;
+                    case "hardwaregain":
+                        $("#openwebrx-gain-status").text(json.value.accepted ?
+                            (json.value.state === "pending" ? "Saved for next SDR start" :
+                            "Connector command sent: " + json.value.name + "=" + json.value.value + " (see driver status)") :
+                            (json.value.reason || "Gain request not accepted"));
+                        break;
                     case "cpuusage":
+                        if (json.fft_queue) {
+                            window.openwebrxFftQueue = json.fft_queue;
+                            $('#openwebrx-fft-queue-status').text('FFT queue: ' + json.fft_queue.depth + ' · dropped: ' + json.fft_queue.dropped);
+                        }
                         $('#openwebrx-bar-server-cpu').progressbar().setUsage(json['value']);
                         break;
                     case "temperature":
@@ -1159,7 +1181,7 @@ function on_ws_recv(evt) {
 
                     waterfall_i16 = fft_codec.decode(new Uint8Array(data));
                     waterfall_f32 = new Float32Array(waterfall_i16.length - COMPRESS_FFT_PAD_N);
-                    for (i = 0; i < waterfall_i16.length; i++) waterfall_f32[i] = waterfall_i16[i + COMPRESS_FFT_PAD_N] / 100;
+                    for (i = 0; i < waterfall_f32.length; i++) waterfall_f32[i] = waterfall_i16[i + COMPRESS_FFT_PAD_N] / 100;
                 }
                 // Feed waterfall display with data
                 waterfall_add(waterfall_f32);
@@ -1183,7 +1205,7 @@ function on_ws_recv(evt) {
 
                     waterfall_i16 = fft_codec.decode(new Uint8Array(data));
                     waterfall_f32 = new Float32Array(waterfall_i16.length - COMPRESS_FFT_PAD_N);
-                    for (i = 0; i < waterfall_i16.length; i++) waterfall_f32[i] = waterfall_i16[i + COMPRESS_FFT_PAD_N] / 100;
+                    for (i = 0; i < waterfall_f32.length; i++) waterfall_f32[i] = waterfall_i16[i + COMPRESS_FFT_PAD_N] / 100;
                     secondary_demod_waterfall_add(waterfall_f32);
                 }
                 break;
@@ -1201,7 +1223,10 @@ function on_ws_recv(evt) {
     }
 }
 
+var dspStatusTimer = null;
 function on_ws_opened() {
+    if (dspStatusTimer !== null) clearInterval(dspStatusTimer);
+    dspStatusTimer = setInterval(() => UI.requestInterferenceState(), 2000);
     $('#openwebrx-error-overlay').hide();
     ws.send("SERVER DE CLIENT client=openwebrx.js type=receiver");
     divlog("WebSocket opened to " + ws.url);
@@ -1264,6 +1289,8 @@ function onAudioStart(apiType){
 var reconnect_timeout = false;
 
 function on_ws_closed() {
+    if (dspStatusTimer !== null) clearInterval(dspStatusTimer);
+    dspStatusTimer = null;
     var demodulatorPanel = UI.getDemodulatorPanel();
     demodulatorPanel.stopDemodulator();
     demodulatorPanel.resetInitialParams();
@@ -1320,6 +1347,20 @@ var canvases = [];
 var canvas_default_height = 200;
 var canvas_container;
 var canvas_actual_line = -1;
+var waterfall_line_image = null;
+var waterfall_shift_raf = null;
+var gpuWaterfall = null;
+var gpuWaterfallFailed = false;
+var waterfallRenderer = 'webgl';
+
+function setWaterfallRenderer(renderer) {
+    if (renderer !== 'webgl' && renderer !== 'canvas') return;
+    if (waterfallRenderer === renderer && !gpuWaterfallFailed) return;
+    waterfallRenderer = renderer;
+    gpuWaterfallFailed = false;
+    waterfall_clear();
+}
+
 
 function add_canvas() {
     var new_canvas = document.createElement("canvas");
@@ -1329,6 +1370,9 @@ function add_canvas() {
     new_canvas.openwebrx_top = -canvas_default_height;
     new_canvas.style.transform = 'translate(0, ' + new_canvas.openwebrx_top.toString() + 'px)';
     canvas_context = new_canvas.getContext("2d");
+    if (!waterfall_line_image || waterfall_line_image.width !== fft_size) {
+        waterfall_line_image = canvas_context.createImageData(fft_size, 1);
+    }
     canvas_container.appendChild(new_canvas);
     canvases.push(new_canvas);
     while (canvas_container && canvas_container.clientHeight + canvas_default_height * 2 < canvases.length * canvas_default_height) {
@@ -1354,8 +1398,14 @@ function init_canvas_container() {
 }
 
 function shift_canvases() {
-    canvases.forEach(function (p) {
-        p.style.transform = 'translate(0, ' + (p.openwebrx_top++).toString() + 'px)';
+    // Record every row; submit transforms only once per browser display frame.
+    canvases.forEach(function (p) { p.openwebrx_top++; });
+    if (waterfall_shift_raf !== null) return;
+    waterfall_shift_raf = requestAnimationFrame(function () {
+        waterfall_shift_raf = null;
+        canvases.forEach(function (p) {
+            p.style.transform = 'translate(0, ' + (p.openwebrx_top - 1).toString() + 'px)';
+        });
     });
 }
 
@@ -1384,11 +1434,29 @@ function waterfall_add(data) {
     // measure waterfall min/max levels, if necessary
     Waterfall.measureRange(data);
 
+    if (waterfallRenderer === 'webgl' && !gpuWaterfallFailed) {
+        try {
+            if (!gpuWaterfall) {
+                gpuWaterfall = new GpuWaterfall(canvas_container, fft_size, function() {
+                    gpuWaterfallFailed = true;
+                    waterfall_clear();
+                    $('#openwebrx-renderer-status').text('Canvas fallback: GPU context lost');
+                });
+                $('#openwebrx-renderer-status').text('WebGL2');
+            }
+            gpuWaterfall.add(data, Waterfall.colors, Waterfall.levels.min, Waterfall.levels.max);
+            return;
+        } catch (e) {
+            gpuWaterfallFailed = true;
+            waterfall_clear();
+            $('#openwebrx-renderer-status').text('Canvas fallback: ' + e.message);
+        }
+    }
     // create new canvas if the current one is full (or there isn't one)
     if (canvas_actual_line <= 0) add_canvas();
 
     // add line to waterfall image
-    var oneline_image = canvas_context.createImageData(w, 1);
+    var oneline_image = waterfall_line_image;
     Waterfall.drawLine(oneline_image.data, data);
 
     // draw image
@@ -1397,6 +1465,13 @@ function waterfall_add(data) {
 }
 
 function waterfall_clear() {
+    if (gpuWaterfall) {
+        gpuWaterfall.close();
+        gpuWaterfall = null;
+    }
+    if (waterfall_shift_raf !== null) cancelAnimationFrame(waterfall_shift_raf);
+    waterfall_shift_raf = null;
+    waterfall_line_image = null;
     //delete all canvases
     while (canvases.length) {
         var x = canvases.shift();
@@ -1406,6 +1481,7 @@ function waterfall_clear() {
 }
 
 function openwebrx_resize() {
+    if (gpuWaterfall && gpuWaterfall.height !== Math.max(1, Math.ceil(canvas_container.clientHeight))) waterfall_clear();
     resize_canvases();
     resize_scale();
 }
@@ -1625,7 +1701,7 @@ function initSpectrum() {
     canvas.addEventListener("touchstart", process_touch, false);
 
     // Create spectrum display
-    spectrum = new Spectrum(canvas, 150);
+    spectrum = new Spectrum(canvas, 1000 / 60);
 }
 
 /*

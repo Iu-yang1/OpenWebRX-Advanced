@@ -1,0 +1,57 @@
+name: P1 recorded digital voice and radiosonde replay
+on:
+  push:
+    branches: [feature/p0-p2-receiver]
+    paths: ['ci/station-acceptance/voice_sonde_replay.py', '.github/workflows/voice-sonde-replay.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {mode: dmr, group: voice}
+          - {mode: dstar, group: voice}
+          - {mode: ysf, group: voice}
+          - {mode: rs41, group: sonde}
+          - {mode: dfm, group: sonde}
+    steps:
+      - run: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates git python3 python3-numpy python3-scipy
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: '49215303782'
+          github-token: ${{ github.token }}
+          name: csdr-core-hotfix-resolute-amd64
+          path: core
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: '49215303839'
+          github-token: ${{ github.token }}
+          name: resolute-amd64-${{ matrix.group }}
+          path: decoders
+      - name: Install verified native packages
+        shell: bash
+        run: |
+          printf '#!/bin/sh\nexit 101\n' >/usr/sbin/policy-rc.d
+          chmod +x /usr/sbin/policy-rc.d
+          (cd core && sha256sum -c SHA256SUMS)
+          (cd decoders && sha256sum -c SHA256SUMS)
+          apt-get install -y --no-install-recommends ./core/libcsdr0_*.deb ./core/python3-csdr_*.deb
+          if [ "${{ matrix.group }}" = voice ]; then
+            apt-get install -y --no-install-recommends ./decoders/codecserver_*.deb ./decoders/libcodecserver_*.deb ./decoders/libdigiham0_*.deb ./decoders/python3-digiham_*.deb ./decoders/libmbe-neo2_*.deb ./decoders/codecserver-driver-softmbe-neo_*.deb
+          else
+            apt-get install -y --no-install-recommends ./decoders/sonde-decoders_*.deb
+          fi
+      - run: PYTHONPATH="$PWD" /usr/bin/python3 ci/station-acceptance/voice_sonde_replay.py ${{ matrix.mode }} report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: replay-${{ matrix.mode }}
+          path: report.json

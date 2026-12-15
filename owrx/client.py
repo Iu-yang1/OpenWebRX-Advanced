@@ -78,7 +78,7 @@ class ClientRegistry(object):
                 del self.chat[client]
             self.clients.remove(client)
         except ValueError:
-            pass
+            return
         self.broadcast()
         self.reportClient(client, { "state":"Disconnected" })
 

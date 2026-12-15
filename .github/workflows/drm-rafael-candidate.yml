@@ -1,0 +1,49 @@
+name: Rafael DRM candidate (isolated)
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/p0-p2-receiver]
+    paths:
+      - 'ci/drm-candidate/**'
+      - '.github/workflows/drm-rafael-candidate.yml'
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install candidate build dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl git python3 build-essential cmake pkg-config qt5-qmake qtbase5-dev libfftw3-dev zlib1g-dev libpcap-dev libpulse-dev libsndfile1-dev libhamlib-dev libopus-dev libspeexdsp-dev libspeex-dev libsamplerate0-dev libfaad-dev libgps-dev
+      - name: Validate local activation and rollback logic
+        run: python3 -m unittest discover -s ci/drm-candidate -p 'test_*.py' -v
+      - name: Build Rafael core with minimal OpenWebRX adapter and run upstream codec tests
+        run: python3 ci/drm-candidate/build.py candidate-work --jobs 2
+      - name: Obtain real public DRM xHE-AAC capture
+        shell: bash
+        run: |
+          mkdir -p fixtures
+          curl --fail --location --retry 2 --max-time 90 -o fixtures/FMGold_xHE_ModeB_9khz.flac 'https://downloads.sourceforge.net/project/drm/samples/DRM%20sample%20recordings/FMGold_xHE_ModeB_9khz.flac'
+          python3 -c 'from pathlib import Path; p=Path("fixtures/FMGold_xHE_ModeB_9khz.flac"); assert p.open("rb").read(4)==b"fLaC" and p.stat().st_size>1000000'
+          sha256sum fixtures/FMGold_xHE_ModeB_9khz.flac
+      - name: Verify anonymous IQ pipe, status JSON, and actual xHE-AAC audio
+        run: python3 ci/drm-candidate/acceptance.py candidate-work/build/dream fixtures/FMGold_xHE_ModeB_9khz.flac candidate-report
+      - name: Verify exact locally compiled candidate
+        run: python3 ci/drm-candidate/activate.py verify candidate-work candidate-report
+      - name: Upload reports only (upstream FDK binary redistribution caveat)
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rafael-drm-candidate-evidence
+          path: |
+            candidate-work/openwebrx-port.diff
+            candidate-work/build-report.json
+            candidate-work/upstream-xhe-tests.log
+            candidate-report/*.json
+            candidate-report/*.log
+          if-no-files-found: warn
+          retention-days: 30

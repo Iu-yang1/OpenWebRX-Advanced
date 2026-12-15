@@ -1,0 +1,361 @@
+{
+  "schema": 1,
+  "target": {
+    "distribution": "ubuntu",
+    "version": "26.04",
+    "architecture": "amd64",
+    "python": "3.14",
+    "csdr": "0.18.45"
+  },
+  "core": [
+    [
+      "csdr",
+      "luarvique/csdr",
+      "2684a5cc3301edb17d5f0f38fc0be52653494167"
+    ],
+    [
+      "pycsdr",
+      "luarvique/pycsdr",
+      "8a0b78c67309bbeb9319ea2dc3f7726df052be78"
+    ]
+  ],
+  "groups": {
+    "dream": [
+      [
+        "dream",
+        "wwek/dream",
+        "fddf0cc69d0085d864d35e43e761de76104cfb17"
+      ]
+    ],
+    "dab": [
+      [
+        "csdr-eti",
+        "luarvique/csdr-eti",
+        "a52651366276c382fbe87131d44c37642de65e7f"
+      ],
+      [
+        "pycsdr-eti",
+        "luarvique/pycsdr-eti",
+        "0bd15e1af1f8f232a2c8e9c4b623e146066113bb"
+      ]
+    ],
+    "voice": [
+      [
+        "codecserver",
+        "jketterl/codecserver",
+        "8caf36aab936c5587fa404572b2c59c6ab7d4339"
+      ],
+      [
+        "digiham",
+        "luarvique/digiham",
+        "beec78229edb8e049f8b82729498def952b79cc1"
+      ],
+      [
+        "pydigiham",
+        "luarvique/pydigiham",
+        "9ab0f239130d3f0aea5ac15d4b209ed7db2b88be"
+      ],
+      [
+        "mbelib-neo",
+        "arancormonk/mbelib-neo",
+        "6138cce7091d90e4be9e889ac166006265d3e8fb"
+      ],
+      [
+        "softmbe-neo",
+        "0xAF/codecserver-softmbe",
+        "36be8c05592369fb33390663d71733123a6938db"
+      ]
+    ],
+    "skimmer": [
+      [
+        "csdr-skimmer",
+        "luarvique/csdr-skimmer",
+        "b1dc9e3d573bfe05c2532bb45f69d2d3c7d9b51e"
+      ]
+    ],
+    "hd-radio": [
+      [
+        "nrsc5",
+        "luarvique/nrsc5",
+        "7a458e4fdc88022bc620d298152a30490d5376ee"
+      ]
+    ],
+    "aviation": [
+      [
+        "libacars",
+        "luarvique/libacars",
+        "392ab0e5913d973f37e4bacfedb2c2e6921ae3fd"
+      ],
+      [
+        "acarsdec",
+        "luarvique/acarsdec",
+        "dfd62e2c1a3c12866c9bb5d8c51437a5589dbb9d"
+      ],
+      [
+        "dumpvdl2",
+        "luarvique/dumpvdl2",
+        "5843a3aa7532eeb69e30ecd4c8fbd16d8834604d"
+      ],
+      [
+        "dumphfdl",
+        "luarvique/dumphfdl",
+        "17e40b29db13031167d56278bd3ec51fdc3639ec"
+      ]
+    ],
+    "uat": [
+      [
+        "dump978",
+        "luarvique/dump978",
+        "c987379b2f9fbf564bdf6fdd847594a68b684130"
+      ]
+    ],
+    "data": [
+      [
+        "multimon-ng",
+        "luarvique/multimon-ng",
+        "b5a9515a91c0163314566e486458ff9900f3e59b"
+      ],
+      [
+        "js8py",
+        "jketterl/js8py",
+        "830dee8022b2dd6cca76d48ffa25f22402651b4e"
+      ]
+    ],
+    "rds": [
+      [
+        "redsea",
+        "windytan/redsea",
+        "b16943e17f6b954c87a70a35307691fc1bf5b735"
+      ]
+    ],
+    "aprs": [
+      [
+        "aprs-symbols",
+        "jketterl/aprs-symbols-debian",
+        "ef2289eb7f22b9338d026f5f84bbfbe5b33055a8"
+      ]
+    ],
+    "m17": [
+      [
+        "m17",
+        "jketterl/m17-cxx-demod",
+        "ca5103bc5fde7d4e79ef8ba2b0494223df480285"
+      ]
+    ],
+    "msk144": [
+      [
+        "msk144decoder",
+        "openwebrx/msk144decoder-debian",
+        "6a1d3fca2c2ec7c81d70e2367750fd5c67793b29"
+      ]
+    ],
+    "adsb": [
+      [
+        "dump1090",
+        "openwebrx/dump1090-debian",
+        "fd95624e8a0b14f2d62081e4fd52b43cb83f161f"
+      ]
+    ],
+    "rade": [
+      [
+        "rade",
+        "peterbmarks/radae_decoder",
+        "869759b72e7bb649b8846850ea87ac6b0b6085c0"
+      ]
+    ],
+    "sonde": [
+      [
+        "sonde-decoders",
+        "projecthorus/radiosonde_auto_rx",
+        "99a617a5e1ab39c56bbb6d5544afa4f1f6c0340b"
+      ]
+    ],
+    "lora": [
+      [
+        "dxlaprs-lora",
+        "oe5hpm/dxlAPRS",
+        "10bec72314d8fbefc3316054bf737e0bfc06e3fa"
+      ]
+    ],
+    "tetra": [],
+    "freedv": [
+      [
+        "openwebrx-freedv-rx",
+        "drowe67/codec2",
+        "06d4c11e699b0351765f10398abb4f663a984f36"
+      ]
+    ]
+  },
+  "needsCore": [
+    "dab",
+    "voice",
+    "skimmer"
+  ],
+  "features": {
+    "drm": "dream",
+    "dream-2-2": "dream",
+    "dab": "dab",
+    "hdradio": "hd-radio",
+    "digital_voice_digiham": "voice",
+    "pocsag": "voice",
+    "skimmer": "skimmer",
+    "hfdl": "aviation",
+    "vdl2": "aviation",
+    "acars": "aviation",
+    "uat": "uat",
+    "page": "data",
+    "selcall": "data",
+    "eas": "data",
+    "js8call": "data",
+    "rds": "rds",
+    "wsjt-x": "system",
+    "wsjt-x-2-3": "system",
+    "wsjt-x-2-4": "system",
+    "ism": "system",
+    "png": "system",
+    "mqtt": "system",
+    "rigcontrol": "system",
+    "mp3": "system",
+    "packet": "system+aprs",
+    "adsb": "adsb",
+    "digital_voice_freedv": "freedv",
+    "digital_voice_rade": "rade",
+    "digital_voice_m17": "m17",
+    "msk144": "msk144",
+    "tetra": "tetra",
+    "wxsat": "system",
+    "sonde": "sonde",
+    "lora": "lora",
+    "meshtastic": "lora+system",
+    "speech": "external"
+  },
+  "systemPackages": [
+    "dablin",
+    "wsjtx",
+    "direwolf",
+    "rtl-433",
+    "imagemagick",
+    "python3-paho-mqtt",
+    "libhamlib-utils",
+    "lame",
+    "codec2",
+    "python3-meshtastic",
+    "python3-pycryptodome"
+  ],
+  "pending": {
+    "speech": "external Whisper server"
+  },
+  "bundlePackages": {
+    "dream": [
+      "dream"
+    ],
+    "dab": [
+      "libcsdr-eti0",
+      "python3-csdr-eti"
+    ],
+    "voice": [
+      "codecserver",
+      "codecserver-driver-ambe3k",
+      "libcodecserver",
+      "digiham",
+      "libdigiham0",
+      "python3-digiham",
+      "libmbe-neo2",
+      "codecserver-driver-softmbe-neo"
+    ],
+    "skimmer": [
+      "csdr-skimmer"
+    ],
+    "hd-radio": [
+      "nrsc5"
+    ],
+    "aviation": [
+      "libacars2",
+      "acarsdec",
+      "dumpvdl2",
+      "dumphfdl"
+    ],
+    "uat": [
+      "dump978-fa-minimal"
+    ],
+    "data": [
+      "multimon-ng",
+      "python3-js8py",
+      "openwebrx-js8-decoder"
+    ],
+    "rds": [
+      "redsea"
+    ],
+    "aprs": [
+      "aprs-symbols"
+    ],
+    "m17": [
+      "m17-demod"
+    ],
+    "msk144": [
+      "msk144decoder"
+    ],
+    "adsb": [
+      "dump1090-fa-minimal"
+    ],
+    "rade": [
+      "webrx-rade-decode"
+    ],
+    "sonde": [
+      "sonde-decoders"
+    ],
+    "lora": [
+      "dxlaprs-lora"
+    ],
+    "tetra": [
+      "dxlaprs-tetra"
+    ],
+    "freedv": [
+      "openwebrx-freedv-rx"
+    ],
+    "core-hotfix": [
+      "libcsdr0",
+      "python3-csdr",
+      "csdr",
+      "nmux",
+      "libcsdr-dev",
+      "openwebrx-dsp-native",
+      "openwebrx-deepfilternet"
+    ],
+    "satdump": [
+      "satdump",
+      "satdump-data"
+    ]
+  },
+  "upstreamBinaryPackages": {
+    "tetra": [
+      {
+        "package": "dxlaprs-tetra",
+        "version": "1.0.20260612",
+        "architecture": "amd64",
+        "file": "dxlaprs-tetra_1.0.20260612_amd64.deb",
+        "url": "https://raw.githubusercontent.com/luarvique/ppa/f19b4319325d784ba169842bdfce6c0ac4b56770/noble/amd64/dxlaprs-tetra_1.0.20260612_amd64.deb",
+        "sha256": "30cf4cddcc3e54fd2de0bfe92a86068b2e3d5a80026efa433908b90a8262f35b",
+        "sourceHomepage": "http://oe5dxl.hamspirit.at:8025/aprs/c/",
+        "note": "Original official OpenWebRX+ package, not a Resolute source build. Verify ABI and stream. Matching source and redistribution review before release."
+      }
+    ]
+  },
+  "dspNativeSources": [
+    [
+      "rnnoise",
+      "xiph/rnnoise",
+      "cdf196b1e9de2f8ff1003328ebf9a4316477429d"
+    ],
+    [
+      "soapy-gain",
+      "luarvique/owrx_connector",
+      "5b014234cf0f1f49b01ec85f8b29d04c471d28ac"
+    ]
+  ],
+  "deepfilterNativeSource": [
+    "deepfilternet",
+    "Rikorose/DeepFilterNet",
+    "978576aa8400552a4ce9730838c635aa30db5e61"
+  ]
+}

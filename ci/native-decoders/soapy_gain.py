@@ -1,0 +1,103 @@
+"""Patch only the pinned private Soapy connector; keep system connectors untouched."""
+from pathlib import Path
+from csdr_exec import replace
+
+
+def port(source):
+    header = source / "include/owrx/connector.hpp"
+    replace(header, "            virtual void applyChange(std::string key, std::string value);",
+            """            virtual void applyChange(std::string key, std::string value);
+            virtual std::string queryGainState() { return "{\\"supported\\":false}"; }""")
+    control = source / "src/lib/control_connection.cpp"
+    replace(control, "#include <iostream>", "#include <iostream>\n#include <unistd.h>\n#include <cerrno>")
+    replace(control, "        uint8_t buf[256];", "        uint8_t buf[256];\n        std::string message;")
+    replace(control, "                std::string message = std::string(reinterpret_cast<char const*>(&buf), read_bytes);",
+            """                message.append(reinterpret_cast<char const*>(&buf), read_bytes);
+                if (message.size() > 65536) break;""")
+    replace(control, "                    connector->applyChange(key, value);", """                    if (key == "gain_query") {
+                        std::string reply = value + ":" + connector->queryGainState() + "\\n";
+                        size_t offset = 0;
+                        while (offset < reply.size()) {
+                            ssize_t sent = send(control_sock, reply.data()+offset, reply.size()-offset, MSG_NOSIGNAL);
+                            if (sent < 0 && errno == EINTR) continue;
+                            if (sent <= 0) { run = false; break; }
+                            offset += sent;
+                        }
+                    } else {
+                        connector->applyChange(key, value);
+                    }""")
+    replace(control, '        std::cout << "control connection ended" << std::endl;',
+            '        close(control_sock);\n        std::cout << "control connection ended" << std::endl;')
+    header = source / "src/app/soapy_connector.hpp"
+    replace(header, "        virtual void applyChange(std::string key, std::string value) override;",
+            """        virtual void applyChange(std::string key, std::string value) override;
+        std::string queryGainState() override;""")
+    cpp = source / "src/app/soapy_connector.cpp"
+    replace(cpp, "#include <vector>", "#include <vector>\n#include <nlohmann/json.hpp>")
+    anchor = "void SoapyConnector::applyChange(std::string key, std::string value) {"
+    replace(cpp, anchor, """std::string SoapyConnector::queryGainState() {
+    std::lock_guard<std::mutex> lock(devMutex);
+    using nlohmann::json;
+    json result = {{"supported", false}};
+    if (dev == nullptr) return result.dump();
+    try {
+        result["hardware"] = dev->getHardwareKey();
+        result["frequency"] = dev->getFrequency(SOAPY_SDR_RX, channel);
+        result["agc_supported"] = dev->hasGainMode(SOAPY_SDR_RX, channel);
+        if (result["agc_supported"] == true)
+            result["agc"] = dev->getGainMode(SOAPY_SDR_RX, channel);
+        result["gains"] = json::object();
+        for (const auto &name : dev->listGains(SOAPY_SDR_RX, channel)) {
+            auto range = dev->getGainRange(SOAPY_SDR_RX, channel, name);
+            result["gains"][name] = {{"value", dev->getGain(SOAPY_SDR_RX, channel, name)},
+                                     {"min", range.minimum()}, {"max", range.maximum()}, {"step", range.step()}};
+        }
+        result["settings"] = json::object();
+        for (const auto &setting : dev->getSettingInfo()) {
+            if (setting.key != "rfgain_sel" && setting.key != "agc_setpoint") continue;
+            try {
+                result["settings"][setting.key] = {{"value", dev->readSetting(setting.key)},
+                    {"min", setting.range.minimum()}, {"max", setting.range.maximum()}, {"options", setting.options}};
+            } catch (const std::exception& e) {
+                result["settings"][setting.key] = {{"error", e.what()}};
+            }
+        }
+        result["supported"] = true;
+    } catch (const std::exception& e) {
+        result["error"] = e.what();
+    }
+    return result.dump();
+}
+
+""" + anchor)
+    replace(cpp, '    if (key == "antenna") {\n        antenna = value;',
+            """    if (key == "rfgr") {
+        std::lock_guard<std::mutex> lock(devMutex);
+        try {
+            if (dev != nullptr) dev->setGain(SOAPY_SDR_RX, channel, "RFGR", std::stod(value));
+        } catch (const std::exception& e) {
+            std::cerr << "RFGR update failed: " << e.what() << std::endl;
+        }
+        return;
+    }
+    if (key == "antenna") {
+        antenna = value;""")
+    # Private executable, not a replacement for libowrx-connector or soapy_connector.
+    (source / "CMakeLists.txt").write_text("""cmake_minimum_required(VERSION 3.15)
+project(owrx_advanced_soapy LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 11)
+find_package(Threads REQUIRED)
+find_package(Csdr 0.18 REQUIRED)
+find_package(SoapySDR 0.5 REQUIRED)
+add_executable(soapy_connector_advanced
+    src/app/soapy_connector.cpp src/lib/connector.cpp src/lib/iq_connection.cpp
+    src/lib/rtl_tcp_connection.cpp src/lib/control_connection.cpp src/lib/gainspec.cpp)
+target_include_directories(soapy_connector_advanced PRIVATE include ${SoapySDR_INCLUDE_DIRS})
+target_compile_definitions(soapy_connector_advanced PRIVATE VERSION="0.6.5-advanced")
+target_link_libraries(soapy_connector_advanced PRIVATE Csdr::csdr++ ${SoapySDR_LIBRARIES} Threads::Threads)
+""")
+
+
+if __name__ == "__main__":
+    import sys
+    port(Path(sys.argv[1]))
