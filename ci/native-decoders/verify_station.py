@@ -14,7 +14,7 @@ def verify_packages(manifest):
                                 capture_output=True, text=True)
         fields = result.stdout.split()
         comparison = "eq" if name in ("satdump", "satdump-data") else "ge"
-        if result.returncode or len(fields) != 2 or fields[0] != "ii" or subprocess.run(
+        if result.returncode or len(fields) != 2 or fields[0] not in ("ii", "hi") or subprocess.run(
                 ["dpkg", "--compare-versions", fields[1], comparison, info["version"]]).returncode:
             errors.append(name)
         else:

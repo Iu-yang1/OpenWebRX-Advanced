@@ -1,7 +1,7 @@
 name: Receiver regression
 on:
   push:
-    branches: [master, feature/p0-p2-receiver]
+    branches: [master, feature/p0-p2-receiver, release/v1.0.0]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -71,6 +71,7 @@ jobs:
           python -m pip install --no-build-isolation ./vendor/pycsdr
       - name: Native receiver integration
         run: |
+          python -m unittest discover -s test/aprs -v
           python -m unittest discover -s integration -p 'test_native_receiver.py' -v
           OWRX_SOAK_SECONDS=120 python -m unittest discover -s integration -p 'test_decoder_soak.py' -v
   browser-webgl:

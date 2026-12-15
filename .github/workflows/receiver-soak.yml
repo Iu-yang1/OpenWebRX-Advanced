@@ -1,7 +1,7 @@
 name: P2 whole receiver multi-client soak
 on:
   push:
-    branches: [feature/p0-p2-receiver]
+    branches: [feature/p0-p2-receiver, release/v1.0.0]
     paths: ['.github/workflows/receiver-soak.yml', 'ci/station-acceptance/receiver_soak.py', 'owrx/websocket.py', 'owrx/connection.py', 'owrx/dsp.py', 'owrx/property/**', 'ci/native-decoders/csdr_exec.py', 'ci/native-decoders/pycsdr_lifetime.py', 'ci/native-decoders/build.py', 'csdr/chain/**', 'csdr/module/**', 'owrx/advanced_dsp.py', 'ci/native-decoders/agc_native.py', 'ci/native-decoders/deepfilter_native.py', 'native/dsp/**']
   workflow_dispatch:
     inputs:

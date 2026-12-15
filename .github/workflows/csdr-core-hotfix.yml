@@ -2,7 +2,7 @@ name: CSDR core hotfix packages
 on:
   workflow_dispatch:
   push:
-    branches: [feature/p0-p2-receiver]
+    branches: [feature/p0-p2-receiver, release/v1.0.0]
     paths:
       - 'ci/native-decoders/csdr_exec.py'
       - 'ci/native-decoders/pycsdr_lifetime.py'

@@ -1,0 +1,192 @@
+name: Publish v1.0.0 after exact-commit acceptance
+on:
+  push:
+    branches: [release/v1.0.0]
+    paths:
+      - '.github/workflows/publish-v1.0.0.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+concurrency:
+  group: publish-v1.0.0
+  cancel-in-progress: false
+jobs:
+  gate:
+    if: github.repository == 'Iu-yang1/OpenWebRX-Advanced' && github.ref == 'refs/heads/release/v1.0.0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 210
+    outputs:
+      bundle_run: ${{ steps.accept.outputs.bundle_run }}
+      bundle_id: ${{ steps.accept.outputs.bundle_id }}
+      core_run: ${{ steps.accept.outputs.core_run }}
+      pr_number: ${{ steps.accept.outputs.pr_number }}
+    steps:
+      - name: Require all current-commit push and PR acceptance runs
+        id: accept
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA: ${{ github.sha }}
+          EXPECTED_BASE: 'd7882cc845d7d33830d3d7a9c963fe7fe3e269f8'
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess, time
+          repo = os.environ["GITHUB_REPOSITORY"]
+          sha = os.environ["EXPECTED_SHA"]
+          base = os.environ["EXPECTED_BASE"]
+          def api(endpoint):
+              return json.loads(subprocess.check_output(["gh","api",f"repos/{repo}/{endpoint}"],text=True))
+          required = {
+              ("Receiver regression","push"),
+              ("Receiver regression","pull_request"),
+              ("CSDR core hotfix packages","push"),
+              ("P2 native DSP architecture and speech replay","push"),
+              ("P2 native DSP architecture and speech replay","pull_request"),
+              ("Native decoder packages (Ubuntu 26.04)","push"),
+              ("Native decoder packages (Ubuntu 26.04)","pull_request"),
+              ("P2 whole receiver multi-client soak","push"),
+              ("P1 satellite recorded signal replay","push"),
+              ("Test6 station migration and recorded-signal acceptance","push"),
+              ("Debian station test package","push"),
+              ("P2 aislop differential quality","push"),
+          }
+          deadline = time.monotonic()+195*60
+          while time.monotonic()<deadline:
+              prs = api("pulls?state=open&head=Iu-yang1%3Arelease%2Fv1.0.0&base=master")
+              if not prs:
+                  print("Waiting for the release PR to be opened", flush=True)
+                  time.sleep(30)
+                  continue
+              assert len(prs)==1, "Unexpected release PR count"
+              pr = prs[0]
+              assert not pr["draft"] and pr["head"]["sha"]==sha and pr["base"]["sha"]==base, "PR draft/head/base changed; do not publish an untested revision"
+              runs = api(f"actions/runs?head_sha={sha}&per_page=100")["workflow_runs"]
+              latest = {}
+              for run in runs:
+                  key = (run["name"],run["event"])
+                  if key in required and (key not in latest or run["id"]>latest[key]["id"]):
+                      latest[key] = run
+              failed = [(key,run["id"],run["conclusion"]) for key,run in latest.items()
+                        if run["status"]=="completed" and run["conclusion"]!="success"]
+              if failed:
+                  raise SystemExit(f"Acceptance failed; no merge or release: {failed}")
+              done = {key for key,run in latest.items() if run["status"]=="completed" and run["conclusion"]=="success"}
+              print(f"{len(done)}/{len(required)} required runs passed; pending {sorted(required-done)}",flush=True)
+              if done==required:
+                  break
+              time.sleep(60)
+          else:
+              raise SystemExit("Exact-commit acceptance timed out; no release")
+          bundle = latest[("Native decoder packages (Ubuntu 26.04)","push")]["id"]
+          core = latest[("CSDR core hotfix packages","push")]["id"]
+          jobs = api(f"actions/runs/{bundle}/jobs?per_page=100")["jobs"]
+          assert all(any(j["name"]==f"station-migration ({name})" and j["conclusion"]=="success" for j in jobs) for name in ("test5", "test7.4"))
+          soak = latest[("P2 whole receiver multi-client soak","push")]["id"]
+          jobs = api(f"actions/runs/{soak}/jobs?per_page=100")["jobs"]
+          assert all(any(j["name"]==f"soak ({n})" and j["conclusion"]=="success" for j in jobs) for n in (600,3600))
+          artifacts = api(f"actions/runs/{bundle}/artifacts?per_page=100")["artifacts"]
+          matches = [a for a in artifacts if a["name"]=="openwebrx-advanced-v1.0.0-resolute-amd64-full" and not a["expired"]]
+          assert len(matches)==1, "Missing exact-run full station artifact"
+          with open(os.environ["GITHUB_OUTPUT"],"a") as out:
+              print(f"bundle_run={bundle}\nbundle_id={matches[0]['id']}\ncore_run={core}\npr_number={pr['number']}",file=out)
+          PY
+  publish:
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      actions: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ needs.gate.outputs.bundle_run }}
+          github-token: ${{ github.token }}
+          name: openwebrx-advanced-v1.0.0-resolute-amd64-full
+          path: verified-bundle
+      - name: Verify exact installation artifact and prepare public application asset
+        run: |
+          set -euo pipefail
+          mkdir station release-assets
+          tar -xzf verified-bundle/openwebrx-advanced-v1.0.0-resolute-amd64.tar.gz -C station
+          (cd station && sha256sum -c SHA256SUMS)
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          import shutil
+          m=json.loads(Path("station/manifest.json").read_text())
+          assert m["complete"] and m["packages"]["openwebrx"]["version"]=="1.2.133+advanced.v1.0.0"
+          assert m["packages"]["openwebrx-deepfilternet"]["version"]=="0.5.6+advanced.resolute1"
+          # The complete station artifact contains components still marked for
+          # redistribution review. Do not duplicate those binaries as public
+          # Release attachments; retain the validated Actions artifact link.
+          shutil.copy2(Path("station")/m["packages"]["openwebrx"]["file"],"release-assets")
+          shutil.copy2("station/manifest.json","release-assets")
+          PY
+          (cd verified-bundle && sha256sum *.tar.gz) > release-assets/full-bundle-SHA256SUMS
+          (cd release-assets && sha256sum *.deb manifest.json full-bundle-SHA256SUMS > SHA256SUMS)
+      - name: Merge exact tested PR and create versioned GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA: ${{ github.sha }}
+          EXPECTED_BASE: 'd7882cc845d7d33830d3d7a9c963fe7fe3e269f8'
+          BUNDLE_RUN: ${{ needs.gate.outputs.bundle_run }}
+          BUNDLE_ID: ${{ needs.gate.outputs.bundle_id }}
+          CORE_RUN: ${{ needs.gate.outputs.core_run }}
+          PR_NUMBER: ${{ needs.gate.outputs.pr_number }}
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          tag=v1.0.0
+          if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite"
+            exit 1
+          fi
+          if gh api "repos/$repo/git/ref/tags/$tag" >/dev/null 2>&1; then
+            echo "Tag already exists; refusing to overwrite"
+            exit 1
+          fi
+          gh api "repos/$repo/pulls/$PR_NUMBER" > pr.json
+          jq -e --arg h "$EXPECTED_SHA" '.head.sha==$h and .draft==false' pr.json
+          if jq -e '.merged == true' pr.json >/dev/null; then
+            merge_sha="$(jq -r .merge_commit_sha pr.json)"
+          else
+            jq -e --arg b "$EXPECTED_BASE" '.state=="open" and .base.sha==$b' pr.json
+            gh api --method PUT "repos/$repo/pulls/$PR_NUMBER/merge" -f sha="$EXPECTED_SHA" -f merge_method=merge -f commit_title="Release OpenWebRX-Advanced v1.0.0" > merge.json
+            jq -e '.merged == true' merge.json
+            merge_sha="$(jq -r .sha merge.json)"
+          fi
+          test "$(gh api "repos/$repo/git/commits/$merge_sha" --jq .tree.sha)" = "$(gh api "repos/$repo/git/commits/$EXPECTED_SHA" --jq .tree.sha)"
+          cat > release-notes.md <<EOF
+          # OpenWebRX-Advanced v1.0.0
+
+          First official OpenWebRX-Advanced release, following Test 7.4 and the field-verified sidebar hotfix.
+          Tested source: \`$EXPECTED_SHA\`. Merge: \`$merge_sha\`.
+
+          - P0: SDRplay driver-reported gain/AGC, native AGC custom timing, gain readback.
+          - P1: Modular IF/IQ and AF DSP, spectral/adaptive NR, NB, ANF, APF, SAM.
+          - P2: RNNoise and native DeepFilterNet3, AVX2/NEON IQ correction, diagnostics.
+          - Ubuntu 26.04 amd64 migration including the SatDump paired downgrade and existing station configuration preservation.
+          - Merge PR #3 (scrollable sidebar, collapse-all, contextual help) and upstream APRS UTC timestamp fix through 7f7a62f.
+          - Preserve installed held packages satisfying bundle versions; verify Test5 and Test7.4 upgrades, including synthetic held JS8Py 0.2.0 metadata.
+          - Acceptance: exact-commit regression, native build, two architectures, recorded replay, both package migrations, 600/3600-second multi-client soak and aislop passed.
+          - README: English and Chinese feature, installation and acceptance documentation.
+
+          ## Installation
+          Full verified station bundle: https://github.com/$repo/actions/runs/$BUNDLE_RUN/artifacts/$BUNDLE_ID
+          Native core build and source reports: https://github.com/$repo/actions/runs/$CORE_RUN
+          Full bundle download may require GitHub login. Verify its checksum against full-bundle-SHA256SUMS; unpack and run the included install.sh.
+          The attached application DEB alone is not the full upgrade.
+          Full bundle remains an Actions artifact because its existing TETRA / softmbe redistribution review is not closed. No duplicate public binary attachment for those components.
+
+          RSP1 field feedback confirmed the eight sidebar/DSP checks on Test7.4 with PR #3; the new release package still needs field upgrade verification. Real RF coverage is protocol-dependent. DeepFilterNet and RNNoise are optional listening-audio processing, not digital decoder input.
+          EOF post-roll in the legacy Meteor offline regression does not establish a general SatDump EOF fix.
+          EOF
+          gh release create "$tag" --repo "$repo" --target "$merge_sha" --title "OpenWebRX-Advanced v1.0.0" --latest --notes-file release-notes.md release-assets/*
+          gh release view "$tag" --repo "$repo" --json url,tagName,isPrerelease,assets

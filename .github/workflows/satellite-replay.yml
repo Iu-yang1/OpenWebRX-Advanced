@@ -1,7 +1,7 @@
 name: P1 satellite recorded signal replay
 on:
   push:
-    branches: [feature/p0-p2-receiver]
+    branches: [feature/p0-p2-receiver, release/v1.0.0]
     paths:
       - '.github/workflows/satellite-replay.yml'
       - 'ci/station-acceptance/satellite_replay.py'
