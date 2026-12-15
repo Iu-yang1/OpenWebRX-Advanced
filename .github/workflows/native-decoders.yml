@@ -4,6 +4,7 @@ on:
   push:
     branches: [feature/p0-p2-receiver, master, release/v1.0.0]
     paths:
+      - '.github/workflows/publish-v1.0.0.yml'
       - 'ci/native-decoders/**'
       - 'native/dsp/**'
       - '.github/workflows/native-decoders.yml'
@@ -14,6 +15,7 @@ on:
       - 'csdr/module/satellite.py'
   pull_request:
     paths:
+      - '.github/workflows/publish-v1.0.0.yml'
       - 'ci/native-decoders/**'
       - 'native/dsp/**'
       - '.github/workflows/native-decoders.yml'

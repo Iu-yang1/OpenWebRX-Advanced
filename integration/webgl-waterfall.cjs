@@ -146,12 +146,12 @@ const path = require('node:path');
             panel.style.transform='none';
             document.getElementById('openwebrx-panel-plugins').innerHTML='<button id="test-plugin-button">Plugin</button>';
             document.getElementById('openwebrx-section-settings').insertAdjacentHTML('beforebegin','<div id="test-plugin-section" class="openwebrx-section-divider" onclick="UI.toggleSection(this)">▾ Plugin</div><div class="openwebrx-section"><button id="test-plugin-control">Control</button></div>');
-            UI.initReceiverPanelLayout();
+            window.UI.initReceiverPanelLayout();
         });
         for (const viewport of [{width:1280,height:720},{width:900,height:430},{width:390,height:700}]) {
             await page.setViewportSize(viewport);
             await page.evaluate(()=>{
-                document.querySelectorAll('#openwebrx-receiver-scroll > .openwebrx-section-divider').forEach(el=>UI.toggleSection(el,true));
+                document.querySelectorAll('#openwebrx-receiver-scroll > .openwebrx-section-divider').forEach(el=>window.UI.toggleSection(el,true));
                 document.querySelector('#openwebrx-gain-controls details').open=true;
             });
             await page.waitForFunction(()=>{

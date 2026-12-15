@@ -4,6 +4,7 @@ on:
   push:
     branches: [feature/p0-p2-receiver, release/v1.0.0]
     paths:
+      - '.github/workflows/publish-v1.0.0.yml'
       - 'ci/native-decoders/csdr_exec.py'
       - 'ci/native-decoders/pycsdr_lifetime.py'
       - 'ci/native-decoders/agc_native.py'

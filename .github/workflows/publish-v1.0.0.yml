@@ -2,8 +2,6 @@ name: Publish v1.0.0 after exact-commit acceptance
 on:
   push:
     branches: [release/v1.0.0]
-    paths:
-      - '.github/workflows/publish-v1.0.0.yml'
   workflow_dispatch:
 permissions:
   contents: read

@@ -2,7 +2,7 @@ name: Test6 station migration and recorded-signal acceptance
 on:
   push:
     branches: [feature/p0-p2-receiver, release/v1.0.0]
-    paths: ['.github/workflows/station-acceptance.yml', 'ci/station-acceptance/**']
+    paths: ['.github/workflows/publish-v1.0.0.yml', '.github/workflows/station-acceptance.yml', 'ci/station-acceptance/**']
   workflow_dispatch:
     inputs:
       baseline_run:
