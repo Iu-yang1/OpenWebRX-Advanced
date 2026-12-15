@@ -132,6 +132,63 @@ const path = require('node:path');
         ]);
         assert.ok(controls.sent.some(x=>x.type==='connectionproperties'&&x.params.agc_profile==='slow'));
         console.log('Receiver gain controls visible, independent authorization, AGC restore and renderer migration passed');
+        // Full floating receiver panel: use the production markup and CSS, not
+        // just an isolated DSP section. Keep plugin buttons outside overflow.
+        const panelStart = html.indexOf('<div class="openwebrx-panel" id="openwebrx-panel-receiver"');
+        const panelEnd = html.indexOf('\n            </div>\n        </div>\n        <div id="openwebrx-error-overlay"',panelStart);
+        assert.ok(panelStart >= 0 && panelEnd > panelStart);
+        const globals = fs.readFileSync('htdocs/css/openwebrx-globals.css','utf8');
+        await page.setContent('<style>'+globals+css+'</style><div id="webrx-page-container"><div style="height:72px;flex:none"></div><div class="openwebrx-waterfall-container"><div id="openwebrx-frequency-container" style="height:95px"></div><div id="webrx-canvas-background"></div><div id="openwebrx-panels-container"><div id="openwebrx-panels-container-right">'+html.slice(panelStart,panelEnd)+'</div></div></div></div>');
+        await page.addScriptTag({content:fs.readFileSync('htdocs/lib/UI.js','utf8')});
+        await page.evaluate(()=>{
+            window.LS={save:()=>{}};
+            const panel=document.getElementById('openwebrx-panel-receiver');
+            panel.style.transform='none';
+            document.getElementById('openwebrx-panel-plugins').innerHTML='<button id="test-plugin-button">Plugin</button>';
+            document.getElementById('openwebrx-section-settings').insertAdjacentHTML('beforebegin','<div id="test-plugin-section" class="openwebrx-section-divider" onclick="UI.toggleSection(this)">▾ Plugin</div><div class="openwebrx-section"><button id="test-plugin-control">Control</button></div>');
+            UI.initReceiverPanelLayout();
+        });
+        for (const viewport of [{width:1280,height:720},{width:900,height:430},{width:390,height:700}]) {
+            await page.setViewportSize(viewport);
+            await page.evaluate(()=>{
+                document.querySelectorAll('#openwebrx-receiver-scroll > .openwebrx-section-divider').forEach(el=>UI.toggleSection(el,true));
+                document.querySelector('#openwebrx-gain-controls details').open=true;
+            });
+            await page.waitForFunction(()=>{
+                const p=document.getElementById('openwebrx-panel-receiver');
+                return p.style.getPropertyValue('--receiver-available-height')===document.getElementById('webrx-canvas-background').clientHeight+'px';
+            });
+            const layout=await page.evaluate(()=>{
+                const p=document.getElementById('openwebrx-panel-receiver').getBoundingClientRect();
+                const w=document.getElementById('webrx-canvas-background').getBoundingClientRect();
+                const scroll=document.getElementById('openwebrx-receiver-scroll');
+                const plugin=document.getElementById('test-plugin-button').getBoundingClientRect();
+                return {top:p.top,bottom:p.bottom,waterfallTop:w.top,waterfallBottom:w.bottom,
+                        scrollable:scroll.scrollHeight>scroll.clientHeight,pluginOutside:plugin.right<=p.left+1};
+            });
+            assert.ok(layout.top>=layout.waterfallTop-1 && layout.bottom<=layout.waterfallBottom+1,JSON.stringify(layout));
+            assert.equal(layout.scrollable,true);
+            assert.equal(layout.pluginOutside,true);
+            const scroll=page.locator('#openwebrx-receiver-scroll');
+            await scroll.evaluate(el=>{el.scrollTop=0;});
+            const box=await scroll.boundingBox();
+            await page.mouse.move(box.x+box.width-3,box.y+box.height/2);
+            await page.mouse.wheel(0,400);
+            await page.waitForFunction(()=>document.getElementById('openwebrx-receiver-scroll').scrollTop>0);
+            await page.locator('#test-plugin-control').scrollIntoViewIfNeeded();
+            await page.locator('#test-plugin-control').click();
+            await page.locator('#openwebrx-section-display').scrollIntoViewIfNeeded();
+            await page.locator('#openwebrx-section-display').click();
+            assert.equal(await page.locator('#openwebrx-section-display + .openwebrx-section').evaluate(el=>el.classList.contains('closed')),true);
+            await page.getByRole('button',{name:'Collapse all'}).click();
+            assert.equal(await page.locator('#openwebrx-receiver-scroll > .openwebrx-section:not(.closed)').count(),0);
+            assert.equal(await page.locator('#openwebrx-receiver-scroll').evaluate(el=>el.scrollTop),0);
+        }
+        // Frequency/spectrum strip height changes without a viewport resize.
+        await page.evaluate(()=>{document.getElementById('openwebrx-frequency-container').style.height='155px';});
+        await page.waitForFunction(()=>document.getElementById('openwebrx-panel-receiver').style.getPropertyValue('--receiver-available-height')===document.getElementById('webrx-canvas-background').clientHeight+'px');
+        assert.ok(await page.locator('#openwebrx-panel-receiver').evaluate(p=>p.getBoundingClientRect().top>=document.getElementById('webrx-canvas-background').getBoundingClientRect().top-1));
+        console.log('Receiver scroll bounds, responsive resize, collapse-all and external plugin placement passed');
         // Exercise the real menu and Demodulator DSP wire messages.
         await page.setContent('<div id="receiver"><div class="openwebrx-modes"></div><input class="openwebrx-squelch-slider"><div class="openwebrx-squelch-auto"></div></div><div id="openwebrx-panel-digimodes"></div><div id="openwebrx-panel-metadata-drm" class="openwebrx-meta-panel"></div><div id="openwebrx-panel-metadata-dab" class="openwebrx-meta-panel"></div><div id="openwebrx-panel-metadata-hdr" class="openwebrx-meta-panel"></div>');
         for(const file of ['Modes.js','Demodulator.js','DemodulatorPanel.js']) {
