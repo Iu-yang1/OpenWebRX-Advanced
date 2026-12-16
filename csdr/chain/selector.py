@@ -255,12 +255,10 @@ class Selector(Chain):
             self.remove(index)
 
     def setLowCut(self, lowCut: Union[float, None]) -> None:
-        self.bandpassCutoffs[0] = lowCut
-        self.setBandpass(*self.bandpassCutoffs)
+        self.setBandpass(lowCut, self.bandpassCutoffs[1])
 
     def setHighCut(self, highCut: Union[float, None]) -> None:
-        self.bandpassCutoffs[1] = highCut
-        self.setBandpass(*self.bandpassCutoffs)
+        self.setBandpass(self.bandpassCutoffs[0], highCut)
 
     def setPowerWriter(self, writer: Writer) -> None:
         self.powerWriter = writer

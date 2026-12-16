@@ -44,3 +44,29 @@ class ReceiveAfcTest(unittest.TestCase):
         self.assertFalse(valid_afc({**DEFAULT_AFC,"range_hz":0}))
         self.assertTrue(valid_sam({"enabled":True,"bandwidth_hz":100}))
         self.assertFalse(valid_sam({"enabled":True,"bandwidth_hz":100,"sideband":"bad"}))
+
+    def test_selector_order_reset_and_bypass(self):
+        from csdr.chain.selector import Selector
+        from pycsdr.modules import Bandpass
+        selector = Selector(48000,12000,withSquelch=False)
+        try:
+            selector.setBandpass(700,900)
+            config = {**DEFAULT_AFC,"enabled":True}
+            selector.setAfc("cw",config)
+            worker = selector.receiveAfc
+            self.assertLess(selector.indexOf(worker),selector.indexOf(lambda w:isinstance(w,Bandpass)))
+            self.assertEqual(worker.config["target_hz"],800)
+            epoch = worker.config["epoch"]
+            selector.setLowCut(600)
+            self.assertEqual(worker.config["target_hz"],750)
+            self.assertGreater(worker.config["epoch"],epoch)
+            selector.setFrequencyOffset(1000)
+            self.assertGreater(worker.config["epoch"],epoch+1)
+            selector.setAfc("usb",config)
+            self.assertIsNone(selector.receiveAfc)
+            selector.setAfc("lsb",{**config,"ssb_pilot":True})
+            self.assertEqual(selector.receiveAfc.config["target_hz"],-800)
+            selector.setAfc("ft8",config)
+            self.assertIsNone(selector.receiveAfc)
+        finally:
+            selector.stop()
