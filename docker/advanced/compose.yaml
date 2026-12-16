@@ -1,0 +1,11 @@
+services:
+  openwebrx:
+    image: ${OWRX_IMAGE:-openwebrx-advanced:candidate}
+    ports:
+      - "${OWRX_BIND:-127.0.0.1}:${OWRX_PORT:-8073}:8073"
+    volumes:
+      - station-data:/var/lib/openwebrx
+    restart: unless-stopped
+    shm_size: 256m
+volumes:
+  station-data:

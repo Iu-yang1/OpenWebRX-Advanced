@@ -1,0 +1,8 @@
+services:
+  openwebrx:
+    volumes:
+      - /dev/bus/usb:/dev/bus/usb
+    device_cgroup_rules:
+      - "c 189:* rmw"
+    group_add:
+      - "${OWRX_USB_GID:-46}"
