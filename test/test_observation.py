@@ -77,3 +77,44 @@ class SignalStreamTest(unittest.TestCase):
                        {"duration":float("nan")}):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 CaptureRequest.parse({"source_id":"sdr", **change}, 1000000)
+
+
+    def test_two_concurrent_recordings_are_independent(self):
+        class Adapter:
+            def __init__(self, payload, release):
+                self.payload = payload
+                self.release = release
+                self.opened = Event()
+            def open(self, halt):
+                self.opened.set()
+                return SignalDescriptor("if", "cf32_le", 12000, 14074000, "sdr")
+            def read(self):
+                if not self.release.wait(3):
+                    raise RuntimeError("fixture timeout")
+                return self.payload
+            def cancel(self):
+                self.release.set()
+            def close(self):
+                pass
+        request = CaptureRequest.parse({"source_id":"sdr","kind":"if","duration":0,"max_bytes":65536}, 65536)
+        with tempfile.TemporaryDirectory() as directory:
+            release = Event()
+            manager = ObservationManager(2)
+            first = Adapter(b"A"*4096, release)
+            second = Adapter(b"B"*4096, release)
+            a = manager.start(request, first, directory=directory)
+            b = manager.start(request, second, directory=directory)
+            try:
+                self.assertTrue(first.opened.wait(3))
+                self.assertTrue(second.opened.wait(3))
+                with self.assertRaises(ValueError):
+                    manager.start(request, Adapter(b"C"*4096, release), directory=directory)
+            finally:
+                release.set()
+                a.thread.join(5)
+                b.thread.join(5)
+            for job, expected in ((a, b"A"), (b, b"B")):
+                self.assertFalse(job.thread.is_alive())
+                self.assertEqual(job.status()["state"], "finished")
+                self.assertEqual(job.status()["samples"], 8192)
+                self.assertEqual((Path(directory)/(job.id+".sigmf-data")).read_bytes(), expected*65536)

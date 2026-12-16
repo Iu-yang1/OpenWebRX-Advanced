@@ -1,7 +1,7 @@
 name: Debian station test package
 on:
   push:
-    branches: [feature/p0-p2-receiver, release/v1.0.0]
+    branches: [feature/p0-p2-receiver, release/v1.0.0, feature/v1.1-spectrum-dsp]
   workflow_dispatch:
 permissions:
   contents: read

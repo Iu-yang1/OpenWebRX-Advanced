@@ -17,6 +17,10 @@ var ReceiverControls = {
     },
     mappings: {},
     learning: false,
+    hidDevices: new Map(),
+    serialPort: null,
+    serialReader: null,
+    serialPending: "",
     listActions() { return Object.entries(this.actions).map(([id,a])=>({id,label:a.label,repeat:!!a.repeat})); },
     invoke(id) {
         if (!Object.hasOwn(this.actions,id)) return false;
@@ -40,9 +44,14 @@ var ReceiverControls = {
     dispatch(event) {
         const key=this.key(event);
         if (!key) return false;
+        const handled=this.dispatchInput(key,event.repeat,event.code==="Escape");
+        if (handled) event.preventDefault();
+        return handled;
+    },
+    dispatchInput(key,repeat=false,cancel=false) {
         if (this.learning) {
             this.learning=false;
-            if (event.code!=="Escape") {
+            if (!cancel) {
                 const action=document.getElementById("receiver-control-action").value;
                 if (Object.hasOwn(this.actions,action)) {
                     this.mappings[key]=action;
@@ -50,14 +59,91 @@ var ReceiverControls = {
                 }
             }
             this.render();
-            event.preventDefault();
             return true;
         }
         const action=this.mappings[key];
         if (!Object.hasOwn(this.actions,action)) return false;
-        event.preventDefault();
-        if (!event.repeat || this.actions[action].repeat) this.invoke(action);
+        if (!repeat || this.actions[action].repeat) this.invoke(action);
         return true;
+    },
+    deviceStatus(message) {
+        document.getElementById("receiver-control-device-status").textContent=message;
+    },
+    hidKey(device,reportId,data) {
+        const hex=Array.from(new Uint8Array(data.buffer,data.byteOffset,data.byteLength),
+            value=>value.toString(16).padStart(2,"0")).join("");
+        return "hid:"+device.vendorId+":"+device.productId+":"+reportId+":"+hex;
+    },
+    async connectHid() {
+        if (!navigator.hid) { this.deviceStatus("WebHID unavailable; use HTTPS and a supported browser."); return; }
+        try {
+            const devices=await navigator.hid.requestDevice({filters:[]});
+            for (const device of devices) {
+                if (this.hidDevices.has(device)) continue;
+                if (!device.opened) await device.open();
+                const previous=new Map();
+                const listener=event=>{
+                    const key=this.hidKey(device,event.reportId,event.data);
+                    const repeat=previous.get(event.reportId)===key;
+                    previous.set(event.reportId,key);
+                    this.dispatchInput(key,repeat);
+                };
+                device.addEventListener("inputreport",listener);
+                this.hidDevices.set(device,listener);
+            }
+            this.deviceStatus(this.hidDevices.size+" WebHID device(s) connected");
+        } catch (error) { this.deviceStatus(error.message); }
+    },
+    async disconnectHid() {
+        for (const [device,listener] of this.hidDevices) {
+            device.removeEventListener("inputreport",listener);
+            try { if (device.opened) await device.close(); }
+            catch (error) { console.warn("HID close",error.message); }
+        }
+        this.hidDevices.clear();
+        this.deviceStatus("WebHID disconnected");
+    },
+    serialInput(text) {
+        this.serialPending+=text;
+        const lines=this.serialPending.split("\n");
+        this.serialPending=lines.pop();
+        if (this.serialPending.length>256) this.serialPending="";
+        for (const line of lines) {
+            const token=line.trim();
+            if (/^[A-Za-z0-9_.:+-]{1,128}$/.test(token)) this.dispatchInput("serial:"+token);
+        }
+    },
+    async connectSerial() {
+        if (!navigator.serial) { this.deviceStatus("Web Serial unavailable; use HTTPS and a supported browser."); return; }
+        if (this.serialPort) return;
+        try {
+            const port=await navigator.serial.requestPort();
+            const baudRate=Number(document.getElementById("receiver-control-baud").value);
+            await port.open({baudRate});
+            this.serialPort=port;
+            this.serialPending="";
+            this.deviceStatus("Serial connected at "+baudRate+" baud");
+            const decoder=new TextDecoder();
+            const reader=port.readable.getReader();
+            this.serialReader=reader;
+            try {
+                while (true) {
+                    const {value,done}=await reader.read();
+                    if (done) break;
+                    this.serialInput(decoder.decode(value,{stream:true}));
+                }
+            } finally {
+                reader.releaseLock();
+                this.serialReader=null;
+                this.serialPending="";
+                try { await port.close(); } finally { this.serialPort=null; }
+            }
+            this.deviceStatus("Serial disconnected");
+        } catch (error) { this.deviceStatus(error.message); }
+    },
+    async disconnectSerial() {
+        try { if (this.serialReader) await this.serialReader.cancel(); }
+        catch (error) { this.deviceStatus(error.message); }
     },
     init() {
         const select=document.getElementById("receiver-control-action");
@@ -92,6 +178,6 @@ var ReceiverControls = {
             const option=document.createElement("option");
             option.value=key;option.textContent=key+" → "+this.actions[action].label;select.append(option);
         }
-        document.getElementById("receiver-control-status").textContent=Object.keys(this.mappings).length+" mappings · keyboard/HID";
+        document.getElementById("receiver-control-status").textContent=Object.keys(this.mappings).length+" mappings · keyboard / WebHID / serial";
     }
 };
