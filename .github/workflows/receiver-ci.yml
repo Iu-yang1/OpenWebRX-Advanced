@@ -85,6 +85,7 @@ jobs:
           sudo apt-get -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- install -y cmake pkg-config libfftw3-dev libsamplerate0-dev
           python -m pip install numpy scipy setuptools wheel
       - name: Build pinned CSDR and PyCSDR
+        id: build_native
         run: |
           python ci/native-decoders/csdr_exec.py vendor/csdr
           python ci/native-decoders/pycsdr_lifetime.py vendor/pycsdr
@@ -99,15 +100,25 @@ jobs:
           python -m unittest discover -s integration -p 'test_native_receiver.py' -v
           python -m unittest discover -s integration -p 'test_receive_afc.py' -v
           python -m unittest discover -s integration -p 'test_spectrum_measurement.py' -v
-          python -m unittest discover -s integration -p 'test_native_observation.py' -v
+      - name: Native observation signal tests
+        if: ${{ !cancelled() && steps.build_native.outcome == 'success' }}
+        run: python -m unittest discover -s integration -p 'test_native_observation.py' -v
+      - name: Paired DSP benchmark
+        if: ${{ !cancelled() && steps.build_native.outcome == 'success' }}
+        run: |
           python -m ci.benchmark_dsp --output dsp-performance.json
           git worktree add --detach "$RUNNER_TEMP/dsp-before" f0245624635ab73135a94a6746d84efbfc4bdfd9
           (cd "$RUNNER_TEMP/dsp-before" && python -m ci.benchmark_dsp --output "$GITHUB_WORKSPACE/dsp-before.json")
           python ci/compare_dsp_benchmark.py dsp-before.json dsp-performance.json dsp-comparison.json
           cat dsp-comparison.json
-          OWRX_SOAK_SECONDS=120 python -m unittest discover -s integration -p 'test_decoder_soak.py' -v
-          OWRX_OBSERVATION_SOAK_SECONDS=120 python -m unittest discover -s integration -p 'test_observation_transport.py' -v
+      - name: Decoder soak
+        if: ${{ !cancelled() && steps.build_native.outcome == 'success' }}
+        run: OWRX_SOAK_SECONDS=120 python -m unittest discover -s integration -p 'test_decoder_soak.py' -v
+      - name: TCP observation and control soak
+        if: ${{ !cancelled() && steps.build_native.outcome == 'success' }}
+        run: OWRX_OBSERVATION_SOAK_SECONDS=120 python -m unittest discover -s integration -p 'test_observation_transport.py' -v
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.build_native.outcome == 'success' }}
         with:
           name: dsp-performance-baseline
           path: |

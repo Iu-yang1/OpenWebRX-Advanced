@@ -706,6 +706,7 @@ class TestNativeReceiver(unittest.TestCase):
         # Real property wiring and connector serialization; only hardware I/O is mocked.
         source = SdrplaySource.__new__(SdrplaySource)
         source.commandMapper = None
+        source.gainEpoch = 0
         source.modificationLock = threading.RLock()
         source.monitor = object()
         source.controlSocket = Mock()

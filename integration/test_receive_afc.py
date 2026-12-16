@@ -102,3 +102,13 @@ class ReceiveAfcTest(unittest.TestCase):
         tracker.process(np.tile(shifted,3).astype(np.complex64))
         self.assertAlmostEqual(tracker.offset,24,delta=6)
         self.assertTrue(tracker.stats()["relative"])
+
+    def test_fm_strong_out_of_channel_station(self):
+        rate = 48000
+        t = np.arange(3*rate)/rate
+        desired = np.exp(1j*(2*np.pi*180*t+2*np.sin(2*np.pi*400*t)))
+        neighbor = 2*np.exp(1j*(2*np.pi*14000*t+3*np.sin(2*np.pi*650*t)))
+        tracker = ReceiveAfc(rate,{**DEFAULT_AFC,"mode":"nfm","target_hz":0,"channel_hz":8000})
+        tracker.process((desired+neighbor).astype(np.complex64))
+        self.assertTrue(tracker.locked)
+        self.assertAlmostEqual(tracker.offset,180,delta=15)
