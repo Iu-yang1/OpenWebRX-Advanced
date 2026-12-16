@@ -284,3 +284,23 @@ class SamCarrierModule(InterferenceModule):
     def getStats(self):
         with self.lock:
             return {"samples": self.samples_processed, **self.extra_stats}
+
+
+class ReceiveAfcModule(InterferenceModule):
+    def __init__(self, rate, config):
+        from csdr.module.receive_afc import ReceiveAfc
+        super().__init__(Format.COMPLEX_FLOAT, rate, config)
+        self.tracker = ReceiveAfc(rate, config)
+        self.active_config = config
+        self.extra_stats = self.tracker.stats()
+
+    def process(self, samples, config):
+        if config != self.active_config:
+            from csdr.module.receive_afc import ReceiveAfc
+            self.tracker = ReceiveAfc(self.rate, config)
+            self.active_config = config
+        return self.tracker.process(samples), self.tracker.stats()
+
+    def getStats(self):
+        with self.lock:
+            return {"samples": self.samples_processed, **self.extra_stats}

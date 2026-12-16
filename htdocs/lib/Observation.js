@@ -18,7 +18,7 @@ var Observation = {
             duration:Number(this.get("duration").value),max_bytes:Number(this.get("limit").value)*1048576,
             container:kind==="af"?"wav":"sigmf",
             dsp:{if_enhancement:UI.dspFunctionGroup("if"),audio_enhancement:UI.dspFunctionGroup("audio"),
-                interference:UI.dspFunctionGroup("interference"),sam_tracking:UI.dspFunctionGroup("sam"),
+                interference:UI.dspFunctionGroup("interference"),sam_tracking:UI.dspFunctionGroup("sam"),receive_afc:UI.dspFunctionGroup("afc"),
                 native_agc:UI.dspFunctionGroup("agc"),agc_profile:LS.has("agc_profile")?LS.loadStr("agc_profile"):"",
                 ...UI.dspFunctionGroup("nr")}};
     },

@@ -102,6 +102,10 @@ class Selector(Chain):
         self.noiseBlanker = None
         self.frontEnhancement = None
         self.ifEnhancement = None
+        self.receiveAfc = None
+        self.afcConfig = None
+        self.afcMode = None
+        self.afcEpoch = 0
         self.enhancementConfig = dict(DEFAULT_IF)
 
         workers = [self.shift, self.decimation]
@@ -139,6 +143,7 @@ class Selector(Chain):
             return
         self.frequencyOffset = offset
         self._updateShift()
+        self.resetAfc()
 
     def _updateShift(self):
         shift = -self.frequencyOffset / self.inputRate
@@ -162,6 +167,7 @@ class Selector(Chain):
             self.remove(index)
 
     def setBandpass(self, lowCut: float, highCut: float) -> None:
+        changed = self.bandpassCutoffs != [lowCut, highCut]
         self.bandpassCutoffs = [lowCut, highCut]
         if None in self.bandpassCutoffs:
             self._disableBandpass()
@@ -169,9 +175,44 @@ class Selector(Chain):
             self._enableBandpass()
             scaled = [x / self.outputRate for x in self.bandpassCutoffs]
             self.bandpass.setBandpass(*scaled)
+        if changed:
+            self.resetAfc()
 
     def _postDecimationIndex(self):
-        return self.indexOf(self.decimation) + 1 + int(self.noiseBlanker is not None) + int(self.ifEnhancement is not None)
+        return self.indexOf(self.decimation) + 1 + int(self.noiseBlanker is not None) + int(self.ifEnhancement is not None) + int(self.receiveAfc is not None)
+
+    def resetAfc(self):
+        self.afcEpoch += 1
+        if self.afcConfig is not None:
+            self.setAfc(self.afcMode, self.afcConfig)
+
+    def setAfc(self, mode, config):
+        self.afcMode, self.afcConfig = mode, config
+        enabled = config["enabled"] and mode in ("am", "sam", "nfm", "wfm", "bcfm", "cw", "usb", "lsb")
+        if mode in ("usb", "lsb") and not config["ssb_pilot"]:
+            enabled = False
+        if not enabled:
+            if self.receiveAfc is not None:
+                index = self.indexOf(self.receiveAfc)
+                self.receiveAfc = None
+                self.remove(index)
+            return
+        low, high = self.bandpassCutoffs
+        target = (low+high)/2 if mode == "cw" and None not in (low, high) else 0
+        if mode in ("usb", "lsb"):
+            target = config["pilot_hz"]*(1 if mode == "usb" else -1)
+        width = high-low if None not in (low, high) else self.outputRate*.8
+        settings = {**config, "mode": mode, "target_hz": target, "channel_hz": width, "epoch": self.afcEpoch}
+        if self.receiveAfc is not None and self.receiveAfc.rate == self.outputRate:
+            self.receiveAfc.configure(settings)
+        else:
+            from csdr.module.interference import ReceiveAfcModule
+            worker = ReceiveAfcModule(self.outputRate, settings)
+            if self.receiveAfc is None:
+                self.insert(self._postDecimationIndex(), worker)
+            else:
+                self.replace(self.indexOf(self.receiveAfc), worker)
+            self.receiveAfc = worker
 
     def _configureEnhancement(self, attr, config, rate, index):
         from csdr.module.interference import EnhancementModule
@@ -232,6 +273,7 @@ class Selector(Chain):
         self.outputRate = outputRate
         self.decimation.setOutputRate(outputRate)
         self.setEnhancement(self.enhancementConfig)
+        self.resetAfc()
         # update bandpass module
         self.bandpass = self._buildBandpass()
         self.setBandpass(*self.bandpassCutoffs)
@@ -251,6 +293,7 @@ class Selector(Chain):
         self.inputRate = inputRate
         self.decimation.setInputRate(inputRate)
         self.setEnhancement(self.enhancementConfig)
+        self.resetAfc()
         self._updateShift()
 
     def __str__(self):

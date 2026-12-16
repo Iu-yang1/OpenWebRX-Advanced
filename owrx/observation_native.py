@@ -27,6 +27,13 @@ def build_channel(request, input_rate, center, source_props=None):
     selector.setFrequencyOffset(offset)
     selector.setBandpass(request.low_cut, request.high_cut)
     config = request.dsp
+    from owrx.advanced_dsp import DEFAULT_AFC, valid_afc
+    afc = config.get("receive_afc", DEFAULT_AFC)
+    if not valid_afc(afc):
+        selector.stop()
+        raise ValueError("Invalid receive AFC snapshot")
+    if request.kind == "af":
+        selector.setAfc(request.mode, afc)
     if "if_enhancement" in config:
         if not valid_if(config["if_enhancement"]):
             selector.stop()

@@ -120,7 +120,7 @@ test('advanced DSP defaults, IF and audio commands stay per client', () => {
         WebSocket: {OPEN: 1}
     });
     c.UI.loadEnhancements();
-    assert.equal(sent.length, 4);
+    assert.equal(sent.length, 5);
     assert.equal(sent[0].params.audio_enhancement.nr, 'off');
     assert.equal(sent[1].params.if_enhancement.wide_nb, false);
     fields.get('dsp-audio-nr').value = 'spectral';

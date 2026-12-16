@@ -834,6 +834,10 @@ UI.updateInterferenceState = function(state) {
             (sam.locked ? "SYNC " + (sam.sideband || "both").toUpperCase() + " tracking" : "Acquiring / envelope fallback") +
             (sam.frequency_hz == null ? "" : " · offset " + sam.frequency_hz.toFixed(1) + " Hz"));
     }
+    if (state.receive_afc) {
+        const afc = state.receive_afc;
+        $("#dsp-afc-status").text(!afc.active ? "Off / unsupported mode" : afc.state + " · " + afc.offset_hz.toFixed(1) + " Hz");
+    }
     const nr = state.nr;
     $("#openwebrx-nr-status").text(nr.active ? "NR active · threshold " + nr.threshold_db + " dB" :
         (nr.requested && !nr.supported ? "NR requested; mono audio only" :
@@ -878,7 +882,7 @@ UI.requestInterferenceState = function() {
     }
 };
 
-UI.enhancementDefaults = {audio: {"nr":"off","strength":0.6,"adaptive_anf":false,"anf_strength":0.8,"highpass":0,"lowpass":0,"apf":0,"apf_width":100,"eq_low":0,"eq_mid":0,"eq_high":0,"leveler":false,"target_db":-18,"attack_ms":10,"release_ms":500,"hang_ms":100,"max_gain_db":24}, if: {"dc":false,"iq_auto":false,"iq_gain_db":0,"iq_phase_deg":0,"notch":false,"notch_hz":0,"notch_width":100,"wide_nb":false,"nb_threshold":20}, agc: {"attack_ms":10,"release_ms":500,"hang_ms":100,"reference_db":-3,"max_gain_db":60}, sam: {"enabled":false,"bandwidth_hz":100,"sideband":"both"}};
+UI.enhancementDefaults = {audio: {"nr":"off","strength":0.6,"adaptive_anf":false,"anf_strength":0.8,"highpass":0,"lowpass":0,"apf":0,"apf_width":100,"eq_low":0,"eq_mid":0,"eq_high":0,"leveler":false,"target_db":-18,"attack_ms":10,"release_ms":500,"hang_ms":100,"max_gain_db":24}, if: {"dc":false,"iq_auto":false,"iq_gain_db":0,"iq_phase_deg":0,"notch":false,"notch_hz":0,"notch_width":100,"wide_nb":false,"nb_threshold":20}, agc: {"attack_ms":10,"release_ms":500,"hang_ms":100,"reference_db":-3,"max_gain_db":60}, sam: {"enabled":false,"bandwidth_hz":100,"sideband":"both"}, afc: {"enabled":false,"range_hz":500,"pilot_hz":800,"ssb_pilot":false}};
 UI.enhancementField = function(group, key) {
     return document.getElementById("dsp-" + group + "-" + key);
 };
@@ -927,7 +931,7 @@ UI.applyEnhancement = function(group) {
     }
     LS.save("dsp_" + group, JSON.stringify(config));
     if (ws && ws.readyState === WebSocket.OPEN) {
-        const name = {audio:"audio_enhancement", if:"if_enhancement", agc:"native_agc", sam:"sam_tracking"}[group];
+        const name = {audio:"audio_enhancement", if:"if_enhancement", agc:"native_agc", sam:"sam_tracking", afc:"receive_afc"}[group];
         ws.send(JSON.stringify({type:"connectionproperties", params:{[name]:config}}));
     }
 };
@@ -1101,7 +1105,7 @@ UI.commitDspFunction = function(id,values) {
         params = config;
     } else {
         LS.save(group === "interference" ? group : "dsp_" + group,JSON.stringify(config));
-        const wire = {interference:"interference",if:"if_enhancement",audio:"audio_enhancement",sam:"sam_tracking"};
+        const wire = {interference:"interference",if:"if_enhancement",audio:"audio_enhancement",sam:"sam_tracking",afc:"receive_afc"};
         params = {[wire[group]]:config};
     }
     LS.save("dsp_function_active_" + id,this.dspFunctionElement(id).value);

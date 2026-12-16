@@ -15,7 +15,7 @@ from pycsdr.modules import Buffer, Writer
 from pycsdr.types import Format, AgcProfile
 from owrx.interference_config import valid_interference_config
 from owrx.advanced_dsp import DEFAULT_AUDIO, DEFAULT_IF, valid_audio, valid_if, \
-    DEFAULT_AGC, DEFAULT_SAM, valid_agc, valid_sam
+    DEFAULT_AGC, DEFAULT_SAM, DEFAULT_AFC, valid_agc, valid_sam, valid_afc
 from typing import Union, Optional
 from io import BytesIO
 from abc import ABC, abstractmethod
@@ -274,6 +274,7 @@ class ClientDemodulatorChain(Chain):
         if frequency == self.centerFrequency:
             return
         self.centerFrequency = frequency
+        self.selector.resetAfc()
         self._updateDialFrequency()
 
     def _updateDialFrequency(self):
@@ -465,6 +466,7 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
 
         # current audio mode. should be "audio" or "hd_audio" depending on what demodulator is in use.
         self.audioOutput = None
+        self.primaryMode = "nfm"
 
         # local demodulator properties not forwarded to the sdr
         # ensure strict validation since these can be set from the client
@@ -488,6 +490,7 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
             "if_enhancement": valid_if,
             "native_agc": valid_agc,
             "sam_tracking": valid_sam,
+            "receive_afc": valid_afc,
             "agc_profile": lambda value: value in ("", "Off", "Custom") or value in [p.value for p in AgcProfile],
             "rig_transmit": "bool",
         }
@@ -530,6 +533,7 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
                 agc_profile="",
                 native_agc=dict(DEFAULT_AGC),
                 sam_tracking=dict(DEFAULT_SAM),
+                receive_afc=dict(DEFAULT_AFC),
                 audio_enhancement=dict(DEFAULT_AUDIO),
                 if_enhancement=dict(DEFAULT_IF),
                 interference={"nb": False, "threshold_db": 20, "auto": False, "frequencies": [], "width": 50}
@@ -598,6 +602,7 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
             self.props.wireProperty("agc_profile", self.setAgcProfile),
             self.props.wireProperty("native_agc", self.setNativeAgc),
             self.props.wireProperty("sam_tracking", self.setSamTracking),
+            self.props.wireProperty("receive_afc", self.setReceiveAfc),
             self.props.wireProperty("interference", self.chain.setInterference),
             self.props.wireProperty("audio_enhancement", self.chain.clientAudioChain.setEnhancement),
             self.props.wireProperty("if_enhancement", self.chain.selector.setEnhancement),
@@ -708,6 +713,7 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
             if demodulator is None:
                 raise ValueError("unsupported demodulator: {}".format(mod))
             self.chain.setDemodulator(demodulator)
+            self.primaryMode = mod
             self.setAgcProfile(self.props['agc_profile'])
             self.setSamTracking(self.props["sam_tracking"])
 
@@ -732,6 +738,7 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
             desc = Modes.findByModulation(mod2)
             if hasattr(desc, "underlying") and mod in desc.underlying:
                 self.setSecondaryDemodulator(mod2)
+            self.setReceiveAfc(self.props["receive_afc"])
 
         except DemodulatorError as de:
             self.handler.write_demodulator_error(str(de))
@@ -903,6 +910,8 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
             self.chain.setSecondaryDemodulator(None)
         else:
             self.chain.setSecondaryDemodulator(demodulator)
+        self.setReceiveAfc(self.props["receive_afc"])
+        self.setSamTracking(self.props["sam_tracking"])
 
     def setAudioCompression(self, comp):
         try:
@@ -939,6 +948,7 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
         return {
             "native_agc": {"gain": gain, "supported": gain is not None},
             "sam": demod.carrierStats() if hasattr(demod, "carrierStats") else {"active": False},
+            "receive_afc": self.chain.selector.receiveAfc.getStats() if self.chain.selector.receiveAfc else {"active": False},
             "advanced": {name: {"active": module is not None, **(module.getStats() if module else {})}
                          for name, module in stages.items()},
             "nr": {"requested": self.props["nr_enabled"], "supported": mono,
@@ -959,10 +969,14 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
         if self.props["agc_profile"] == "Custom":
             self.setAgcProfile("Custom")
 
+    def setReceiveAfc(self, config):
+        mode = self.primaryMode if self.chain.secondaryDemodulator is None else None
+        self.chain.selector.setAfc(mode, config)
+
     def setSamTracking(self, config):
         demod = self.chain.demodulator
         if hasattr(demod, "setCarrierTracking"):
-            demod.setCarrierTracking(config)
+            demod.setCarrierTracking(config if self.chain.secondaryDemodulator is None else DEFAULT_SAM)
 
     def setAgcProfile(self, profile):
         demod = self.chain.demodulator
