@@ -23,6 +23,7 @@ var ReceiverControls = {
     transport: null,
     hidConnecting:false,
     serialConnecting:false,
+    serialReconnect:false,
     hidDevices: new Map(),
     serialPort: null,
     serialReader: null,
@@ -75,7 +76,7 @@ var ReceiverControls = {
         if (config.enabled && config.hid) this.connectHid(true);
         else this.disconnectHid();
         if (config.enabled && config.serial) {
-            if (this.serialPort && old.baud!==config.baud) this.disconnectSerial();
+            if (this.serialPort && old.baud!==config.baud) { this.serialReconnect=true; this.disconnectSerial(); }
             else this.connectSerial(true);
         } else this.disconnectSerial();
     },
@@ -92,6 +93,7 @@ var ReceiverControls = {
     disconnectRemote() {
         this.config={...this.config,enabled:false,remote:false,channel:false};
         this.transport=null;
+        this.serialReconnect=false;
         this.disconnectHid();
         this.disconnectSerial();
         this.render();
@@ -121,6 +123,10 @@ var ReceiverControls = {
             for (const device of devices) {
                 if (this.hidDevices.has(device) || !filters.some(f=>f.vendorId===device.vendorId && f.productId===device.productId)) continue;
                 if (!device.opened) await device.open();
+                if (!this.config.enabled || !this.config.hid) {
+                    await device.close();
+                    continue;
+                }
                 const previous=new Map();
                 const listener=event=>{
                     const key=this.hidKey(device,event.reportId,event.data);
@@ -165,6 +171,11 @@ var ReceiverControls = {
             const port=ports[0];
             const baudRate=this.config.baud;
             await port.open({baudRate});
+            if (!this.config.enabled || !this.config.serial || this.config.baud!==baudRate) {
+                await port.close();
+                this.serialReconnect=this.config.enabled && this.config.serial;
+                return;
+            }
             this.serialPort=port;
             this.serialPending="";
             this.deviceStatus("Serial connected at "+baudRate+" baud");
@@ -185,7 +196,13 @@ var ReceiverControls = {
             }
             this.deviceStatus("Serial disconnected");
         } catch (error) { this.deviceStatus(error.message); }
-        finally { this.serialConnecting=false; }
+        finally {
+            this.serialConnecting=false;
+            if (this.serialReconnect) {
+                this.serialReconnect=false;
+                this.connectSerial(true);
+            }
+        }
     },
     async disconnectSerial() {
         try { if (this.serialReader) await this.serialReader.cancel(); }

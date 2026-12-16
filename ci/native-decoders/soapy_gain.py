@@ -43,10 +43,13 @@ def port(source):
     try {
         result["hardware"] = dev->getHardwareKey();
         result["frequency"] = dev->getFrequency(SOAPY_SDR_RX, channel);
-        result["sample_rate_hz"] = dev->getSampleRate(SOAPY_SDR_RX, channel);
-        result["antenna"] = dev->getAntenna(SOAPY_SDR_RX, channel);
-        result["channel"] = channel;
-        result["bandwidth_hz"] = dev->getBandwidth(SOAPY_SDR_RX, channel);
+        // Optional reference metadata must not disable legacy gain readback.
+        try {
+            result["sample_rate_hz"] = dev->getSampleRate(SOAPY_SDR_RX, channel);
+            result["antenna"] = dev->getAntenna(SOAPY_SDR_RX, channel);
+            result["channel"] = channel;
+            result["bandwidth_hz"] = dev->getBandwidth(SOAPY_SDR_RX, channel);
+        } catch (const std::exception&) {}
         result["agc_supported"] = dev->hasGainMode(SOAPY_SDR_RX, channel);
         if (result["agc_supported"] == true)
             result["agc"] = dev->getGainMode(SOAPY_SDR_RX, channel);
@@ -65,7 +68,11 @@ def port(source):
         for (const auto &setting : dev->getSettingInfo()) {
             if (setting.key == "if_mode" || setting.key == "hdr_ctrl" || setting.key == "rfnotch_ctrl" ||
                 setting.key == "dabnotch_ctrl" || setting.key == "amnotch_ctrl" || setting.key == "biasT_ctrl" || setting.key == "rspduo_mode") {
-                result["frontend_settings"][setting.key] = dev->readSetting(setting.key);
+                try {
+                    result["frontend_settings"][setting.key] = dev->readSetting(setting.key);
+                } catch (const std::exception&) {
+                    result["frontend_settings"][setting.key] = nullptr;
+                }
             }
             if (setting.key != "rfgain_sel" && setting.key != "agc_setpoint") continue;
             try {

@@ -152,7 +152,7 @@ def load_sdrplay_reference(path, source, profile, rate, state):
         return None
     if any(state.get(k) is None for k in FRONTEND_FIELDS):
         return None
-    if not isinstance(state.get("frontend_settings"),dict):
+    if not isinstance(state.get("frontend_settings"),dict) or any(v is None for v in state["frontend_settings"].values()):
         return None
     records = json.loads(Path(path).read_text(encoding="utf-8"))
     if not isinstance(records,list):
