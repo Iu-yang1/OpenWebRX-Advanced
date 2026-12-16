@@ -72,3 +72,70 @@ class SpectrumMeasurementTest(unittest.TestCase):
         frame = analyzer.push((x*20).astype("<c8").tobytes())[0]
         self.assertFalse(frame["rf_estimate_valid"])
         self.assertNotIn("peak_dbm_estimate",frame)
+
+    def test_sample_aligned_gain_compensation(self):
+        from owrx.spectrum_measurement import GainSpan
+        n, fs, start = 4096, 48000, 123456
+        x = .02 * np.exp(2j * np.pi * 231 * np.arange(n) / n)
+        # Receiver gain jumps by +20 and -10 dB at non-FFT-aligned boundaries.
+        edges = (0, 997, 3073, n)
+        gains = (30., 50., 20.)
+        raw = x.copy()
+        spans = []
+        for lo, hi, gain in zip(edges[:-1], edges[1:], gains):
+            raw[lo:hi] *= 10 ** ((gain - 30.) / 20.)
+            spans.append(GainSpan(start + lo, hi - lo, gain, True))
+        for window in ("rectangular", "hann", "blackman", "flattop"):
+            with self.subTest(window=window):
+                est = SpectrumEstimator(fs, n, window)
+                tone, psd = est.estimate_gain_corrected(raw, start, spans, 30.)
+                expected_tone, expected_psd = est.estimate(x)
+                np.testing.assert_allclose(tone, expected_tone, rtol=1e-10, atol=1e-18)
+                np.testing.assert_allclose(psd, expected_psd, rtol=1e-10, atol=1e-18)
+                self.assertAlmostEqual(float(db(tone.max())), 20*np.log10(.02), places=9)
+                self.assertAlmostEqual(est.channel_power(psd, -fs/2, fs/2), .02**2, places=12)
+                # Post-FFT scalar correction cannot undo amplitude modulation.
+                uncorrected, _ = est.estimate(raw)
+                self.assertGreater(abs(float(db(uncorrected.max()) - db(tone.max()))), 1.)
+
+    def test_sample_aligned_gain_noise_and_reference_transfer(self):
+        from owrx.spectrum_measurement import GainSpan
+        rng = np.random.default_rng(20261216)
+        n = 4096
+        x = .01 * (rng.normal(size=n) + 1j*rng.normal(size=n))
+        raw = x.copy()
+        raw[:1024] *= 10 ** (-12 / 20)
+        raw[1024:] *= 10 ** (8 / 20)
+        spans = [GainSpan(0, 1024, 18., True), GainSpan(1024, 3072, 38., True)]
+        est = SpectrumEstimator(48000, n)
+        _, psd = est.estimate_gain_corrected(raw, 0, spans, 30.)
+        _, expected = est.estimate(x)
+        np.testing.assert_allclose(psd, expected, rtol=1e-10, atol=1e-18)
+        _, shifted = est.estimate_gain_corrected(raw, 0, spans, 40.)
+        np.testing.assert_allclose(shifted, 10 * expected, rtol=1e-10, atol=1e-18)
+
+    def test_gain_metadata_rejects_uncertain_frames(self):
+        from owrx.spectrum_measurement import GainSpan
+        est = SpectrumEstimator(48000, 256)
+        x = np.full(256, .1 + .1j)
+        start = 900
+        valid = [GainSpan(start, 256, 30., True)]
+        invalid = [
+            [],
+            [GainSpan(start + 1, 255, 30., True)],
+            [GainSpan(start, 255, 30., True)],
+            [GainSpan(start, 257, 30., True)],
+            [GainSpan(start, 128, 30., True), GainSpan(start + 127, 129, 20., True)],
+            [GainSpan(start, 128, 30., True), GainSpan(start + 129, 127, 20., True)],
+            [GainSpan(start, 256, 30., False)],
+            [GainSpan(start, 256, float("nan"), True)],
+        ]
+        for spans in invalid:
+            with self.subTest(spans=spans), self.assertRaises(ValueError):
+                est.estimate_gain_corrected(x, start, spans, 30.)
+        with self.assertRaises(ValueError):
+            est.estimate_gain_corrected(x, start, valid, float("nan"))
+        clipped = x.copy()
+        clipped[7] = 1.0 + 0j
+        with self.assertRaises(ValueError):
+            est.estimate_gain_corrected(clipped, start, valid, 30.)

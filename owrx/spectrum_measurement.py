@@ -4,6 +4,7 @@ A complex tone of magnitude 1 has 0 dBFS. The FFT is two-sided and shifted.
 PSD integrates to the window-weighted mean squared magnitude (Parseval).
 """
 import math
+from dataclasses import dataclass
 import numpy as np
 
 
@@ -30,6 +31,19 @@ def db(power):
     return 10 * np.log10(np.maximum(power, np.finfo(np.float64).tiny))
 
 
+@dataclass(frozen=True)
+class GainSpan:
+    """Gain metadata for an exact interval in one contiguous IQ stream epoch.
+
+    settled is explicitly asserted by the producer only when gain association,
+    analog settling and overload status are known for all covered samples.
+    """
+    first_sample: int
+    count: int
+    gain_db: float
+    settled: bool
+
+
 class SpectrumEstimator:
     def __init__(self, sample_rate, size, window="hann"):
         if not math.isfinite(sample_rate) or sample_rate <= 0:
@@ -54,6 +68,43 @@ class SpectrumEstimator:
         spectrum = np.fft.fftshift(np.fft.fft(samples * self.window))
         power = np.abs(spectrum) ** 2
         return power * self.tone_scale, power * self.psd_scale
+
+    def estimate_gain_corrected(self, samples, first_sample, spans, reference_gain_db):
+        """Estimate at a common gain using verified, sample-associated gain spans.
+
+        Each GainSpan must belong to the same contiguous stream epoch and cover
+        exactly its intersection with this frame. Gain is actual gain in dB,
+        not attenuation or RFGR index. A transition/overload span is unusable.
+        The outputs are referenced to reference_gain_db, NOT absolute dBm;
+        a separately established RF full-scale reference is still required.
+        """
+        samples = np.asarray(samples)
+        if samples.shape != (self.size,) or not np.iscomplexobj(samples):
+            raise ValueError("Expected one complex IQ FFT frame")
+        if not np.all(np.isfinite(samples)) or not math.isfinite(reference_gain_db):
+            raise ValueError("Nonfinite IQ or reference gain")
+        if np.any(np.abs(samples.real) >= .999) or np.any(np.abs(samples.imag) >= .999):
+            raise ValueError("ADC clipping invalidates gain compensation")
+        if type(first_sample) is not int or first_sample < 0:
+            raise ValueError("Invalid extended sample index")
+        corrected = np.empty(self.size, dtype=np.complex128)
+        cursor = first_sample
+        end = first_sample + self.size
+        for span in spans:
+            if (type(span.first_sample) is not int or type(span.count) is not int
+                    or span.first_sample != cursor or span.count <= 0
+                    or cursor + span.count > end):
+                raise ValueError("Gain spans must cover the frame without gaps or overlaps")
+            if span.settled is not True or not math.isfinite(span.gain_db):
+                raise ValueError("Unverified gain, transition, or overload")
+            start = cursor - first_sample
+            cursor += span.count
+            # Voltage/amplitude scaling uses 20 log10, before window and FFT.
+            scale = 10.0 ** ((reference_gain_db - span.gain_db) / 20.0)
+            corrected[start:cursor-first_sample] = samples[start:cursor-first_sample] * scale
+        if cursor != end:
+            raise ValueError("Incomplete gain metadata")
+        return self.estimate(corrected)
 
     def channel_power(self, psd, low, high):
         psd = np.asarray(psd)
