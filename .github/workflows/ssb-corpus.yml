@@ -2,7 +2,7 @@ name: Recorded speech AFC evaluation
 on:
   push:
     branches: [feature/v1.1-spectrum-dsp]
-    paths: ['csdr/module/receive_afc.py','ci/benchmark_ssb.py','.github/workflows/ssb-corpus.yml']
+    paths: ['csdr/module/receive_afc.py','csdr/module/ssb_voiced.py','ci/benchmark_ssb.py','.github/workflows/ssb-corpus.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -38,8 +38,9 @@ jobs:
       - name: Evaluate relative drift
         run: |
           python -m pip install numpy==2.2.6 scipy==1.15.3 soundfile==0.13.1
-          python ci/benchmark_ssb.py "$RUNNER_TEMP/LibriSpeech/dev-clean" ssb-corpus.json
+          OPENBLAS_NUM_THREADS=1 python ci/benchmark_ssb.py "$RUNNER_TEMP/LibriSpeech/dev-clean" ssb-corpus.json
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: ssb-relative-drift
           path: ssb-corpus.json

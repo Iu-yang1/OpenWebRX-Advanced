@@ -112,3 +112,21 @@ class ReceiveAfcTest(unittest.TestCase):
         tracker.process((desired+neighbor).astype(np.complex64))
         self.assertTrue(tracker.locked)
         self.assertAlmostEqual(tracker.offset,180,delta=15)
+
+    def test_ssb_voiced_pitch_change_and_signed_offset(self):
+        from csdr.module.ssb_voiced import VoicedReference
+        rate = 12000
+        t = np.arange(3000)/rate
+        for side in (1,-1):
+            reference = VoicedReference(rate,side)
+            for i,(pitch,cfo) in enumerate(((145,12),(190,19),(160,26),(210,33))):
+                signal = sum((1/k)*np.exp(2j*np.pi*(side*k*pitch+cfo)*t) for k in range(3,12))
+                estimate,confidence = reference.estimate(signal,0 if i==0 else cfo-19)
+                if i==0:
+                    self.assertIsNone(estimate)
+                else:
+                    self.assertAlmostEqual(estimate,cfo-12,delta=3)
+                    self.assertGreaterEqual(confidence,.6)
+            rng = np.random.default_rng(271)
+            estimate,_ = reference.estimate(rng.normal(size=len(t))+1j*rng.normal(size=len(t)),21)
+            self.assertIsNone(estimate)

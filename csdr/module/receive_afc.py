@@ -1,6 +1,7 @@
 """Sample-clocked AFC estimates and phase-continuous per-channel correction."""
 import math
 import numpy as np
+from csdr.module.ssb_voiced import VoicedReference
 
 FM_MODES = ("nfm", "wfm", "bcfm")
 
@@ -37,6 +38,8 @@ class ReceiveAfc:
         self.ssb_reference = None
         self.ssb_reference_offset = 0.
         self.ssb_reference_age = 0
+        self.voiced = VoicedReference(rate,1 if self.mode=="usb" else -1) if self.relative else None
+        self.voiced_evidence = False
 
     def _carrier(self, power):
         candidates = np.flatnonzero(np.abs(self.frequencies-self.target) <= self.limit)
@@ -99,7 +102,19 @@ class ReceiveAfc:
             return None,0.
         return selected["frequency"],selected["quality"]
 
-    def _ssb(self, power):
+    def _ssb(self, samples, power):
+        self.voiced_evidence = False
+        estimate,confidence = self.voiced.estimate(samples,self.offset)
+        if estimate is not None:
+            self.voiced_evidence = True
+            return estimate,confidence
+        # Use the old stationary spectral estimator until a voiced reference
+        # exists; once anchored, never combine two unrelated references.
+        if self.voiced.anchor is not None:
+            return None,0.
+        return self._ssb_spectral(power)
+
+    def _ssb_spectral(self, power):
         # Relative drift only, explicitly anchored to the first qualifying speech spectrum.
         side = 1 if self.mode=="usb" else -1
         frequencies = side*self.frequencies
@@ -178,7 +193,7 @@ class ReceiveAfc:
         elif self.mode=="cw":
             estimate,confidence = self._cw(power)
         elif self.relative:
-            estimate,confidence = self._ssb(power)
+            estimate,confidence = self._ssb(x,power)
         else:
             estimate,confidence = self._carrier(power)
         if estimate is None or abs(estimate) > self.limit:
@@ -195,8 +210,8 @@ class ReceiveAfc:
         tolerance = max(2*self.rate/self.size, 80 if self.mode in FM_MODES else 15)
         self.hits = self.hits+1 if self.candidate is not None and abs(estimate-self.candidate) <= tolerance else 1
         self.candidate = estimate
-        if self.hits >= 2:
-            alpha = .35 if self.mode in FM_MODES or self.relative else .7
+        if self.hits >= 2 or self.voiced_evidence:
+            alpha = .5 if self.voiced_evidence else .35 if self.mode in FM_MODES or self.relative else .7
             self.offset += alpha*(estimate-self.offset)
             self.locked = True
 
