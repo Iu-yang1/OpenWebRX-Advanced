@@ -3,19 +3,19 @@
 This is a native amd64 Ubuntu 26.04 image, assembled from the exact successful
 station bundle produced by Native decoder packages CI. It is not the upstream
 OpenWebRX+ Docker image. The application, patched CSDR, RNNoise, DeepFilterNet3,
-SatDump and selected decoder packages are installed from the verified manifest.
+SatDump and all station-bundle decoder packages are installed from the verified manifest.
 The stock connector is built at the same pinned commit used by station migration.
 
 ## Load and start
 
-Download the successful CI artifact `openwebrx-advanced-docker-amd64-standard`.
+Download the successful CI artifact `openwebrx-advanced-docker-amd64-full`.
 Unzip it (the archive includes both Compose files), verify `SHA256SUMS`, then:
 
 ```sh
 sha256sum -c SHA256SUMS
 docker load -i openwebrx-advanced-amd64.tar.gz
 # Use the exact loaded image tag printed by docker load:
-export OWRX_IMAGE=openwebrx-advanced:candidate
+export OWRX_IMAGE=openwebrx-advanced:full-candidate
 docker compose -f compose.yaml up -d
 docker compose -f compose.yaml exec openwebrx openwebrx admin adduser admin
 ```
@@ -51,16 +51,16 @@ manifest.json, SHA256SUMS, packages/ at its root), then from the repository root
 ```sh
 docker buildx build --platform linux/amd64 --load \
   --build-context station=./station -f docker/advanced/Dockerfile \
-  --build-arg OWRX_VARIANT=standard -t openwebrx-advanced:candidate .
+  --build-arg OWRX_VARIANT=full-local -t openwebrx-advanced:full-candidate .
 ```
 
-The standard candidate excludes TETRA and software AMBE packages already
-marked for redistribution review. Other dependencies remain subject to the
-release license/source audit; no GHCR public publication is authorized by
-this build. For private local use only, if entitled to use the supplied
-components, build with `--build-arg OWRX_VARIANT=full-local`; it includes the
-verified full bundle and starts the local software codecserver. It does not
-include the proprietary SDRplay API or an external Whisper server.
+The Full candidate is the requested main release target. It contains TetraRX
+and the local software AMBE provider, which starts automatically. The optional
+`standard` build remains available. The proprietary SDRplay API and external
+Whisper server are not included. See THIRD-PARTY.md and the exported
+package-level license archive and source-lock file. The exact TetraRX binary
+source/license and applicable codec rights remain explicitly identified review
+items; public registry publication is not claimed by candidate CI.
 Only amd64 full-bundle artifacts are currently produced; ARM64 requires a
 separate native package pipeline, not emulation of amd64 packages.
 

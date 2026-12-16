@@ -1,0 +1,24 @@
+# Third-party software and rights — Full image
+
+The Full candidate installs every package from the exact station bundle, including
+TetraRX and the local software AMBE provider. Its package-by-package inventory is
+generated from the installed dpkg database, not a hand-maintained list.
+See `licenses/packages.json`, the copied original copyright notices and common
+license texts, `source-lock.json`, and the same-run native build source artifacts.
+An absent copyright file or absent machine-readable License field is explicitly
+reported; it must not be treated as an open-source license grant.
+
+| Component | Source/license evidence |
+| --- | --- |
+| codecserver-softmbe (0xAF fork) | GPL-3.0-or-later, pinned source [debian/copyright](https://github.com/0xAF/codecserver-softmbe/blob/36be8c05592369fb33390663d71733123a6938db/debian/copyright). |
+| mbelib-neo | GPL-2.0-or-later, original ISC notices and separate third-party notices, [pinned source](https://github.com/arancormonk/mbelib-neo/tree/6138cce7091d90e4be9e889ac166006265d3e8fb). |
+| TetraRX (dxlaprs-tetra 1.0.20260612) | Exact upstream binary, checksum and homepage in source-lock.json. The dxlAPRS source project has GPL notices, but corresponding source and license for this exact TetraRX binary have not been verified. Do not assign the LoRa source license to this binary by inference. |
+| SDRplay vendor API/service | Not distributed; supplied separately by operator under vendor terms. |
+| Whisper service | External; not bundled. |
+
+Copyright licensing is separate from any applicable codec patent rights. The
+operator has approved the Full image as the release target; that approval does
+not constitute a third-party copyright or patent grant. Public registry release
+must have the applicable permissions and corresponding source obligations satisfied.
+The candidate build and its acceptance artifacts are not a declaration that all
+redistribution requirements are satisfied.

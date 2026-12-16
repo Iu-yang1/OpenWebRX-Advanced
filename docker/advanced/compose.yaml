@@ -1,6 +1,6 @@
 services:
   openwebrx:
-    image: ${OWRX_IMAGE:-openwebrx-advanced:candidate}
+    image: ${OWRX_IMAGE:-openwebrx-advanced:full-candidate}
     ports:
       - "${OWRX_BIND:-127.0.0.1}:${OWRX_PORT:-8073}:8073"
     volumes:

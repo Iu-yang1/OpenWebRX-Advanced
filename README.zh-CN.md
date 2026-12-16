@@ -18,7 +18,7 @@ OpenWebRX-Advanced 是基于 OpenWebRX+ 的独立社区分支，面向业余无�
 
 ## Docker 部署（发行候选）
 
-新增基于同轮原生安装包的 Ubuntu 26.04 amd64 预配置容器，详见 [Docker 构建、USB 与部署说明](docker/advanced/README.md)。配置与录制保存在独立数据卷；SDRplay 专有 API 由用户自行提供。镜像验收和再分发审查完成前不宣称公开 Registry 镜像已发布。
+以包含 TetraRX、软件 AMBE 及完整原生解码器的 Ubuntu 26.04 amd64 Full 预配置容器为主要镜像发行目标，详见 [Docker 构建、USB 与部署说明](docker/advanced/README.md)。配置与录制保存在独立数据卷；SDRplay 专有 API 由用户自行提供。镜像验收和再分发审查完成前不宣称公开 Registry 镜像已发布。
 
 ## 安装与升级
 

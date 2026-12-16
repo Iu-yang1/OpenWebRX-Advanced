@@ -23,7 +23,7 @@ The audio enhancement path is separate from digital decoder input. IF processing
 
 ## Docker deployment (release candidate)
 
-A prepared Ubuntu 26.04 amd64 container is under acceptance using the exact native station bundle. See [Docker build, USB and deployment instructions](docker/advanced/README.md) for the candidate artifact, persistent station data and hardware/redistribution limits. No public registry tag is claimed before the container CI and release audit pass.
+The Full Ubuntu 26.04 amd64 container (including local software AMBE and TetraRX) is the main container release target, under acceptance using the exact native station bundle. See [Docker build, USB and deployment instructions](docker/advanced/README.md) for the candidate artifact, persistent station data and hardware/redistribution limits. No public registry tag is claimed before the container CI and release audit pass.
 
 ## Installation and upgrade
 

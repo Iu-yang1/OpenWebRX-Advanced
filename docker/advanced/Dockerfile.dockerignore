@@ -3,3 +3,8 @@
 !docker/advanced/
 !docker/advanced/install-bundle.sh
 !docker/advanced/entrypoint.sh
+!docker/advanced/collect-licenses.py
+!docker/advanced/THIRD-PARTY.md
+!ci/
+!ci/native-decoders/
+!ci/native-decoders/sources.json

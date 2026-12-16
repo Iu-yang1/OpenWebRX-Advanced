@@ -24,7 +24,7 @@ rows = {k: v for k, v in m["packages"].items() if k not in excluded}
 assert {"openwebrx", "libcsdr0", "python3-csdr", "openwebrx-dsp-native", "openwebrx-deepfilternet"} <= rows.keys()
 Path("/tmp/owrx-packages").write_text("".join("/bundle/" + v["file"] + "\n" for v in rows.values()))
 m["packages"] = rows
-m["image_variant"] = sys.argv[1]
+m["image_variant"] = "full" if sys.argv[1] == "full-local" else sys.argv[1]
 m["image_excluded_packages"] = sorted(excluded)
 m["complete"] = not excluded
 m["features"] = {k: v for k, v in m["features"].items() if not (excluded and k in {"tetra", "digital_voice_digiham"})}

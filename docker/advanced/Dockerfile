@@ -13,7 +13,7 @@ RUN --mount=type=bind,from=station,target=/bundle \
     mkdir /out; cp /tmp/*.deb /out/
 
 FROM ubuntu:26.04
-ARG OWRX_VARIANT=standard
+ARG OWRX_VARIANT=full-local
 ARG OWRX_REVISION=unknown
 LABEL org.opencontainers.image.title="OpenWebRX-Advanced" \
       org.opencontainers.image.source="https://github.com/Iu-yang1/OpenWebRX-Advanced" \
@@ -24,6 +24,10 @@ COPY docker/advanced/install-bundle.sh /usr/local/bin/owrx-install-bundle
 RUN --mount=type=bind,from=station,target=/bundle \
     --mount=type=bind,from=connector,source=/out,target=/connector-debs \
     bash /usr/local/bin/owrx-install-bundle "$OWRX_VARIANT"
+COPY docker/advanced/collect-licenses.py /usr/local/bin/owrx-collect-licenses
+COPY docker/advanced/THIRD-PARTY.md /usr/share/openwebrx-advanced/THIRD-PARTY.md
+COPY ci/native-decoders/sources.json /usr/share/openwebrx-advanced/source-lock.json
+RUN python3 /usr/local/bin/owrx-collect-licenses
 COPY docker/advanced/entrypoint.sh /usr/local/bin/owrx-entrypoint
 RUN chmod 755 /usr/local/bin/owrx-entrypoint
 USER openwebrx

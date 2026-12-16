@@ -130,13 +130,13 @@ jobs:
           python3 ci/native-decoders/bundle.py inputs station-bundle
           bash -n station-bundle/install.sh
           (cd station-bundle && sha256sum -c SHA256SUMS)
-          tar -czf openwebrx-advanced-v1.0.0-resolute-amd64.tar.gz -C station-bundle .
+          tar -czf openwebrx-advanced-v1.1.0-resolute-amd64.tar.gz -C station-bundle .
           kind=$(python3 -c 'import json; print("full" if json.load(open("station-bundle/manifest.json"))["complete"] else "candidate")')
           echo "kind=$kind" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
-          name: openwebrx-advanced-v1.0.0-resolute-amd64-${{ steps.bundle.outputs.kind }}
-          path: openwebrx-advanced-v1.0.0-resolute-amd64.tar.gz
+          name: openwebrx-advanced-v1.1.0-resolute-amd64-${{ steps.bundle.outputs.kind }}
+          path: openwebrx-advanced-v1.1.0-resolute-amd64.tar.gz
           if-no-files-found: error
           retention-days: 30
 
@@ -174,9 +174,9 @@ jobs:
           path: core
       - uses: actions/download-artifact@v4
         with:
-          name: openwebrx-advanced-v1.0.0-resolute-amd64-full
+          name: openwebrx-advanced-v1.1.0-resolute-amd64-full
           path: candidate
-      - name: Upgrade baseline to exact current-run v1.0.0
+      - name: Upgrade baseline to exact current-run v1.1.0
         run: |
           mkdir old new
           tar -xzf baseline/*.tar.gz -C old
@@ -185,7 +185,7 @@ jobs:
           if [ "${{ matrix.baseline }}" = test7.4 ]; then
             bash ci/station-acceptance/held-js8py.sh new
           fi
-          test "$(dpkg-query -W -f='${Version}' openwebrx)" = '1.2.133+advanced.v1.0.0'
+          test "$(dpkg-query -W -f='${Version}' openwebrx)" = '1.2.133+advanced.v1.1.0'
           test "$(dpkg-query -W -f='${Version}' libcsdr0)" = '0.18.45+advanced.resolute3'
           test "$(dpkg-query -W -f='${Version}' python3-csdr)" = '0.18.45+advanced.resolute4'
           test "$(dpkg-query -W -f='${Version}' satdump)" = '1.2.2+gb79af48-2+owrx4'
@@ -201,7 +201,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: openwebrx-advanced-v1.0.0-resolute-amd64-full
+          name: openwebrx-advanced-v1.1.0-resolute-amd64-full
           path: candidate
       - name: Verify exact-run station bundle
         run: |
@@ -214,25 +214,28 @@ jobs:
           docker buildx build --platform linux/amd64 --load \
             --build-context station=./station -f docker/advanced/Dockerfile \
             --build-arg OWRX_REVISION="$GITHUB_SHA" \
-            --build-arg OWRX_VARIANT=standard -t openwebrx-advanced:candidate .
+            --build-arg OWRX_VARIANT=full-local -t openwebrx-advanced:full-candidate .
       - name: Validate image and persistent service startup
         run: |
           bash -n docker/advanced/install-bundle.sh docker/advanced/entrypoint.sh docker/advanced/smoke.sh
           docker compose -f docker/advanced/compose.yaml config -q
           docker compose -f docker/advanced/compose.yaml -f docker/advanced/compose.usb.yaml config -q
-          bash docker/advanced/smoke.sh openwebrx-advanced:candidate
+          bash docker/advanced/smoke.sh openwebrx-advanced:full-candidate
       - name: Export verified candidate image
         run: |
           mkdir docker-dist
-          docker save openwebrx-advanced:candidate | gzip -1 > docker-dist/openwebrx-advanced-amd64.tar.gz
-          docker image inspect openwebrx-advanced:candidate > docker-dist/image-inspect.json
-          docker run --rm openwebrx-advanced:candidate cat /usr/share/openwebrx-advanced/image-manifest.json > docker-dist/image-manifest.json
+          docker save openwebrx-advanced:full-candidate | gzip -1 > docker-dist/openwebrx-advanced-amd64.tar.gz
+          docker image inspect openwebrx-advanced:full-candidate > docker-dist/image-inspect.json
+          docker run --rm openwebrx-advanced:full-candidate cat /usr/share/openwebrx-advanced/image-manifest.json > docker-dist/image-manifest.json
+          docker run --rm openwebrx-advanced:full-candidate tar -czf - -C /usr/share/openwebrx-advanced licenses > docker-dist/licenses.tar.gz
+          docker run --rm openwebrx-advanced:full-candidate cat /usr/share/openwebrx-advanced/source-lock.json > docker-dist/source-lock.json
+          cp docker/advanced/THIRD-PARTY.md docker-dist/
           cp docker/advanced/compose*.yaml docker-dist/
           cp docker/advanced/README.md docker-dist/
-          (cd docker-dist && sha256sum *.tar.gz *.json *.yaml README.md > SHA256SUMS)
+          (cd docker-dist && sha256sum *.tar.gz *.json *.yaml README.md THIRD-PARTY.md > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
-          name: openwebrx-advanced-docker-amd64-standard
+          name: openwebrx-advanced-docker-amd64-full
           path: docker-dist/
           compression-level: 0
           if-no-files-found: error
