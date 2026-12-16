@@ -360,18 +360,6 @@
                     </div>
                     <div id="openwebrx-section-if_dsp" title="IF processing affects the selected channel and decoder input." class="openwebrx-section-divider" onclick="UI.toggleSection(this);">&blacktriangle;&nbsp;IF / IQ processing</div>
                     <div class="openwebrx-section advanced-receiver-section closed dsp-workspace">
-                        <div class="dsp-preset-panel" data-dsp-preset-group="if">
-                            <label class="dsp-field"><span>IF preset</span><select id="dsp-preset-if" onchange="UI.selectDspPreset('if', this.value)"><option value="manual">Current settings</option></select></label>
-                            <div id="dsp-preset-if-description" class="dsp-preset-description" aria-live="polite"></div>
-                            <div class="dsp-actions">
-                                <button type="button" onclick="UI.applyDspPresetEdits('if')">Apply</button>
-                                <button type="button" onclick="UI.saveDspUserPreset('if')">Save my preset</button>
-                                <button type="button" onclick="UI.resetDspPreset('if')">Reset preset</button>
-                            </div>
-                            <div id="dsp-preset-if-status" class="advanced-control-status" aria-live="polite"></div>
-                        </div>
-                        <details id="dsp-preset-if-parameters" class="dsp-preset-parameters">
-                            <summary>Parameters / fine tuning</summary>
                         <fieldset class="dsp-group"><legend>Passband (current channel)</legend>
                             <label class="dsp-field"><span>Low cut Hz</span><input id="dsp-low-cut" type="number" step="10"></label>
                             <label class="dsp-field"><span>High cut Hz</span><input id="dsp-high-cut" type="number" step="10"></label>
@@ -379,81 +367,185 @@
                             <div class="dsp-actions"><button type="button" onclick="UI.readDspPassband()">Read current</button><button type="button" onclick="UI.applyDspPassband()">Apply</button></div>
                             <div id="dsp-passband-status" class="advanced-control-status"></div>
                         </fieldset>
-                        <fieldset class="dsp-group"><legend>Impulse suppression</legend>
-                            <label class="dsp-field"><span>Channel IF NB</span><input type="checkbox" id="openwebrx-nb"></label>
+                        <fieldset class="dsp-group dsp-function" data-dsp-function="channel_nb">
+                            <legend>Channel noise blanker</legend>
+                            <label class="dsp-field"><span>Preset</span><select id="dsp-function-channel_nb" onchange="UI.selectDspFunction('channel_nb', this.value)"><option value="current">Current settings</option></select></label>
+                            <details class="dsp-function-parameters" id="dsp-function-channel_nb-parameters">
+                                <summary>Parameters / fine tuning</summary>
+                                <label class="dsp-field"><span>Channel IF NB</span><input type="checkbox" id="openwebrx-nb"></label>
                             <label class="dsp-field"><span>Threshold dB</span><input type="number" id="openwebrx-nb-threshold" min="3" max="60" value="20"></label>
-                            <label class="dsp-field"><span>Wideband NB (before DDC)</span><input id="dsp-if-wide_nb" type="checkbox"></label>
-                            <label class="dsp-field"><span>Wide NB threshold dB</span><input id="dsp-if-nb_threshold" type="number" min="3" max="60" step="1" value="20"></label>
+                                <div class="dsp-actions"><button type="button" onclick="UI.applyDspFunction('channel_nb')">Apply</button><button type="button" onclick="UI.saveDspFunction('channel_nb')">Save my preset</button><button type="button" onclick="UI.resetDspFunction('channel_nb')">Reset</button></div>
+                            </details>
+                            
+                            <div id="dsp-function-channel_nb-status" class="advanced-control-status" aria-live="polite"></div>
                         </fieldset>
-                        <fieldset class="dsp-group"><legend title="Per-client IQ correction, not hardware ADC calibration.">IQ correction</legend>
-                            <label class="dsp-field"><span>DC removal</span><input id="dsp-if-dc" type="checkbox"></label>
-                            <label class="dsp-field"><span>Auto IQ (circular input)</span><input id="dsp-if-iq_auto" type="checkbox" title="Use on circular noise/calibration input; coherent signals can bias estimates"></label>
+                        <fieldset class="dsp-group dsp-function" data-dsp-function="wide_nb">
+                            <legend>Wideband noise blanker</legend>
+                            <label class="dsp-field"><span>Preset</span><select id="dsp-function-wide_nb" onchange="UI.selectDspFunction('wide_nb', this.value)"><option value="current">Current settings</option></select></label>
+                            <details class="dsp-function-parameters" id="dsp-function-wide_nb-parameters">
+                                <summary>Parameters / fine tuning</summary>
+                                <label class="dsp-field"><span>Wideband NB (before DDC)</span><input id="dsp-if-wide_nb" type="checkbox"></label>
+                            <label class="dsp-field"><span>Wide NB threshold dB</span><input id="dsp-if-nb_threshold" type="number" min="3" max="60" step="1" value="20"></label>
+                                <div class="dsp-actions"><button type="button" onclick="UI.applyDspFunction('wide_nb')">Apply</button><button type="button" onclick="UI.saveDspFunction('wide_nb')">Save my preset</button><button type="button" onclick="UI.resetDspFunction('wide_nb')">Reset</button></div>
+                            </details>
+                            
+                            <div id="dsp-function-wide_nb-status" class="advanced-control-status" aria-live="polite"></div>
+                        </fieldset>
+                        <fieldset class="dsp-group dsp-function" data-dsp-function="dc">
+                            <legend>DC removal</legend>
+                            <label class="dsp-field"><span>Preset</span><select id="dsp-function-dc" onchange="UI.selectDspFunction('dc', this.value)"><option value="current">Current settings</option></select></label>
+                            <details class="dsp-function-parameters" id="dsp-function-dc-parameters">
+                                <summary>Parameters / fine tuning</summary>
+                                <label class="dsp-field"><span>DC removal</span><input id="dsp-if-dc" type="checkbox"></label>
+                                <div class="dsp-actions"><button type="button" onclick="UI.applyDspFunction('dc')">Apply</button><button type="button" onclick="UI.saveDspFunction('dc')">Save my preset</button><button type="button" onclick="UI.resetDspFunction('dc')">Reset</button></div>
+                            </details>
+                            
+                            <div id="dsp-function-dc-status" class="advanced-control-status" aria-live="polite"></div>
+                        </fieldset>
+                        <fieldset class="dsp-group dsp-function" data-dsp-function="iq">
+                            <legend>IQ correction</legend>
+                            <label class="dsp-field"><span>Preset</span><select id="dsp-function-iq" onchange="UI.selectDspFunction('iq', this.value)" title="Automatic IQ estimation requires circular noise/calibration input."><option value="current">Current settings</option></select></label>
+                            <details class="dsp-function-parameters" id="dsp-function-iq-parameters">
+                                <summary>Parameters / fine tuning</summary>
+                                <label class="dsp-field"><span>Auto IQ (circular input)</span><input id="dsp-if-iq_auto" type="checkbox" title="Use on circular noise/calibration input; coherent signals can bias estimates"></label>
                             <label class="dsp-field"><span>Q gain error dB</span><input id="dsp-if-iq_gain_db" type="number" min="-6" max="6" step="0.1" value="0"></label>
                             <label class="dsp-field"><span>Phase error degrees</span><input id="dsp-if-iq_phase_deg" type="number" min="-20" max="20" step="0.1" value="0"></label>
+                                <div class="dsp-actions"><button type="button" onclick="UI.applyDspFunction('iq')">Apply</button><button type="button" onclick="UI.saveDspFunction('iq')">Save my preset</button><button type="button" onclick="UI.resetDspFunction('iq')">Reset</button></div>
+                            </details>
+                            
+                            <div id="dsp-function-iq-status" class="advanced-control-status" aria-live="polite"></div>
                         </fieldset>
-                        <fieldset class="dsp-group"><legend>Complex IF notch</legend>
-                            <label class="dsp-field"><span>Enable IF notch</span><input id="dsp-if-notch" type="checkbox"></label>
+                        <fieldset class="dsp-group dsp-function" data-dsp-function="if_notch">
+                            <legend>Complex IF notch</legend>
+                            <label class="dsp-field"><span>Preset</span><select id="dsp-function-if_notch" onchange="UI.selectDspFunction('if_notch', this.value)" title="Set the signed interference offset in Parameters; width presets retain that offset."><option value="current">Current settings</option></select></label>
+                            <details class="dsp-function-parameters" id="dsp-function-if_notch-parameters">
+                                <summary>Parameters / fine tuning</summary>
+                                <label class="dsp-field"><span>Enable IF notch</span><input id="dsp-if-notch" type="checkbox"></label>
                             <label class="dsp-field"><span>Signed offset Hz</span><input id="dsp-if-notch_hz" type="number" min="-1000000" max="1000000" step="10" value="0"></label>
                             <label class="dsp-field"><span>Width Hz</span><input id="dsp-if-notch_width" type="number" min="10" max="5000" step="10" value="100"></label>
+                                <div class="dsp-actions"><button type="button" onclick="UI.applyDspFunction('if_notch')">Apply</button><button type="button" onclick="UI.saveDspFunction('if_notch')">Save my preset</button><button type="button" onclick="UI.resetDspFunction('if_notch')">Reset</button></div>
+                            </details>
+                            
+                            <div id="dsp-function-if_notch-status" class="advanced-control-status" aria-live="polite"></div>
                         </fieldset>
-                        <fieldset class="dsp-group"><legend>Synchronous AM carrier</legend>
-                            <label class="dsp-field"><span>Carrier tracker (SAM)</span><input id="dsp-sam-enabled" type="checkbox"></label>
+                        <fieldset class="dsp-group dsp-function" data-dsp-function="sam">
+                            <legend>SAM carrier tracker</legend>
+                            <label class="dsp-field"><span>Preset</span><select id="dsp-function-sam" onchange="UI.selectDspFunction('sam', this.value)" title="Effective in SAM only."><option value="current">Current settings</option></select></label>
+                            <details class="dsp-function-parameters" id="dsp-function-sam-parameters">
+                                <summary>Parameters / fine tuning</summary>
+                                <label class="dsp-field"><span>Carrier tracker (SAM)</span><input id="dsp-sam-enabled" type="checkbox"></label>
                             <label class="dsp-field"><span>Carrier bandwidth Hz</span><input id="dsp-sam-bandwidth_hz" type="number" min="20" max="300" step="10" value="100"></label>
+                                <div class="dsp-actions"><button type="button" onclick="UI.applyDspFunction('sam')">Apply</button><button type="button" onclick="UI.saveDspFunction('sam')">Save my preset</button><button type="button" onclick="UI.resetDspFunction('sam')">Reset</button></div>
+                            </details>
                             <div id="dsp-sam-status" class="advanced-control-status">Native AFC / inactive</div>
+                            <div id="dsp-function-sam-status" class="advanced-control-status" aria-live="polite"></div>
                         </fieldset>
-                        </details>
                     </div>
                     <div id="openwebrx-section-interference" title="Listening audio only; digital decoder input is unchanged." class="openwebrx-section-divider" onclick="UI.toggleSection(this);">&blacktriangle;&nbsp;Audio DSP / enhancement</div>
                     <div class="openwebrx-section advanced-receiver-section closed dsp-workspace">
-                        <div class="dsp-preset-panel" data-dsp-preset-group="audio">
-                            <label class="dsp-field"><span>AF preset</span><select id="dsp-preset-audio" onchange="UI.selectDspPreset('audio', this.value)"><option value="manual">Current settings</option></select></label>
-                            <div id="dsp-preset-audio-description" class="dsp-preset-description" aria-live="polite"></div>
-                            <div class="dsp-actions">
-                                <button type="button" onclick="UI.applyDspPresetEdits('audio')">Apply</button>
-                                <button type="button" onclick="UI.saveDspUserPreset('audio')">Save my preset</button>
-                                <button type="button" onclick="UI.resetDspPreset('audio')">Reset preset</button>
-                            </div>
-                            <div id="dsp-preset-audio-status" class="advanced-control-status" aria-live="polite"></div>
-                        </div>
-                        <details id="dsp-preset-audio-parameters" class="dsp-preset-parameters">
-                            <summary>Parameters / fine tuning</summary>
-                        <fieldset class="dsp-group"><legend>Noise reduction</legend>
-                        <div class="advanced-gain-row">
-                            <label title="Legacy noise reduction supports mono audio only."><input type="checkbox" id="openwebrx-nr-enabled" class="openwebrx-nr-toggle" onchange="UI.previewDspLegacyNR(this.checked)"> Audio NR</label>
-                            <input title="Noise reduction level" disabled id="openwebrx-panel-nr" class="openwebrx-panel-slider" type="range" min="-20" max="20" value="0" step="1" oninput="UI.previewDspLegacyNRLevel(this.value)">
-                            <output id="openwebrx-nr-value">0 dB</output>
-                        </div>
-                        <div id="openwebrx-nr-status" class="advanced-control-status" aria-live="polite">Waiting for DSP</div>
-                            <label class="dsp-field"><span>Additional NR algorithm</span><select id="dsp-audio-nr" title="Spectral and adaptive NR support stereo. RNNoise and DeepFilterNet3 are for speech, not CW or digital modulation."><option value="off">Off</option><option value="spectral">Spectral Wiener</option><option value="adaptive">Adaptive block NLMS</option><option value="rnnoise">RNNoise (speech)</option><option value="deepfilternet">DeepFilterNet3 (speech)</option></select></label>
-                            <label class="dsp-field"><span>NR strength</span><input id="dsp-audio-strength" type="number" min="0" max="1" step="0.05" value="0.6"></label>
+                        <fieldset class="dsp-group dsp-function" data-dsp-function="legacy_nr">
+                            <legend>Legacy audio NR</legend>
+                            <label class="dsp-field"><span>Preset</span><select id="dsp-function-legacy_nr" onchange="UI.selectDspFunction('legacy_nr', this.value)" title="Mono legacy NR; threshold is adjustable."><option value="current">Current settings</option></select></label>
+                            <details class="dsp-function-parameters" id="dsp-function-legacy_nr-parameters">
+                                <summary>Parameters / fine tuning</summary>
+                                <div class="advanced-gain-row"><label title="Legacy noise reduction supports mono audio only."><input type="checkbox" id="openwebrx-nr-enabled" class="openwebrx-nr-toggle"> Audio NR</label>
+                            <input title="Noise reduction level" disabled id="openwebrx-panel-nr" class="openwebrx-panel-slider" type="range" min="-20" max="20" value="0" step="1">
+                            <output id="openwebrx-nr-value">0 dB</output></div>
+                                <div class="dsp-actions"><button type="button" onclick="UI.applyDspFunction('legacy_nr')">Apply</button><button type="button" onclick="UI.saveDspFunction('legacy_nr')">Save my preset</button><button type="button" onclick="UI.resetDspFunction('legacy_nr')">Reset</button></div>
+                            </details>
+                            <div id="openwebrx-nr-status" class="advanced-control-status" aria-live="polite">Waiting for DSP</div>
+                            <div id="dsp-function-legacy_nr-status" class="advanced-control-status" aria-live="polite"></div>
                         </fieldset>
-                        <fieldset class="dsp-group"><legend>Audio notches</legend>
-                            <label class="dsp-field"><span>Persistent-tone ANF</span><input type="checkbox" id="openwebrx-anf"></label>
+                        <fieldset class="dsp-group dsp-function" data-dsp-function="nr">
+                            <legend>Advanced noise reduction</legend>
+                            <label class="dsp-field"><span>Preset</span><select id="dsp-function-nr" onchange="UI.selectDspFunction('nr', this.value)" title="Neural models are for speech; availability depends on the server."><option value="current">Current settings</option></select></label>
+                            <details class="dsp-function-parameters" id="dsp-function-nr-parameters">
+                                <summary>Parameters / fine tuning</summary>
+                                <label class="dsp-field"><span>Additional NR algorithm</span><select id="dsp-audio-nr" title="Spectral and adaptive NR support stereo. RNNoise and DeepFilterNet3 are for speech, not CW or digital modulation."><option value="off">Off</option><option value="spectral">Spectral Wiener</option><option value="adaptive">Adaptive block NLMS</option><option value="rnnoise">RNNoise (speech)</option><option value="deepfilternet">DeepFilterNet3 (speech)</option></select></label>
+                            <label class="dsp-field"><span>NR strength</span><input id="dsp-audio-strength" type="number" min="0" max="1" step="0.05" value="0.6"></label>
+                                <div class="dsp-actions"><button type="button" onclick="UI.applyDspFunction('nr')">Apply</button><button type="button" onclick="UI.saveDspFunction('nr')">Save my preset</button><button type="button" onclick="UI.resetDspFunction('nr')">Reset</button></div>
+                            </details>
+                            
+                            <div id="dsp-function-nr-status" class="advanced-control-status" aria-live="polite"></div>
+                        </fieldset>
+                        <fieldset class="dsp-group dsp-function" data-dsp-function="notch">
+                            <legend>Audio notch / persistent-tone ANF</legend>
+                            <label class="dsp-field"><span>Preset</span><select id="dsp-function-notch" onchange="UI.selectDspFunction('notch', this.value)" title="Manual and automatic notches share width. Enter unwanted tone frequencies; avoid suppressing desired CW."><option value="current">Current settings</option></select></label>
+                            <details class="dsp-function-parameters" id="dsp-function-notch-parameters">
+                                <summary>Parameters / fine tuning</summary>
+                                <label class="dsp-field"><span>Persistent-tone ANF</span><input type="checkbox" id="openwebrx-anf"></label>
                             <label class="dsp-field"><span>Manual notch Hz</span><input type="text" id="openwebrx-notch-frequencies" placeholder="1000, 1500"></label>
                             <label class="dsp-field"><span>Width Hz</span><input type="number" id="openwebrx-notch-width" min="5" max="500" value="50"></label>
-                            <label class="dsp-field"><span>Adaptive predictor ANF</span><input id="dsp-audio-adaptive_anf" type="checkbox"></label>
+                                <div class="dsp-actions"><button type="button" onclick="UI.applyDspFunction('notch')">Apply</button><button type="button" onclick="UI.saveDspFunction('notch')">Save my preset</button><button type="button" onclick="UI.resetDspFunction('notch')">Reset</button></div>
+                            </details>
+                            
+                            <div id="dsp-function-notch-status" class="advanced-control-status" aria-live="polite"></div>
+                        </fieldset>
+                        <fieldset class="dsp-group dsp-function" data-dsp-function="anf">
+                            <legend>Adaptive predictor ANF</legend>
+                            <label class="dsp-field"><span>Preset</span><select id="dsp-function-anf" onchange="UI.selectDspFunction('anf', this.value)"><option value="current">Current settings</option></select></label>
+                            <details class="dsp-function-parameters" id="dsp-function-anf-parameters">
+                                <summary>Parameters / fine tuning</summary>
+                                <label class="dsp-field"><span>Adaptive predictor ANF</span><input id="dsp-audio-adaptive_anf" type="checkbox"></label>
                             <label class="dsp-field"><span>Adaptive ANF strength</span><input id="dsp-audio-anf_strength" type="number" min="0" max="1" step="0.05" value="0.8"></label>
+                                <div class="dsp-actions"><button type="button" onclick="UI.applyDspFunction('anf')">Apply</button><button type="button" onclick="UI.saveDspFunction('anf')">Save my preset</button><button type="button" onclick="UI.resetDspFunction('anf')">Reset</button></div>
+                            </details>
+                            
+                            <div id="dsp-function-anf-status" class="advanced-control-status" aria-live="polite"></div>
                         </fieldset>
-                        <fieldset class="dsp-group"><legend>Passband and CW APF</legend>
-                            <label class="dsp-field"><span>High-pass Hz (0 off)</span><input id="dsp-audio-highpass" type="number" min="0" max="20000" step="10" value="0"></label>
+                        <fieldset class="dsp-group dsp-function" data-dsp-function="filter">
+                            <legend>Audio passband</legend>
+                            <label class="dsp-field"><span>Preset</span><select id="dsp-function-filter" onchange="UI.selectDspFunction('filter', this.value)"><option value="current">Current settings</option></select></label>
+                            <details class="dsp-function-parameters" id="dsp-function-filter-parameters">
+                                <summary>Parameters / fine tuning</summary>
+                                <label class="dsp-field"><span>High-pass Hz (0 off)</span><input id="dsp-audio-highpass" type="number" min="0" max="20000" step="10" value="0"></label>
                             <label class="dsp-field"><span>Low-pass Hz (0 off)</span><input id="dsp-audio-lowpass" type="number" min="0" max="24000" step="10" value="0"></label>
-                            <label class="dsp-field"><span>CW peak Hz (0 off)</span><input id="dsp-audio-apf" type="number" min="0" max="10000" step="10" value="0"></label>
-                            <label class="dsp-field"><span>APF bandwidth Hz</span><input id="dsp-audio-apf_width" type="number" min="20" max="2000" step="10" value="100"></label>
+                                <div class="dsp-actions"><button type="button" onclick="UI.applyDspFunction('filter')">Apply</button><button type="button" onclick="UI.saveDspFunction('filter')">Save my preset</button><button type="button" onclick="UI.resetDspFunction('filter')">Reset</button></div>
+                            </details>
+                            
+                            <div id="dsp-function-filter-status" class="advanced-control-status" aria-live="polite"></div>
                         </fieldset>
-                        <fieldset class="dsp-group"><legend>Audio equalizer</legend>
-                            <label class="dsp-field"><span>250 Hz dB</span><input id="dsp-audio-eq_low" type="number" min="-12" max="12" step="1" value="0"></label>
+                        <fieldset class="dsp-group dsp-function" data-dsp-function="apf">
+                            <legend>CW audio peak filter</legend>
+                            <label class="dsp-field"><span>Preset</span><select id="dsp-function-apf" onchange="UI.selectDspFunction('apf', this.value)" title="CW presets start at 600 Hz; adjust to the received pitch."><option value="current">Current settings</option></select></label>
+                            <details class="dsp-function-parameters" id="dsp-function-apf-parameters">
+                                <summary>Parameters / fine tuning</summary>
+                                <label class="dsp-field"><span>CW peak Hz (0 off)</span><input id="dsp-audio-apf" type="number" min="0" max="10000" step="10" value="0"></label>
+                            <label class="dsp-field"><span>APF bandwidth Hz</span><input id="dsp-audio-apf_width" type="number" min="20" max="2000" step="10" value="100"></label>
+                                <div class="dsp-actions"><button type="button" onclick="UI.applyDspFunction('apf')">Apply</button><button type="button" onclick="UI.saveDspFunction('apf')">Save my preset</button><button type="button" onclick="UI.resetDspFunction('apf')">Reset</button></div>
+                            </details>
+                            
+                            <div id="dsp-function-apf-status" class="advanced-control-status" aria-live="polite"></div>
+                        </fieldset>
+                        <fieldset class="dsp-group dsp-function" data-dsp-function="eq">
+                            <legend>Audio equalizer</legend>
+                            <label class="dsp-field"><span>Preset</span><select id="dsp-function-eq" onchange="UI.selectDspFunction('eq', this.value)" title="Three peaking bands at 250 Hz, 1 kHz and 3 kHz; not shelving filters."><option value="current">Current settings</option></select></label>
+                            <details class="dsp-function-parameters" id="dsp-function-eq-parameters">
+                                <summary>Parameters / fine tuning</summary>
+                                <label class="dsp-field"><span>250 Hz dB</span><input id="dsp-audio-eq_low" type="number" min="-12" max="12" step="1" value="0"></label>
                             <label class="dsp-field"><span>1 kHz dB</span><input id="dsp-audio-eq_mid" type="number" min="-12" max="12" step="1" value="0"></label>
                             <label class="dsp-field"><span>3 kHz dB</span><input id="dsp-audio-eq_high" type="number" min="-12" max="12" step="1" value="0"></label>
+                                <div class="dsp-actions"><button type="button" onclick="UI.applyDspFunction('eq')">Apply</button><button type="button" onclick="UI.saveDspFunction('eq')">Save my preset</button><button type="button" onclick="UI.resetDspFunction('eq')">Reset</button></div>
+                            </details>
+                            
+                            <div id="dsp-function-eq-status" class="advanced-control-status" aria-live="polite"></div>
                         </fieldset>
-                        <fieldset class="dsp-group"><legend title="Audio gain after demodulation; separate from native and hardware AGC.">AF leveler</legend>
-                            <label class="dsp-field"><span>Enable AF leveler</span><input id="dsp-audio-leveler" type="checkbox"></label>
+                        <fieldset class="dsp-group dsp-function" data-dsp-function="leveler">
+                            <legend>AF leveler</legend>
+                            <label class="dsp-field"><span>Preset</span><select id="dsp-function-leveler" onchange="UI.selectDspFunction('leveler', this.value)" title="Post-demodulation audio gain; independent of RF and native AGC."><option value="current">Current settings</option></select></label>
+                            <details class="dsp-function-parameters" id="dsp-function-leveler-parameters">
+                                <summary>Parameters / fine tuning</summary>
+                                <label class="dsp-field"><span>Enable AF leveler</span><input id="dsp-audio-leveler" type="checkbox"></label>
                             <label class="dsp-field"><span>Target dBFS</span><input id="dsp-audio-target_db" type="number" min="-40" max="-3" step="1" value="-18"></label>
                             <label class="dsp-field"><span>Attack ms</span><input id="dsp-audio-attack_ms" type="number" min="1" max="200" step="1" value="10"></label>
                             <label class="dsp-field"><span>Release ms</span><input id="dsp-audio-release_ms" type="number" min="20" max="5000" step="10" value="500"></label>
                             <label class="dsp-field"><span>Hang ms</span><input id="dsp-audio-hang_ms" type="number" min="0" max="3000" step="10" value="100"></label>
                             <label class="dsp-field"><span>Max gain dB</span><input id="dsp-audio-max_gain_db" type="number" min="0" max="60" step="1" value="24"></label>
+                                <div class="dsp-actions"><button type="button" onclick="UI.applyDspFunction('leveler')">Apply</button><button type="button" onclick="UI.saveDspFunction('leveler')">Save my preset</button><button type="button" onclick="UI.resetDspFunction('leveler')">Reset</button></div>
+                            </details>
+                            
+                            <div id="dsp-function-leveler-status" class="advanced-control-status" aria-live="polite"></div>
                         </fieldset>
-                        </details>
                     </div>
                     <div id="openwebrx-section-dsp_diagnostics" class="openwebrx-section-divider" onclick="UI.toggleSection(this);">&blacktriangle;&nbsp;DSP diagnostics</div>
                     <div class="openwebrx-section advanced-receiver-section closed dsp-workspace">

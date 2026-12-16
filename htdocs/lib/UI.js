@@ -54,7 +54,7 @@ UI.loadSettings = function() {
 
     this.loadInterference();
     this.loadEnhancements();
-    this.initDspPresets();
+    this.initDspFunctions();
 
     // Toggle UI sections
     for (section in this.sections) {
@@ -353,13 +353,7 @@ UI.toggleNR = function(on) {
 
 // Send changed noise reduction parameters to the server.
 UI.updateNR = function() {
-    // Keyboard shortcuts still use the original immediate NR API.
-    const applied = this.dspPresetApplied?.audio;
-    if (applied) {
-        applied.legacy.nr_enabled = this.nrEnabled;
-        applied.legacy.nr_threshold = this.nrThreshold;
-        this.describeDspPreset("audio");
-    }
+    if (this.dspFunctionElement && this.dspFunctionElement("legacy_nr")) this.describeDspFunction("legacy_nr");
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
     ws.send(JSON.stringify({
         'type': 'connectionproperties',
@@ -905,24 +899,19 @@ UI.setDeepfilterAvailable = function(available) {
     option.disabled = !available;
     option.textContent = available ? "DeepFilterNet3 (speech)" : "DeepFilterNet3 (native library unavailable)";
 };
-UI.readEnhancement = function(group, report=true) {
+UI.applyEnhancement = function(group) {
     const defaults = this.enhancementDefaults[group];
     const config = {};
     for (const [key, defaultValue] of Object.entries(defaults)) {
         const field = this.enhancementField(group, key);
-        if (!field.checkValidity() || (typeof defaultValue === "number" && field.value === "")) { if (report) field.reportValidity(); return; }
+        if (!field.checkValidity()) { field.reportValidity(); return; }
         config[key] = typeof defaultValue === "boolean" ? field.checked :
             (typeof defaultValue === "number" ? Number(field.value) : field.value);
     }
     if (group === "audio" && config.lowpass && config.highpass >= config.lowpass) {
-        if (report) document.getElementById("dsp-advanced-status").textContent = "High-pass must be below low-pass";
+        document.getElementById("dsp-advanced-status").textContent = "High-pass must be below low-pass";
         return;
     }
-    return config;
-};
-UI.applyEnhancement = function(group) {
-    const config = this.readEnhancement(group);
-    if (!config) return;
     LS.save("dsp_" + group, JSON.stringify(config));
     if (ws && ws.readyState === WebSocket.OPEN) {
         const name = {audio:"audio_enhancement", if:"if_enhancement", agc:"native_agc", sam:"sam_tracking"}[group];
@@ -934,194 +923,195 @@ UI.resetEnhancement = function(group) {
     this.applyEnhancement(group);
 };
 
-/* Built-in presets are immutable recipes; active edits and the user's saved
- * recipe are independent. IF and AF share the legacy interference wire object,
- * but applying one scope preserves the committed fields of the other. */
-UI.dspPresetRecipes = {
-    if: {
-        off: {label:"Off / original signal", hint:"Bypass optional IF and SAM enhancement."},
-        impulse: {label:"Impulse noise", hint:"Channel NB for short impulse interference.", legacy:{nb:true,threshold_db:18}},
-        impulse_strong: {label:"Heavy impulse noise", hint:"Wideband interpolating NB before DDC; may affect decoder input.", enhancement:{wide_nb:true,nb_threshold:16}},
-        dc: {label:"DC spike removal", hint:"Remove DC offset; manual IQ calibration remains available.", enhancement:{dc:true}},
-        sam: {label:"SAM fading", hint:"Optional SAM carrier tracker, only effective in SAM.", sam:{enabled:true,bandwidth_hz:60}}
-    },
-    audio: {
-        off: {label:"Off / original audio", hint:"Bypass optional audio enhancement."},
-        speech_light: {label:"Speech — light", hint:"Moderate spectral NR; preserves wider audio.", enhancement:{nr:"spectral",strength:0.35}},
-        speech_clear: {label:"Speech — clear", hint:"Spectral NR and speech-band shaping.", enhancement:{nr:"spectral",strength:0.6,highpass:250,lowpass:3000,eq_mid:2}},
-        speech_strong: {label:"Speech — strong", hint:"Stronger spectral noise reduction; may alter weak speech.", enhancement:{nr:"spectral",strength:0.85,highpass:300,lowpass:2700,eq_mid:2}},
-        rnnoise: {label:"Speech — RNNoise", hint:"Native speech model; availability depends on server.", enhancement:{nr:"rnnoise",strength:0.7}},
-        deepfilter: {label:"Speech — DeepFilterNet3", hint:"Native neural speech model, with additional latency.", enhancement:{nr:"deepfilternet",strength:0.75}},
-        carrier: {label:"Whistle / carrier suppression", hint:"Persistent-tone ANF. Not recommended for CW or digital tones.", legacy:{auto:true,width:40}},
-        adaptive: {label:"Adaptive noise reduction", hint:"Block NLMS noise reduction.", enhancement:{nr:"adaptive",strength:0.55}},
-        speech_level: {label:"Speech — level and clarity", hint:"Moderate spectral NR and AF leveler for variable listening volume.", enhancement:{nr:"spectral",strength:0.45,highpass:200,lowpass:3000,leveler:true,target_db:-18,max_gain_db:18}},
-        tones: {label:"Adaptive tone suppression", hint:"Predictor ANF for interfering tones; avoid wanted CW or digital tones.", enhancement:{adaptive_anf:true,anf_strength:0.6}},
-        cw: {label:"CW — narrow listening", hint:"600 Hz audio peak, 100 Hz width; adjust to your CW pitch.", enhancement:{apf:600,apf_width:100,highpass:300,lowpass:1000}}
-    }
+/* Independent preset scopes: retain the current protocol's complete object
+ * contracts, but replace only the fields owned by the selected function. */
+UI.dspFunctions = {
+    channel_nb: {"group":"interference","fields":{"nb":"openwebrx-nb","threshold_db":"openwebrx-nb-threshold"},"recipes":{"off":["Off",false,20],"light":["Light",true,24],"normal":["Moderate",true,20],"strong":["Strong",true,16]}},
+    wide_nb: {"group":"if","fields":{"wide_nb":"dsp-if-wide_nb","nb_threshold":"dsp-if-nb_threshold"},"recipes":{"off":["Off",false,20],"light":["Light",true,24],"normal":["Moderate",true,20],"strong":["Strong",true,16]}},
+    dc: {"group":"if","fields":{"dc":"dsp-if-dc"},"recipes":{"off":["Off",false],"on":["Remove DC spike",true]}},
+    iq: {"group":"if","fields":{"iq_auto":"dsp-if-iq_auto","iq_gain_db":"dsp-if-iq_gain_db","iq_phase_deg":"dsp-if-iq_phase_deg"},"recipes":{"off":["Off / uncorrected",false,0,0],"manual":["Manual calibration",false,null,null],"auto":["Automatic (circular noise)",true,0,0]}},
+    if_notch: {"group":"if","fields":{"notch":"dsp-if-notch","notch_hz":"dsp-if-notch_hz","notch_width":"dsp-if-notch_width"},"recipes":{"off":["Off",false,null,100],"narrow":["Narrow · 50 Hz",true,null,50],"normal":["Standard · 100 Hz",true,null,100],"wide":["Wide · 250 Hz",true,null,250]}},
+    sam: {"group":"sam","fields":{"enabled":"dsp-sam-enabled","bandwidth_hz":"dsp-sam-bandwidth_hz"},"recipes":{"off":["Native AFC",false,100],"slow":["Slow · 40 Hz",true,40],"normal":["Normal · 100 Hz",true,100],"fast":["Fast · 200 Hz",true,200]}},
+    legacy_nr: {"group":"nr","fields":{"nr_enabled":"openwebrx-nr-enabled","nr_threshold":"openwebrx-panel-nr"},"recipes":{"off":["Off",false,0],"standard":["Standard · 0 dB",true,0]}},
+    nr: {"group":"audio","fields":{"nr":"dsp-audio-nr","strength":"dsp-audio-strength"},"recipes":{"off":["Off","off",0.6],"spectral_light":["Spectral · light","spectral",0.35],"spectral_normal":["Spectral · moderate","spectral",0.6],"spectral_strong":["Spectral · strong","spectral",0.85],"adaptive_light":["Adaptive NLMS · light","adaptive",0.35],"adaptive_normal":["Adaptive NLMS · moderate","adaptive",0.6],"adaptive_strong":["Adaptive NLMS · strong","adaptive",0.85],"rnnoise_light":["RNNoise · light","rnnoise",0.4],"rnnoise":["RNNoise · moderate","rnnoise",0.7],"rnnoise_strong":["RNNoise · strong","rnnoise",0.9],"dfn_light":["DeepFilterNet3 · light","deepfilternet",0.4],"dfn":["DeepFilterNet3 · moderate","deepfilternet",0.75],"dfn_strong":["DeepFilterNet3 · strong","deepfilternet",0.95]}},
+    notch: {"group":"interference","fields":{"auto":"openwebrx-anf","frequencies":"openwebrx-notch-frequencies","width":"openwebrx-notch-width"},"recipes":{"off":["Off",false,[],50],"auto_narrow":["Auto · 25 Hz",true,[],25],"auto_normal":["Auto · 50 Hz",true,[],50],"auto_wide":["Auto · 100 Hz",true,[],100],"manual_narrow":["Manual · 25 Hz",false,null,25],"manual_normal":["Manual · 50 Hz",false,null,50],"manual_wide":["Manual · 100 Hz",false,null,100]}},
+    anf: {"group":"audio","fields":{"adaptive_anf":"dsp-audio-adaptive_anf","anf_strength":"dsp-audio-anf_strength"},"recipes":{"off":["Off",false,0.8],"light":["Light",true,0.35],"normal":["Moderate",true,0.6],"strong":["Strong",true,0.85]}},
+    filter: {"group":"audio","fields":{"highpass":"dsp-audio-highpass","lowpass":"dsp-audio-lowpass"},"recipes":{"off":["Off / original",0,0],"speech_wide":["Wide speech · 200–3500 Hz",200,3500],"speech":["Speech · 250–3000 Hz",250,3000],"speech_narrow":["Narrow speech · 300–2400 Hz",300,2400],"rumble":["Rumble cut · 200 Hz HP",200,0],"hiss":["Hiss cut · 3000 Hz LP",0,3000]}},
+    apf: {"group":"audio","fields":{"apf":"dsp-audio-apf","apf_width":"dsp-audio-apf_width"},"recipes":{"off":["Off",0,100],"wide":["CW · 250 Hz width",600,250],"normal":["CW · 100 Hz width",600,100],"narrow":["CW · 50 Hz width",600,50]}},
+    eq: {"group":"audio","fields":{"eq_low":"dsp-audio-eq_low","eq_mid":"dsp-audio-eq_mid","eq_high":"dsp-audio-eq_high"},"recipes":{"flat":["Flat / off",0,0,0],"clarity":["Speech clarity",-3,2,3],"dx":["DX / weak speech",-5,4,2],"warm":["Warm voice",3,1,-3],"hiss":["Hiss reduction",0,2,-6],"broadcast":["Broadcast listening",2,-1,2],"bright":["Bright / presence",-2,1,4],"focus":["Midrange focus",-5,3,-5]}},
+    leveler: {"group":"audio","fields":{"leveler":"dsp-audio-leveler","target_db":"dsp-audio-target_db","attack_ms":"dsp-audio-attack_ms","release_ms":"dsp-audio-release_ms","hang_ms":"dsp-audio-hang_ms","max_gain_db":"dsp-audio-max_gain_db"},"recipes":{"off":["Off",false,-18,10,500,100,24],"gentle":["Gentle leveling",true,-20,30,1200,200,12],"normal":["Normal speech",true,-18,10,500,100,24],"fast":["Fast response",true,-18,5,250,50,18],"slow":["Slow / stable",true,-20,40,2000,250,18]}}
 };
-UI.dspPresetDefault = function(group) {
-    return group === "if" ?
-        {enhancement:{...this.enhancementDefaults.if},sam:{...this.enhancementDefaults.sam},legacy:{nb:false,threshold_db:20}} :
-        {enhancement:{...this.enhancementDefaults.audio},legacy:{auto:false,frequencies:[],width:50,nr_enabled:false,nr_threshold:0}};
+UI.dspFunctionDefaults = function(group) {
+    if (group === "interference") return {nb:false,threshold_db:20,auto:false,frequencies:[],width:50};
+    if (group === "nr") return {nr_enabled:false,nr_threshold:0};
+    return this.enhancementDefaults[group];
 };
-UI.dspPresetRecipe = function(group, id) {
-    const recipe = this.dspPresetRecipes[group][id];
-    if (!recipe) return null;
-    const value = this.dspPresetDefault(group);
-    Object.keys(value).forEach(key => Object.assign(value[key], recipe[key] || {}));
-    return value;
-};
-UI.readDspPresetStorage = function(key) {
+UI.dspFunctionStorage = function(key) {
     if (!LS.has(key)) return null;
     try { return JSON.parse(LS.loadStr(key)); }
-    catch (error) { console.warn("Invalid DSP preset preference", key, error.message); return null; }
+    catch (error) { console.warn("Invalid DSP preference",key,error.message); return null; }
 };
-UI.dspPresetNode = function(group, suffix="") {
-    return document.getElementById("dsp-preset-" + group + suffix);
+UI.dspFunctionGroup = function(group) {
+    const defaults = this.dspFunctionDefaults(group);
+    if (group === "nr") return {nr_enabled:this.nrEnabled,nr_threshold:this.nrThreshold};
+    const saved = this.dspFunctionStorage(group === "interference" ? group : "dsp_" + group);
+    return Object.fromEntries(Object.entries(defaults).map(([key,value]) => [key,saved?.[key] ?? value]));
 };
-UI.previewDspLegacyNR = function(on) {
-    document.getElementById("openwebrx-panel-nr").disabled = !on;
+UI.dspFunctionElement = function(id,suffix="") {
+    return document.getElementById("dsp-function-" + id + suffix);
 };
-UI.previewDspLegacyNRLevel = function(value) {
-    document.getElementById("openwebrx-nr-value").textContent = value + " dB";
+UI.dspFunctionCurrent = function(id) {
+    const spec = this.dspFunctions[id];
+    const config = this.dspFunctionGroup(spec.group);
+    return Object.keys(spec.fields).map(key => config[key]);
 };
-UI.readDspPreset = function(group) {
-    const enhancement = this.readEnhancement(group,false);
-    if (!enhancement) return null;
-    if (group === "if") {
-        const sam = this.readEnhancement("sam",false);
-        const threshold = document.getElementById("openwebrx-nb-threshold");
-        if (!sam || !threshold.checkValidity() || threshold.value === "") return null;
-        return {enhancement,sam,legacy:{nb:document.getElementById("openwebrx-nb").checked,threshold_db:Number(threshold.value)}};
+UI.readDspFunction = function(id) {
+    const spec = this.dspFunctions[id];
+    const defaults = this.dspFunctionDefaults(spec.group);
+    const values = [];
+    for (const [key,fieldId] of Object.entries(spec.fields)) {
+        const field = document.getElementById(fieldId);
+        if (!field.checkValidity()) return null;
+        let value = field.value;
+        if (Array.isArray(defaults[key])) {
+            value = value.trim() ? value.split(",").map(part => Number(part.trim())) : [];
+            if (value.length > 8 || value.some(f => !Number.isFinite(f) || f < 20 || f > 24000)) return null;
+        } else if (typeof defaults[key] === "boolean") value = field.checked;
+        else if (typeof defaults[key] === "number") {
+            if (value === "" || !Number.isFinite(Number(value))) return null;
+            value = Number(value);
+        }
+        values.push(value);
     }
-    const width = document.getElementById("openwebrx-notch-width");
-    const input = document.getElementById("openwebrx-notch-frequencies").value.trim();
-    const frequencies = input ? input.split(",").map(v => Number(v.trim())) : [];
-    if (!width.checkValidity() || width.value === "" || frequencies.length > 8 ||
-        frequencies.some(f => !Number.isFinite(f) || f < 20 || f > 24000)) return null;
-    return {enhancement,legacy:{auto:document.getElementById("openwebrx-anf").checked,
-        frequencies,width:Number(width.value),nr_enabled:document.getElementById("openwebrx-nr-enabled").checked,
-        nr_threshold:Number(document.getElementById("openwebrx-panel-nr").value)}};
+    if (id === "filter" && values[1] && values[0] >= values[1]) return null;
+    return values;
 };
-UI.populateDspPreset = function(group, value) {
-    this.populateEnhancement(group,value.enhancement);
-    const legacy = value.legacy;
-    if (group === "if") {
-        this.populateEnhancement("sam",value.sam);
-        document.getElementById("openwebrx-nb").checked = legacy.nb;
-        document.getElementById("openwebrx-nb-threshold").value = legacy.threshold_db;
+UI.populateDspFunction = function(id,values) {
+    Object.values(this.dspFunctions[id].fields).forEach((fieldId,i) => {
+        const field = document.getElementById(fieldId);
+        const value = values[i];
+        if (typeof value === "boolean") field.checked = value;
+        else field.value = Array.isArray(value) ? value.join(", ") : value;
+    });
+    if (id === "legacy_nr") {
+        document.getElementById("openwebrx-panel-nr").disabled = !values[0];
+        document.getElementById("openwebrx-nr-value").textContent = values[1] + " dB";
+    }
+};
+UI.savedDspFunction = function(id) {
+    const saved = this.dspFunctionStorage("dsp_function_user_" + id);
+    return Array.isArray(saved) && saved.length === Object.keys(this.dspFunctions[id].fields).length ? saved : null;
+};
+UI.dspFunctionRecipe = function(id,preset,context=this.dspFunctionCurrent(id)) {
+    if (preset === "current") return this.dspFunctionCurrent(id);
+    if (preset === "user") return this.savedDspFunction(id);
+    const recipe = this.dspFunctions[id].recipes[preset];
+    return recipe ? recipe.slice(1).map((value,i) => value === null ? context[i] : value) : null;
+};
+UI.describeDspFunction = function(id) {
+    const select = this.dspFunctionElement(id);
+    if (!select) return;
+    const active = this.dspFunctionCurrent(id);
+    const draft = this.readDspFunction(id);
+    const recipe = this.dspFunctionRecipe(id,select.value,active);
+    const equal = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+    const status = this.dspFunctionElement(id,"-status");
+    status.textContent = !draft ? "Check parameters" :
+        !equal(draft,active) ? "Edited — Apply to use" :
+        !equal(active,recipe) ? "Applied · modified from preset" : "";
+};
+UI.initDspFunctions = function() {
+    const equal = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+    for (const [id,spec] of Object.entries(this.dspFunctions)) {
+        const select = this.dspFunctionElement(id);
+        if (!select) continue;
+        const option = (label,value) => {
+            const node = document.createElement("option");
+            node.value = value;
+            node.textContent = label;
+            return node;
+        };
+        const current = this.dspFunctionCurrent(id);
+        const saved = this.savedDspFunction(id);
+        this.populateDspFunction(id,current);
+        select.replaceChildren(option("Current / custom","current"),
+            ...Object.entries(spec.recipes).map(([key,recipe]) => option(recipe[0],key)),
+            option("My saved preset","user"));
+        select.options[select.options.length-1].disabled = !saved;
+        const key = "dsp_function_active_" + id;
+        const stored = LS.has(key) ? LS.loadStr(key) : "";
+        const match = Object.keys(spec.recipes).find(name => equal(current,this.dspFunctionRecipe(id,name,current)));
+        select.value = (Object.hasOwn(spec.recipes,stored) || stored === "current" || (stored === "user" && saved)) ?
+            stored : (match || (equal(saved,current) ? "user" : "current"));
+        const details = this.dspFunctionElement(id,"-parameters");
+        details.oninput = details.onchange = () => {
+            if (id === "legacy_nr") {
+                const on = document.getElementById("openwebrx-nr-enabled").checked;
+                const slider = document.getElementById("openwebrx-panel-nr");
+                slider.disabled = !on;
+                document.getElementById("openwebrx-nr-value").textContent = slider.value + " dB";
+            }
+            this.describeDspFunction(id);
+        };
+        this.describeDspFunction(id);
+    }
+};
+UI.commitDspFunction = function(id,values) {
+    const spec = this.dspFunctions[id];
+    const group = spec.group;
+    const config = this.dspFunctionGroup(group);
+    Object.keys(spec.fields).forEach((key,i) => { config[key] = values[i]; });
+    let params;
+    if (group === "nr") {
+        this.nrEnabled = config.nr_enabled;
+        this.nrThreshold = config.nr_threshold;
+        LS.save("nr_enabled",this.nrEnabled);
+        LS.save("nr_threshold",this.nrThreshold);
+        params = config;
     } else {
-        document.getElementById("openwebrx-anf").checked = legacy.auto;
-        document.getElementById("openwebrx-notch-frequencies").value = legacy.frequencies.join(", ");
-        document.getElementById("openwebrx-notch-width").value = legacy.width;
-        document.getElementById("openwebrx-nr-enabled").checked = legacy.nr_enabled;
-        document.getElementById("openwebrx-panel-nr").value = legacy.nr_threshold;
-        this.previewDspLegacyNR(legacy.nr_enabled);
-        this.previewDspLegacyNRLevel(legacy.nr_threshold);
+        LS.save(group === "interference" ? group : "dsp_" + group,JSON.stringify(config));
+        const wire = {interference:"interference",if:"if_enhancement",audio:"audio_enhancement",sam:"sam_tracking"};
+        params = {[wire[group]]:config};
     }
-};
-UI.commitDspPreset = function(group, value) {
-    const interference = this.readDspPresetStorage("interference") ||
-        {nb:false,threshold_db:20,auto:false,frequencies:[],width:50};
-    const params = {interference};
-    if (group === "if") {
-        Object.assign(interference,value.legacy);
-        params.if_enhancement = value.enhancement;
-        params.sam_tracking = value.sam;
-        LS.save("dsp_sam",JSON.stringify(value.sam));
-    } else {
-        const {nr_enabled,nr_threshold,...notches} = value.legacy;
-        Object.assign(interference,notches);
-        params.audio_enhancement = value.enhancement;
-        Object.assign(params,{nr_enabled,nr_threshold});
-        this.nrEnabled = nr_enabled;
-        this.nrThreshold = nr_threshold;
-        LS.save("nr_enabled",nr_enabled);
-        LS.save("nr_threshold",nr_threshold);
-    }
-    LS.save("interference",JSON.stringify(interference));
-    LS.save("dsp_" + group,JSON.stringify(value.enhancement));
-    LS.save("dsp_preset_active_" + group,this.dspPresetNode(group).value);
-    this.dspPresetApplied[group] = value;
+    LS.save("dsp_function_active_" + id,this.dspFunctionElement(id).value);
     if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({type:"connectionproperties",params}));
     }
-    this.describeDspPreset(group);
+    this.describeDspFunction(id);
 };
-UI.describeDspPreset = function(group) {
-    const id = this.dspPresetNode(group).value;
-    const recipe = this.dspPresetRecipes[group][id];
-    const base = recipe ? this.dspPresetRecipe(group,id) :
-        (id === "user" ? this.readDspPresetStorage("dsp_preset_user_" + group) : this.dspPresetApplied[group]);
-    const current = this.readDspPreset(group);
-    const changed = JSON.stringify(current) !== JSON.stringify(base);
-    this.dspPresetNode(group,"-description").textContent = recipe ? recipe.hint :
-        (id === "user" ? "Your saved parameters, stored in this browser." : "Existing or manually configured parameters.");
-    const pending = JSON.stringify(current) !== JSON.stringify(this.dspPresetApplied[group]);
-    this.dspPresetNode(group,"-status").textContent = pending ? "Edited — Apply or Save my preset" :
-        (changed ? "Applied · modified from preset" : "Applied settings");
-};
-UI.initDspPresets = function() {
-    this.dspPresetApplied = {};
-    for (const group of ["if","audio"]) {
-        const select = this.dspPresetNode(group);
-        if (!select) continue;
-        const saved = this.readDspPresetStorage("dsp_preset_user_" + group);
-        const option = (label,id) => {
-            const element = document.createElement("option");
-            element.textContent = label;
-            element.value = id;
-            return element;
-        };
-        select.replaceChildren(option("Current settings","manual"),
-            ...Object.entries(this.dspPresetRecipes[group]).map(([id,recipe]) => option(recipe.label,id)),
-            option("My saved preset","user"));
-        select.options[select.options.length-1].disabled = !saved;
-        const current = this.readDspPreset(group);
-        this.dspPresetApplied[group] = current;
-        const stored = LS.has("dsp_preset_active_" + group) ? LS.loadStr("dsp_preset_active_" + group) : "";
-        const match = Object.keys(this.dspPresetRecipes[group]).find(id =>
-            JSON.stringify(this.dspPresetRecipe(group,id)) === JSON.stringify(current));
-        select.value = stored && (this.dspPresetRecipes[group][stored] || stored === "manual" || (stored === "user" && saved)) ?
-            stored : (match || "manual");
-        const details = this.dspPresetNode(group,"-parameters");
-        details.oninput = details.onchange = event => {
-            if (["dsp-low-cut","dsp-high-cut","dsp-if-shift"].includes(event.target.id)) return;
-            this.describeDspPreset(group);
-        };
-        this.describeDspPreset(group);
-    }
-};
-UI.selectDspPreset = function(group,id) {
-    const value = id === "user" ? this.readDspPresetStorage("dsp_preset_user_" + group) :
-        (id === "manual" ? this.dspPresetApplied[group] : this.dspPresetRecipe(group,id));
-    if (!value) return;
-    this.populateDspPreset(group,value);
-    this.applyDspPresetEdits(group);
-};
-UI.applyDspPresetEdits = function(group) {
-    const value = this.readDspPreset(group);
-    if (!value) {
-        this.dspPresetNode(group,"-status").textContent = "Check parameter ranges and filter cutoffs";
+UI.applyDspFunction = function(id) {
+    const values = this.readDspFunction(id);
+    if (!values) {
+        this.dspFunctionElement(id,"-status").textContent = "Check parameter ranges";
         return false;
     }
-    this.commitDspPreset(group,value);
+    this.commitDspFunction(id,values);
     return true;
 };
-UI.saveDspUserPreset = function(group) {
-    const value = this.readDspPreset(group);
-    if (!value) {
-        this.dspPresetNode(group,"-status").textContent = "Check parameter ranges and filter cutoffs";
+UI.selectDspFunction = function(id,preset) {
+    const values = this.dspFunctionRecipe(id,preset,this.readDspFunction(id) || this.dspFunctionCurrent(id));
+    if (!values) return;
+    this.populateDspFunction(id,values);
+    this.applyDspFunction(id);
+};
+UI.saveDspFunction = function(id) {
+    const values = this.readDspFunction(id);
+    if (!values) {
+        this.dspFunctionElement(id,"-status").textContent = "Check parameter ranges";
         return;
     }
-    LS.save("dsp_preset_user_" + group,JSON.stringify(value));
-    const select = this.dspPresetNode(group);
+    LS.save("dsp_function_user_" + id,JSON.stringify(values));
+    const select = this.dspFunctionElement(id);
     select.options[select.options.length-1].disabled = false;
     select.value = "user";
-    this.commitDspPreset(group,value);
+    this.commitDspFunction(id,values);
 };
-UI.resetDspPreset = function(group) {
-    this.selectDspPreset(group,this.dspPresetNode(group).value);
+UI.resetDspFunction = function(id) {
+    const select = this.dspFunctionElement(id);
+    const values = this.dspFunctionRecipe(id,select.value,this.dspFunctionCurrent(id));
+    if (!values) return;
+    this.populateDspFunction(id,values);
+    this.applyDspFunction(id);
 };
 
 UI.readDspPassband = function() {
