@@ -353,7 +353,7 @@ UI.toggleNR = function(on) {
 
 // Send changed noise reduction parameters to the server.
 UI.updateNR = function() {
-    if (this.dspFunctionElement && this.dspFunctionElement("legacy_nr")) this.describeDspFunction("legacy_nr");
+    if (this.dspFunctionsInitialized) this.describeDspFunction("legacy_nr");
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
     ws.send(JSON.stringify({
         'type': 'connectionproperties',
@@ -1021,6 +1021,7 @@ UI.describeDspFunction = function(id) {
         !equal(active,recipe) ? "Applied · modified from preset" : "";
 };
 UI.initDspFunctions = function() {
+    this.dspFunctionsInitialized = false;
     const equal = (a,b) => JSON.stringify(a) === JSON.stringify(b);
     for (const [id,spec] of Object.entries(this.dspFunctions)) {
         const select = this.dspFunctionElement(id);
@@ -1055,6 +1056,7 @@ UI.initDspFunctions = function() {
         };
         this.describeDspFunction(id);
     }
+    this.dspFunctionsInitialized = Boolean(this.dspFunctionElement("legacy_nr"));
 };
 UI.commitDspFunction = function(id,values) {
     const spec = this.dspFunctions[id];
