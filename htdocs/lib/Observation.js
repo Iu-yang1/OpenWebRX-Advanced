@@ -4,10 +4,15 @@ var Observation = {
     capture: null,
     listening: false,
     tapId: null,
+    browserToken: null,
     get(id) { return document.getElementById("obs-" + id); },
     status(message) { this.get("status").textContent = message; },
     url(path) { return new URL(path, window.location.href); },
-    token() { return this.get("token").value; },
+    token() { return this.browserToken || ""; },
+    configureAccess(ticket) {
+        this.browserToken=ticket || null;
+        for (const button of document.querySelectorAll("[data-observation-server]")) button.disabled=!this.browserToken;
+    },
     request() {
         const demod = UI.getDemodulator();
         const cuts = (demod && demod.getBandpass()) || {low_cut:-75000,high_cut:75000};

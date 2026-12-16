@@ -1,7 +1,7 @@
 """Authenticated remote control of an explicitly registered receiver page."""
 import hmac
 import json
-import os
+from owrx.station_controls import service_token
 from owrx.controllers import Controller
 from owrx.control_relay import ControlRelay
 from owrx.websocket import Handler, WebSocketConnection
@@ -23,7 +23,7 @@ class ControlSocket(Handler):
                 raise ValueError("Expected JSON object")
             kind = value.get("type")
             if self.role is None:
-                expected = os.environ.get("OWRX_CONTROL_TOKEN", "")
+                expected = service_token("station_control_token","OWRX_CONTROL_TOKEN")
                 token = value.get("token")
                 if not expected or not isinstance(token, str) or not hmac.compare_digest(expected.encode(), token.encode()):
                     raise ValueError("Control token required")

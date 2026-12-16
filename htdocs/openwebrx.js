@@ -1036,6 +1036,13 @@ function on_ws_recv(evt) {
                     case "agcstate":
                         UI.updateAgcState(json.value);
                         break;
+                    case "station_features":
+                        Observation.configureAccess(json.value.observation_ticket);
+                        ReceiverControls.configure(json.value.controls,message=>ws.send(JSON.stringify(message)));
+                        break;
+                    case "station_control":
+                        ReceiverControls.receiveRemote(json.value);
+                        break;
                     case "receiver_tap":
                         Observation.tapId = json.value;
                         break;
@@ -1292,7 +1299,7 @@ function onAudioStart(apiType){
 var reconnect_timeout = false;
 
 function on_ws_closed() {
-    if (typeof Observation !== "undefined") Observation.tapId = null;
+    if (typeof Observation !== "undefined") { Observation.tapId = null; Observation.configureAccess(null); }
     if (typeof Observation !== "undefined" && Observation.listening) Observation.stopListening("receiver disconnected",false);
     if (typeof ReceiverControls !== "undefined") ReceiverControls.disconnectRemote();
     if (dspStatusTimer !== null) clearInterval(dspStatusTimer);

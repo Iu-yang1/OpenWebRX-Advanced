@@ -152,6 +152,9 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
         self.configSubs = []
         self.bookmarkSub = None
         self.connectionProperties = {}
+        self.stationEndpoint = None
+        self.stationSession = None
+        self.observationTicket = None
 
         # Get initial robot score based on the number of recent connections
         self.lastProfileChange = time.time()
@@ -173,6 +176,10 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
 
         self.setupGlobalConfig()
         self.stack = self.setupStack()
+        from owrx.station_controls import SETTINGS_KEYS
+        self.stationConfig = Config.get().filter(*SETTINGS_KEYS)
+        self.configSubs.append(self.stationConfig.wire(lambda changes: self.sendStationConfig()))
+        self.sendStationConfig()
 
         self.setSdr()
 
@@ -319,11 +326,50 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
         key   = params["key"] if params and "key" in params else None
         return magic == "" or key == magic
 
+    def sendStationConfig(self):
+        from owrx.station_controls import browser_config, issue_browser_ticket, revoke_browser_ticket, browser_ticket_valid
+        controls = browser_config()
+        if not controls["remote"]:
+            self.stopStationControl()
+        if not browser_ticket_valid(self.observationTicket):
+            revoke_browser_ticket(self.observationTicket)
+            self.observationTicket = issue_browser_ticket()
+        self.send({"type":"station_features","value":{"controls":controls,"observation_ticket":self.observationTicket}})
+
+    def stopStationControl(self):
+        from owrx.controllers.control_relay import RELAY
+        endpoint = getattr(self,"stationEndpoint",None)
+        self.stationEndpoint = None
+        self.stationSession = None
+        if endpoint is not None:
+            RELAY.disconnect(endpoint)
+
+    def stationControl(self, message):
+        from owrx.station_controls import ACTIONS, ReceiverEndpoint, browser_config
+        from owrx.controllers.control_relay import RELAY
+        if not browser_config()["remote"]:
+            self.stopStationControl()
+            return
+        if message["type"] == "station_control_register":
+            if self.stationEndpoint is None:
+                self.stationEndpoint = ReceiverEndpoint(self.conn)
+                self.stationSession = RELAY.register(self.stationEndpoint,list(ACTIONS))
+            self.send({"type":"station_control","value":{"type":"registered","session":self.stationSession}})
+        elif self.stationSession is not None:
+            try:
+                if type(message.get("invoked")) is not bool:
+                    raise ValueError("invoked must be boolean")
+                RELAY.acknowledge(self.stationSession,message["command"],message["invoked"],message.get("error"))
+            except (ValueError,KeyError,TypeError) as exc:
+                self.send({"type":"station_control","value":{"type":"error","error":str(exc)}})
+
     def handleTextMessage(self, conn, message):
         try:
             message = json.loads(message)
             if "type" in message:
-                if message["type"] == "dspcontrol":
+                if message["type"] in ("station_control_register","station_control_result"):
+                    self.stationControl(message)
+                elif message["type"] == "dspcontrol":
                     dsp = self.getDsp()
                     if dsp is None:
                         logger.warning("DSP not available; discarding client dspcontrol message")
@@ -484,6 +530,10 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
         self.write_sdr_error("No SDR Devices available")
 
     def close(self, error: bool = False):
+        from owrx.station_controls import revoke_browser_ticket
+        revoke_browser_ticket(getattr(self,"observationTicket",None))
+        self.observationTicket = None
+        self.stopStationControl()
         with self.dspLock:
             self.stopDsp()
             if self.sdr is not None:

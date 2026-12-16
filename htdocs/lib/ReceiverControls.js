@@ -1,4 +1,4 @@
-/* global UI, LS, Shortcuts, tuneBySteps, Observation */
+/* global UI, Shortcuts, tuneBySteps, Observation */
 var ReceiverControls = {
     actions: {
         tune_up:{label:"Tune up",repeat:true,run:()=>tuneBySteps(1)},
@@ -19,8 +19,10 @@ var ReceiverControls = {
         exact_tap:{label:"Start / stop exact current receiver tap",run:()=>(Observation.socket||Observation.listening)?Observation.stopLocal():Observation.startLocal(false,true)}
     },
     mappings: {},
-    learning: false,
-    remoteSocket: null,
+    config: {enabled:false,remote:false,mappings:{},hid:false,serial:false,baud:115200},
+    transport: null,
+    hidConnecting:false,
+    serialConnecting:false,
     hidDevices: new Map(),
     serialPort: null,
     serialReader: null,
@@ -52,19 +54,8 @@ var ReceiverControls = {
         if (handled) event.preventDefault();
         return handled;
     },
-    dispatchInput(key,repeat=false,cancel=false) {
-        if (this.learning) {
-            this.learning=false;
-            if (!cancel) {
-                const action=document.getElementById("receiver-control-action").value;
-                if (Object.hasOwn(this.actions,action)) {
-                    this.mappings[key]=action;
-                    this.save();
-                }
-            }
-            this.render();
-            return true;
-        }
+    dispatchInput(key,repeat=false) {
+        if (!this.config.enabled || !Object.hasOwn(this.mappings,key)) return false;
         const action=this.mappings[key];
         if (!Object.hasOwn(this.actions,action)) return false;
         if (!repeat || this.actions[action].repeat) this.invoke(action);
@@ -73,31 +64,38 @@ var ReceiverControls = {
     remoteStatus(message) {
         document.getElementById("receiver-control-remote-status").textContent=message;
     },
-    connectRemote() {
-        if (this.remoteSocket) return;
-        const token=document.getElementById("receiver-control-token").value;
-        const url=new URL("ws/control/",window.location.href);
-        url.protocol=url.protocol==="https:"?"wss:":"ws:";
-        const socket=new WebSocket(url);
-        this.remoteSocket=socket;
-        socket.onopen=()=>socket.send(JSON.stringify({type:"register",token,actions:this.listActions().map(a=>a.id)}));
-        socket.onmessage=event=>{
-            if(this.remoteSocket!==socket) return;
-            const value=JSON.parse(event.data);
-            if(value.type==="registered") this.remoteStatus("Session "+value.session);
-            else if(value.type==="invoke") {
-                let invoked=false,error=null;
-                try { invoked=this.invoke(value.action); if(!invoked) error="Unknown action"; }
-                catch(e) { error=e.message; }
-                socket.send(JSON.stringify({type:"result",command:value.command,invoked,error}));
-            } else if(value.type==="error") this.remoteStatus(value.error);
-        };
-        socket.onerror=()=>this.remoteStatus("Remote control connection failed");
-        socket.onclose=()=>{if(this.remoteSocket===socket){this.remoteSocket=null;this.remoteStatus("Remote control disconnected");}};
-        this.remoteStatus("Connecting remote control…");
+    configure(config, transport) {
+        const old=this.config;
+        this.config=config;
+        this.transport=transport;
+        this.mappings=Object.fromEntries(Object.entries(config.mappings||{}).filter(([,action])=>Object.hasOwn(this.actions,action)));
+        this.render();
+        if (config.enabled && config.remote && !old.remote) transport({type:"station_control_register"});
+        if (!config.remote) this.remoteStatus("Remote control disabled");
+        if (config.enabled && config.hid) this.connectHid(true);
+        else this.disconnectHid();
+        if (config.enabled && config.serial) {
+            if (this.serialPort && old.baud!==config.baud) this.disconnectSerial();
+            else this.connectSerial(true);
+        } else this.disconnectSerial();
+    },
+    receiveRemote(value) {
+        if (!this.config.remote || !this.transport) return;
+        if (value.type==="registered") this.remoteStatus("Remote control connected");
+        else if (value.type==="invoke") {
+            let invoked=false,error=null;
+            try { invoked=this.invoke(value.action); if(!invoked) error="Unknown action"; }
+            catch(e) { error=e.message; }
+            this.transport({type:"station_control_result",command:value.command,invoked,error});
+        } else if (value.type==="error") this.remoteStatus(value.error);
     },
     disconnectRemote() {
-        if(this.remoteSocket) this.remoteSocket.close();
+        this.config={...this.config,enabled:false,remote:false};
+        this.transport=null;
+        this.disconnectHid();
+        this.disconnectSerial();
+        this.render();
+        this.remoteStatus("Remote control disconnected");
     },
     deviceStatus(message) {
         document.getElementById("receiver-control-device-status").textContent=message;
@@ -107,12 +105,21 @@ var ReceiverControls = {
             value=>value.toString(16).padStart(2,"0")).join("");
         return "hid:"+device.vendorId+":"+device.productId+":"+reportId+":"+hex;
     },
-    async connectHid() {
+    async connectHid(automatic=false) {
+        if (!this.config.enabled || !this.config.hid || this.hidConnecting) return;
         if (!navigator.hid) { this.deviceStatus("WebHID unavailable; use HTTPS and a supported browser."); return; }
+        this.hidConnecting=true;
         try {
-            const devices=await navigator.hid.requestDevice({filters:[]});
+            const filters=[];
+            for (const key of Object.keys(this.mappings)) {
+                const match=/^hid:(\\d+):(\\d+):/.exec(key);
+                if (match && !filters.some(f=>f.vendorId===Number(match[1]) && f.productId===Number(match[2]))) filters.push({vendorId:Number(match[1]),productId:Number(match[2])});
+            }
+            if (!filters.length) return;
+            const devices=automatic?await navigator.hid.getDevices():await navigator.hid.requestDevice({filters});
+            if (!this.config.enabled || !this.config.hid) return;
             for (const device of devices) {
-                if (this.hidDevices.has(device)) continue;
+                if (this.hidDevices.has(device) || !filters.some(f=>f.vendorId===device.vendorId && f.productId===device.productId)) continue;
                 if (!device.opened) await device.open();
                 const previous=new Map();
                 const listener=event=>{
@@ -126,6 +133,7 @@ var ReceiverControls = {
             }
             this.deviceStatus(this.hidDevices.size+" WebHID device(s) connected");
         } catch (error) { this.deviceStatus(error.message); }
+        finally { this.hidConnecting=false; }
     },
     async disconnectHid() {
         for (const [device,listener] of this.hidDevices) {
@@ -146,12 +154,16 @@ var ReceiverControls = {
             if (/^[A-Za-z0-9_.:+-]{1,128}$/.test(token)) this.dispatchInput("serial:"+token);
         }
     },
-    async connectSerial() {
+    async connectSerial(automatic=false) {
+        if (!this.config.enabled || !this.config.serial || this.serialPort || this.serialConnecting) return;
         if (!navigator.serial) { this.deviceStatus("Web Serial unavailable; use HTTPS and a supported browser."); return; }
-        if (this.serialPort) return;
+        this.serialConnecting=true;
         try {
-            const port=await navigator.serial.requestPort();
-            const baudRate=Number(document.getElementById("receiver-control-baud").value);
+            const ports=automatic?await navigator.serial.getPorts():[await navigator.serial.requestPort()];
+            if (ports.length!==1) { this.deviceStatus("Authorize one serial port for automatic connection"); return; }
+            if (!this.config.enabled || !this.config.serial) return;
+            const port=ports[0];
+            const baudRate=this.config.baud;
             await port.open({baudRate});
             this.serialPort=port;
             this.serialPending="";
@@ -173,44 +185,22 @@ var ReceiverControls = {
             }
             this.deviceStatus("Serial disconnected");
         } catch (error) { this.deviceStatus(error.message); }
+        finally { this.serialConnecting=false; }
     },
     async disconnectSerial() {
         try { if (this.serialReader) await this.serialReader.cancel(); }
         catch (error) { this.deviceStatus(error.message); }
     },
     init() {
-        const select=document.getElementById("receiver-control-action");
-        if (!select) return;
-        if (LS.has("receiver_control_mappings")) {
-            try {
-                const saved=JSON.parse(LS.loadStr("receiver_control_mappings"));
-                this.mappings=Object.fromEntries(Object.entries(saved).filter(([,action])=>Object.hasOwn(this.actions,action)));
-            } catch (error) { console.warn("Invalid receiver control mappings",error.message); }
-        }
-        select.replaceChildren();
-        for (const [id,action] of Object.entries(this.actions)) {
-            const option=document.createElement("option");
-            option.value=id;option.textContent=action.label;select.append(option);
-        }
         this.render();
-    },
-    learn() {
-        this.learning=true;
-        document.getElementById("receiver-control-status").textContent="Turn the encoder or press a key (Escape cancels)";
-    },
-    save() { LS.save("receiver_control_mappings",JSON.stringify(this.mappings)); },
-    remove() {
-        const key=document.getElementById("receiver-control-mapping").value;
-        delete this.mappings[key];
-        this.save();this.render();
+        if (navigator.hid) navigator.hid.addEventListener("connect",()=>this.connectHid(true));
+        if (navigator.serial) navigator.serial.addEventListener("connect",()=>this.connectSerial(true));
     },
     render() {
-        const select=document.getElementById("receiver-control-mapping");
-        select.replaceChildren();
-        for (const [key,action] of Object.entries(this.mappings)) {
-            const option=document.createElement("option");
-            option.value=key;option.textContent=key+" → "+this.actions[action].label;select.append(option);
-        }
-        document.getElementById("receiver-control-status").textContent=Object.keys(this.mappings).length+" mappings · keyboard / WebHID / serial";
+        const panel=document.getElementById("receiver-control-status");
+        if (!panel) return;
+        panel.textContent=this.config.enabled?Object.keys(this.mappings).length+" server-configured mappings":"Station controls disabled";
+        document.getElementById("receiver-control-hid-grant").hidden=!(this.config.enabled && this.config.hid);
+        document.getElementById("receiver-control-serial-grant").hidden=!(this.config.enabled && this.config.serial);
     }
 };

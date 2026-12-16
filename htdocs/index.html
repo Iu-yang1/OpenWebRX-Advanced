@@ -633,10 +633,9 @@
                         <label class="dsp-field"><span>Channel rate Hz</span><input id="obs-rate" type="number" min="1000" step="1000" value="12000"></label>
                         <label class="dsp-field"><span>Duration s (0 manual)</span><input id="obs-duration" type="number" min="0" value="60"></label>
                         <label class="dsp-field"><span>Limit MiB</span><input id="obs-limit" type="number" min="1" value="128"></label>
-                        <label class="dsp-field"><span>Observation token</span><input id="obs-token" type="password" autocomplete="off"></label>
-                        <div class="dsp-actions"><button type="button" onclick="Observation.startLocal()">Local record</button><button type="button" onclick="Observation.startLocal(false,true)">Exact current IF/PCM</button><button type="button" onclick="Observation.startListening()">Browser PCM WAV</button><button type="button" onclick="Observation.stopLocal()">Stop local</button></div>
+                        <div class="dsp-actions"><button type="button" data-observation-server disabled onclick="Observation.startLocal()">Local record</button><button type="button" data-observation-server disabled onclick="Observation.startLocal(false,true)">Exact current IF/PCM</button><button type="button" onclick="Observation.startListening()">Browser PCM WAV</button><button type="button" onclick="Observation.stopLocal()">Stop local</button></div>
                         <div class="dsp-actions"><button type="button" id="obs-download-data" disabled onclick="Observation.downloadLocal()">Download data</button><button type="button" id="obs-download-meta" disabled onclick="Observation.downloadLocal(true)">SigMF meta</button></div>
-                        <div class="dsp-actions"><button type="button" onclick="Observation.startBackground()">Background record</button><button type="button" onclick="Observation.refresh()">Refresh</button></div>
+                        <div class="dsp-actions"><button type="button" data-observation-server disabled onclick="Observation.startBackground()">Background record</button><button type="button" data-observation-server disabled onclick="Observation.refresh()">Refresh</button></div>
                         <label class="dsp-field"><span>Server tasks</span><select id="obs-jobs"></select></label>
                         <button type="button" onclick="Observation.stopBackground()">Stop task</button>
                         <label class="dsp-field"><span>Recordings</span><select id="obs-files"></select></label>
@@ -651,24 +650,16 @@
                                 <label class="dsp-field"><span>VBW Hz (0 off)</span><input id="obs-vbw" type="number" min="0" step="0.05" value="0"></label>
                                 <div class="dsp-actions"><button type="button" onclick="Observation.saveAnalysisPreset()">Save preset</button><button type="button" onclick="Observation.selectAnalysisPreset(Observation.get('analysis-preset').value)">Reset</button></div>
                             </details>
-                            <div class="dsp-actions"><button type="button" onclick="Observation.startLocal(true)">Analyze live</button><button type="button" onclick="Observation.stopLocal()">Stop</button></div>
+                            <div class="dsp-actions"><button type="button" data-observation-server disabled onclick="Observation.startLocal(true)">Analyze live</button><button type="button" onclick="Observation.stopLocal()">Stop</button></div>
                             <canvas id="obs-analysis-canvas" width="250" height="100" style="width:100%;height:100px"></canvas>
                             <div id="obs-analysis-status" class="advanced-control-status" aria-live="polite">Relative full-scale digital measurements; no RF calibration.</div>
                         </fieldset>
                     </div>
-                    <div id="openwebrx-section-control_mapping" class="openwebrx-section-divider" onclick="UI.toggleSection(this);">&blacktriangle;&nbsp;Controller mapping</div>
+                    <div id="openwebrx-section-control_mapping" class="openwebrx-section-divider" onclick="UI.toggleSection(this);">&blacktriangle;&nbsp;Station controls</div>
                     <div class="openwebrx-section advanced-receiver-section closed dsp-workspace">
-                        <label class="dsp-field"><span>Action</span><select id="receiver-control-action"></select></label>
-                        <button type="button" onclick="ReceiverControls.learn()">Learn key / encoder</button>
-                        <label class="dsp-field"><span>Mappings</span><select id="receiver-control-mapping"></select></label>
-                        <button type="button" onclick="ReceiverControls.remove()">Remove mapping</button>
-                        <div id="receiver-control-status" class="advanced-control-status" aria-live="polite"></div>
-                        <div class="dsp-actions"><button type="button" onclick="ReceiverControls.connectHid()">Connect WebHID</button><button type="button" onclick="ReceiverControls.disconnectHid()">Disconnect HID</button></div>
-                        <label class="dsp-field"><span>Serial baud</span><select id="receiver-control-baud"><option>9600</option><option>19200</option><option>38400</option><option>57600</option><option selected>115200</option></select></label>
-                        <div class="dsp-actions"><button type="button" onclick="ReceiverControls.connectSerial()">Connect serial</button><button type="button" onclick="ReceiverControls.disconnectSerial()">Disconnect serial</button></div>
-                        <div id="receiver-control-device-status" class="advanced-control-status" aria-live="polite">Optional direct devices · HTTPS required remotely</div>
-                        <label class="dsp-field"><span>Remote control token</span><input type="password" id="receiver-control-token" autocomplete="off"></label>
-                        <div class="dsp-actions"><button type="button" onclick="ReceiverControls.connectRemote()">Enable remote control</button><button type="button" onclick="ReceiverControls.disconnectRemote()">Disable</button></div>
+                        <div id="receiver-control-status" class="advanced-control-status" aria-live="polite">Station controls disabled</div>
+                        <div class="dsp-actions"><button id="receiver-control-hid-grant" type="button" hidden onclick="ReceiverControls.connectHid()">Authorize HID access</button><button id="receiver-control-serial-grant" type="button" hidden onclick="ReceiverControls.connectSerial()">Authorize serial access</button></div>
+                        <div id="receiver-control-device-status" class="advanced-control-status" aria-live="polite"></div>
                         <div id="receiver-control-remote-status" class="advanced-control-status" aria-live="polite">Remote control disabled</div>
                     </div>
                     <div id="openwebrx-section-spectrum_measurement" title="Relative FFT measurements; bin spacing is not calibrated RBW." class="openwebrx-section-divider" onclick="UI.toggleSection(this);">&blacktriangle;&nbsp;Spectrum measurements</div>

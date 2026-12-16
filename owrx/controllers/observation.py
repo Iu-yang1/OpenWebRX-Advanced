@@ -11,6 +11,7 @@ from owrx.signal_stream import AF_MODES
 from owrx.observation_native import NativeObservation
 from owrx.sdr import SdrService
 from owrx.websocket import Handler, WebSocketConnection
+from owrx.station_controls import service_token, browser_ticket_valid
 
 # Configure in the service environment. Separate from the public RX and RF magic key.
 MANAGER = ObservationManager(int(os.environ.get("OWRX_OBSERVATION_MAX_JOBS", "2")))
@@ -19,7 +20,9 @@ RESERVE_BYTES = int(os.environ.get("OWRX_OBSERVATION_RESERVE_BYTES", "536870912"
 
 
 def authorized(token):
-    expected = os.environ.get("OWRX_OBSERVATION_TOKEN", "")
+    if browser_ticket_valid(token):
+        return True
+    expected = service_token("station_observation_token","OWRX_OBSERVATION_TOKEN")
     return bool(expected) and isinstance(token, str) and hmac.compare_digest(expected.encode(), token.encode())
 
 
