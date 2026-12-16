@@ -1186,6 +1186,8 @@ UI.updateHardwareReadback = function(state) {
         input.max = gain.max;
         parts.push(name + " " + gain.value + " [" + gain.min + "–" + gain.max + "]");
     }
+    if (Number.isFinite(state.driver_current_gain_db)) parts.push("API CURRENT " + state.driver_current_gain_db.toFixed(2) + " dB");
+    else if (Number.isFinite(state.nominal_gain_reduction_db)) parts.push("Nominal GR " + state.nominal_gain_reduction_db.toFixed(1) + " dB");
     const target = state.settings && state.settings.agc_setpoint;
     if (target && target.value != null) parts.push("Target " + target.value + " dBFS");
     output.textContent = "Driver-reported · " + parts.join(" · ");

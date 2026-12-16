@@ -8,6 +8,7 @@ from owrx.source.gain_query import GainQuery
 from owrx.power_calibration import rsp1_gain_reduction
 import os
 import time
+import math
 
 
 class SdrplaySource(SoapyConnectorSource):
@@ -48,6 +49,9 @@ class SdrplaySource(SoapyConnectorSource):
                 state = self.gainQuery.read(self.controlSocket)
             except (OSError, ValueError) as exc:
                 state = {"supported": False, "reason": str(exc)}
+            current = state.get("gains", {}).get("CURRENT", {}).get("value")
+            if state.get("supported") and isinstance(current, (int, float)) and math.isfinite(current):
+                state["driver_current_gain_db"] = current
             if state.get("supported") and str(state.get("hardware", "")).upper() == "RSP1":
                 try:
                     state["nominal_gain_reduction_db"] = rsp1_gain_reduction(

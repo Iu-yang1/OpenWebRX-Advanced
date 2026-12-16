@@ -48,6 +48,10 @@ def port(source):
             result["agc"] = dev->getGainMode(SOAPY_SDR_RX, channel);
         result["gains"] = json::object();
         for (const auto &name : dev->listGains(SOAPY_SDR_RX, channel)) {
+            if (name == "CURRENT") {
+                result["gains"][name] = {{"value", dev->getGain(SOAPY_SDR_RX, channel, name)}, {"read_only", true}};
+                continue;
+            }
             auto range = dev->getGainRange(SOAPY_SDR_RX, channel, name);
             result["gains"][name] = {{"value", dev->getGain(SOAPY_SDR_RX, channel, name)},
                                      {"min", range.minimum()}, {"max", range.maximum()}, {"step", range.step()}};
