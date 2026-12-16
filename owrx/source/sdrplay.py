@@ -19,6 +19,7 @@ class SdrplaySource(SoapyConnectorSource):
         self.gainQuery = GainQuery()
         self.gainStatus = {}
         self.gainStatusTime = 0.
+        self.gainEpoch = 0
         super().__init__(id, props)
         self.deviceGainDefaults = props
         self.runtimeGains = PropertyLayer()
@@ -36,14 +37,14 @@ class SdrplaySource(SoapyConnectorSource):
         self.gainStatus = {}
         self.gainStatusTime = 0.
 
-    def getRuntimeGainStatus(self):
+    def getRuntimeGainStatus(self, fresh=False):
         if not getattr(self, "advancedConnector", False):
             return {"supported": False, "reason": "Legacy connector: no driver readback"}
         with self.modificationLock:
             if self.controlSocket is None or self.monitor is None:
                 return {"supported": False, "reason": "SDR not running"}
             now = time.monotonic()
-            if self.gainStatusTime and now-self.gainStatusTime < 1.5:
+            if not fresh and self.gainStatusTime and now-self.gainStatusTime < 1.5:
                 return self.gainStatus
             try:
                 state = self.gainQuery.read(self.controlSocket)
@@ -88,6 +89,7 @@ class SdrplaySource(SoapyConnectorSource):
             if sent:
                 self.sendControlMessage(command)
             self.gainStatusTime = 0.
+            self.gainEpoch += 1
             self._runtimeGainDispatch = name
             try:
                 self.runtimeGains[name] = value
@@ -101,6 +103,8 @@ class SdrplaySource(SoapyConnectorSource):
         # The explicit runtime request already dispatched its own command.
         changes = {k: v for k, v in changes.items() if k != getattr(self, "_runtimeGainDispatch", None)}
         if changes:
+            self.gainEpoch += 1
+            self.gainStatusTime = 0.
             super().onPropertyChange(changes)
 
     def getCommandValues(self):

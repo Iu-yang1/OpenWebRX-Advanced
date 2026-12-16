@@ -24,6 +24,7 @@ class SignalDescriptor:
     source_id: str
     mode: str = ""
     channels: int = 1
+    rf_reference: dict | None = None
 
     def __post_init__(self):
         if self.kind not in ("iq", "if", "af") or self.datatype != ("ri16_le" if self.kind == "af" else "cf32_le"):
@@ -38,10 +39,13 @@ class SignalDescriptor:
         return SAMPLE_BYTES[self.datatype] * self.channels
 
     def as_dict(self):
-        return {"protocol": 1, "kind": self.kind, "datatype": self.datatype,
+        result = {"protocol": 1, "kind": self.kind, "datatype": self.datatype,
                 "sample_rate": self.sample_rate, "frequency": self.frequency,
                 "source_id": self.source_id, "mode": self.mode, "channels": self.channels,
                 "timestamp_basis": "host_receive_not_hardware"}
+        if self.rf_reference is not None:
+            result["rf_reference"] = self.rf_reference
+        return result
 
     def metadata(self, timestamp, reason):
         global_info = {"core:datatype": self.datatype, "core:sample_rate": self.sample_rate,

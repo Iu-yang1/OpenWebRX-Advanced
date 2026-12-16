@@ -2,6 +2,8 @@
 from dataclasses import dataclass
 import math
 from statistics import fmean
+import json
+from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -80,3 +82,42 @@ def input_referred_dbm(dbfs, full_scale_reference_dbm, reference_gain_db, curren
     if not all(math.isfinite(v) for v in values):
         raise ValueError("Finite power reference and gain required")
     return dbfs + full_scale_reference_dbm + reference_gain_db - current_gain_db - external_gain_db
+
+
+def load_rsp1_reference(path, source, profile, rate, state):
+    """Optional factory/vendor-supplied scale; no active user calibration.
+
+    An ADC-equivalent reference MUST include the connector's complex sample
+    normalization and gainVals.curr convention. No default constant guessed.
+    """
+    if not path or state.get("hardware") != "RSP1" or state.get("agc") is not False:
+        return None
+    if not state.get("supported"):
+        return None
+    gain = state.get("driver_current_gain_db")
+    frequency = state.get("frequency")
+    if type(gain) not in (int,float) or not math.isfinite(gain) or type(frequency) not in (int,float):
+        return None
+    records = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(records,list):
+        raise ValueError("RF reference file must be a list")
+    for record in records:
+        if not isinstance(record,dict):
+            raise ValueError("RF reference entry must be an object")
+        if (record.get("hardware"),record.get("source_id"),record.get("profile_id"),record.get("sample_rate")) != ("RSP1",source,profile,rate):
+            continue
+        lo,hi = record["frequency_min_hz"],record["frequency_max_hz"]
+        if not lo <= frequency <= hi:
+            continue
+        scale,ref_gain = record["full_scale_reference_dbm"],record["reference_gain_db"]
+        external,uncertainty = record.get("external_gain_db",0),record["uncertainty_db"]
+        provenance = record["provenance"]
+        if not all(type(v) in (int,float) and math.isfinite(v) for v in (lo,hi,scale,ref_gain,external,uncertainty)) or uncertainty < 0:
+            raise ValueError("Invalid RF reference values")
+        if not isinstance(provenance,str) or not provenance.strip():
+            raise ValueError("RF reference provenance is required")
+        if record.get("normalization") != "connector_cf32_complex_magnitude":
+            raise ValueError("Unsupported RF reference normalization")
+        return {"method":"supplied_reference_fixed_gain_estimate","offset_db":input_referred_dbm(0,scale,ref_gain,gain,external),
+                "gain_db":gain,"uncertainty_db":uncertainty,"provenance":provenance,"frequency_hz":frequency}
+    return None

@@ -93,6 +93,7 @@ class StreamingSpectrum:
     def __init__(self, descriptor, config):
         self.estimator = SpectrumEstimator(descriptor.sample_rate, config["fft_size"], config["window"])
         self.center = descriptor.frequency
+        self.rf_reference = descriptor.rf_reference
         self.hop = max(self.estimator.size, round(descriptor.sample_rate / config["fps"]))
         self.frame_rate = descriptor.sample_rate / self.hop
         vbw = config["vbw_hz"]
@@ -117,6 +118,7 @@ class StreamingSpectrum:
         self.sample_index = 0
         self.tone = None
         self.psd = None
+        self.reference_clipped = False
 
     def push(self, payload):
         samples = np.frombuffer(payload, dtype="<c8")
@@ -161,4 +163,13 @@ class StreamingSpectrum:
                   "reference": "normalized_complex_sample_power_not_rf_calibrated"}
         if self.include_bins:
             result["psd_dbfs_hz"] = db(self.psd).tolist()
+        if self.rf_reference is not None:
+            self.reference_clipped |= bool(np.any(np.abs(self.pending.real)>=.999) or np.any(np.abs(self.pending.imag)>=.999))
+            result["rf_reference"] = self.rf_reference
+            result["rf_estimate_valid"] = not self.reference_clipped
+            if not self.reference_clipped:
+                offset = self.rf_reference["offset_db"]
+                result["peak_dbm_estimate"] = result["peak_dbfs"]+offset
+                result["channel_power_dbm_estimate"] = result["channel_power_dbfs"]+offset
+                result["median_psd_dbm_hz_estimate"] = result["median_psd_dbfs_hz"]+offset
         return result

@@ -1,4 +1,7 @@
 import unittest
+import json
+import tempfile
+from pathlib import Path
 from owrx.power_calibration import CalibrationKey, PowerCalibration, rsp1_gain_reduction, input_referred_dbm
 
 
@@ -32,3 +35,20 @@ class CalibrationTest(unittest.TestCase):
         self.assertEqual(input_referred_dbm(-40, -30, 50, 50, 10), -80)
         with self.assertRaises(ValueError):
             input_referred_dbm(-40, float("nan"), 50, 50)
+
+
+    def test_rsp1_vendor_reference(self):
+        from owrx.power_calibration import load_rsp1_reference
+        state = {"supported":True,"hardware":"RSP1","agc":False,"frequency":14074000,"driver_current_gain_db":30}
+        record = {"hardware":"RSP1","source_id":"rsp","profile_id":"hf","sample_rate":2000000,
+                  "frequency_min_hz":14000000,"frequency_max_hz":14350000,"full_scale_reference_dbm":-20,
+                  "reference_gain_db":40,"external_gain_db":3,"uncertainty_db":1,
+                  "normalization":"connector_cf32_complex_magnitude","provenance":"synthetic fixture"}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)/"reference.json"
+            path.write_text(json.dumps([record]),encoding="utf-8")
+            ref = load_rsp1_reference(path,"rsp","hf",2000000,state)
+            self.assertEqual(ref["offset_db"],-13)
+            self.assertIsNone(load_rsp1_reference(path,"rsp","hf",1000000,state))
+            self.assertIsNone(load_rsp1_reference(path,"rsp","hf",2000000,{**state,"agc":True}))
+            self.assertIsNone(load_rsp1_reference(path,"rsp","hf",2000000,{**state,"hardware":"RSP1A"}))

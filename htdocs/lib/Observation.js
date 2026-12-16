@@ -268,6 +268,8 @@ var Observation = {
     drawAnalysis(frame) {
         const obw=frame.obw_99_hz===null?"—":frame.obw_99_hz.toFixed(1)+" Hz";
         this.get("analysis-status").textContent="Peak "+frame.peak_hz.toFixed(1)+" Hz · "+frame.peak_dbfs.toFixed(1)+" dBFS | RBW "+frame.rbw_enbw_hz.toFixed(2)+" Hz | VBW "+frame.vbw_hz+" Hz | Power "+frame.channel_power_dbfs.toFixed(1)+" dBFS | Median PSD "+frame.median_psd_dbfs_hz.toFixed(1)+" dBFS/Hz | OBW99 "+obw;
+        if (frame.rf_reference) this.get("analysis-status").textContent += frame.rf_estimate_valid ?
+            " | RF estimate "+frame.channel_power_dbm_estimate.toFixed(1)+" dBm · "+frame.median_psd_dbm_hz_estimate.toFixed(1)+" dBm/Hz" : " | RF estimate invalid (digital clipping)";
         const data=frame.psd_dbfs_hz;
         if (!data?.length) return;
         const canvas=this.get("analysis-canvas"), ctx=canvas.getContext("2d");
