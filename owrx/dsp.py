@@ -322,6 +322,7 @@ class ClientDemodulatorChain(Chain):
         if outputRate == self.outputRate:
             return
 
+        self.invalidateTaps()
         self.outputRate = outputRate
 
         if isinstance(self.demodulator, HdAudio):
@@ -332,6 +333,7 @@ class ClientDemodulatorChain(Chain):
         if outputRate == self.hdOutputRate:
             return
 
+        self.invalidateTaps()
         self.hdOutputRate = outputRate
 
         if not isinstance(self.demodulator, HdAudio):
@@ -1103,7 +1105,7 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
             self.chain.setBandpass(props["low_cut"], props["high_cut"])
 
     def setProperty(self, prop, value):
-        if prop in self.localProps and self.localProps[prop] != value or prop not in self.localProps and value is not None:
+        if (prop in self.localProps and self.localProps[prop] != value) or (prop not in self.localProps and value is not None):
             self.chain.invalidateTaps()
         if value is None:
             if prop in self.localProps:

@@ -22,3 +22,11 @@ class ReceiverTapTest(unittest.TestCase):
         hub.invalidate()
         with self.assertRaisesRegex(RuntimeError,"configuration_changed"):
             fresh.read()
+
+    def test_generation_invalidates_before_open(self):
+        hub = TapHub()
+        desc = SignalDescriptor("if","cf32_le",12000,14074000,"fixture")
+        adapter = TapAdapter(hub,desc)
+        hub.invalidate()
+        with self.assertRaisesRegex(ValueError,"configuration changed"):
+            adapter.open(Event())

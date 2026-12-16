@@ -32,9 +32,12 @@ class TapHub:
     def __init__(self):
         self.lock = Lock()
         self.adapter = None
+        self.generation = 0
 
     def attach(self, adapter):
         with self.lock:
+            if adapter.generation != self.generation:
+                raise ValueError("Receiver configuration changed before capture started")
             if self.adapter is not None:
                 raise ValueError("Receiver already has a capture on this stage")
             self.adapter = adapter
@@ -46,6 +49,7 @@ class TapHub:
 
     def invalidate(self, reason="receiver_configuration_changed"):
         with self.lock:
+            self.generation += 1
             adapter, self.adapter = self.adapter, None
         if adapter is not None:
             adapter.fail(reason)
@@ -61,6 +65,7 @@ class TapAdapter:
     def __init__(self, hub, descriptor):
         self.hub = hub
         self.descriptor = descriptor
+        self.generation = hub.generation
         self.queue = Queue(maxsize=32)
         self.halt = Event()
         self.error = None

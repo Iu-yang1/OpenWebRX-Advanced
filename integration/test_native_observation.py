@@ -61,7 +61,9 @@ class NativeObservationTest(unittest.TestCase):
         t = np.arange(rate)/rate
         left = .25*np.sin(2*np.pi*1000*t)
         right = .25*np.sin(2*np.pi*1800*t)
-        mpx = (left+right)/2 + (left-right)/2*np.cos(2*np.pi*38000*t) + .09*np.cos(2*np.pi*19000*t)
+        # Standard stereo pilot/subcarrier phase: positive 38 kHz slope
+        # at every 19 kHz zero crossing (47 CFR 73.322).
+        mpx = (left+right)/2 + (left-right)/2*np.sin(2*np.pi*38000*t) + .09*np.sin(2*np.pi*19000*t)
         x = (.4*np.exp(2j*np.pi*75000/rate*np.cumsum(mpx))).astype(np.complex64)
         for mode, channels in (("wfm",1),("bcfm",2)):
             with self.subTest(mode=mode):
