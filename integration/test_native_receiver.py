@@ -478,6 +478,33 @@ class TestNativeReceiver(unittest.TestCase):
         finally:
             demod.stop()
 
+    def test_adaptive_sync_and_sideband_scan(self):
+        from csdr.module.sam import CarrierTracker, AdaptiveCarrierTracker
+        rate = 12000
+        t = np.arange(2*rate)/rate
+        for side, sign in (("usb",1),("lsb",-1)):
+            for tone in (300,600,1000,1800,2600,3000):
+                x = (1+.12*np.exp(sign*2j*np.pi*tone*t)+.12*np.exp(-sign*2j*np.pi*(tone+110)*t)).astype(np.complex64)
+                tracker = CarrierTracker(rate,40,side)
+                y = np.concatenate([tracker.process(b).real for b in np.array_split(x,80)])[rate:]
+                spec = np.abs(np.fft.rfft((y-y.mean())*np.hanning(rate)))
+                self.assertGreater(spec[tone],10*spec[tone+110],(side,tone))
+        x = ((1+.25*np.cos(2*np.pi*900*t))*np.exp(2j*np.pi*75*t)).astype(np.complex64)
+        tracker = AdaptiveCarrierTracker(rate,40)
+        y = np.concatenate([tracker.process(b).real for b in np.array_split(x,113)])
+        self.assertTrue(tracker.locked)
+        self.assertAlmostEqual(tracker.frequency,75,delta=5)
+        self.assertGreater(np.corrcoef(y[rate:],np.cos(2*np.pi*900*t[rate:]))[0,1],.9)
+        self.assertTrue(np.all(np.isfinite(tracker.process(np.zeros(rate,np.complex64)))))
+        self.assertFalse(tracker.locked)
+        # Common AM audio plus a dominant uncorrelated lower sideband tone.
+        auto = CarrierTracker(rate,40,"auto")
+        x = (1+.2*np.cos(2*np.pi*900*t)+.5*np.exp(-2j*np.pi*1700*t)).astype(np.complex64)
+        y = np.concatenate([auto.process(b).real for b in np.array_split(x,80)])[rate:]
+        self.assertEqual(auto.selected_sideband,"usb")
+        spec = np.abs(np.fft.rfft((y-y.mean())*np.hanning(rate)))
+        self.assertGreater(spec[900],5*spec[1700])
+
     def test_advanced_audio_kernels(self):
         from csdr.module.advanced_dsp import AudioEngine, SpectralNR, AdaptiveNR, Leveler
         from owrx.advanced_dsp import DEFAULT_AUDIO

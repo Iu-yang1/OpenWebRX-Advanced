@@ -435,7 +435,8 @@
                                 <summary>Parameters / fine tuning</summary>
                                 <label class="dsp-field"><span>Enhanced SYNC</span><input id="dsp-sam-enabled" type="checkbox"></label>
                             <label class="dsp-field"><span>Carrier bandwidth Hz</span><input id="dsp-sam-bandwidth_hz" type="number" min="20" max="300" step="10" value="100"></label>
-                            <label class="dsp-field"><span>SYNC sideband</span><select id="dsp-sam-sideband"><option value="both">DSB (both)</option><option value="usb">USB</option><option value="lsb">LSB</option></select></label>
+                            <label class="dsp-field"><span>SYNC sideband</span><select id="dsp-sam-sideband"><option value="both">DSB (both)</option><option value="usb">USB</option><option value="lsb">LSB</option><option value="auto">Automatic sideband</option></select></label>
+                            <label class="dsp-field"><span>Adaptive FLL/PLL</span><input id="dsp-sam-adaptive" type="checkbox"></label>
                                 <div class="dsp-actions"><button type="button" onclick="UI.applyDspFunction('sam')">Apply</button><button type="button" onclick="UI.saveDspFunction('sam')">Save my preset</button><button type="button" onclick="UI.resetDspFunction('sam')">Reset</button></div>
                             </details>
                             <div id="dsp-sam-status" class="advanced-control-status">Native AFC / inactive</div>
