@@ -191,6 +191,8 @@ Support and info:       https://groups.io/g/openwebrx
     Markers.stop()
     GpsUpdater.stop()
     Services.stop()
+    from owrx.controllers.observation import MANAGER
+    MANAGER.shutdown()
     SdrService.stopAllSources()
     DecoderQueue.stopAll()
 

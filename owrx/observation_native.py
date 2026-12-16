@@ -1,0 +1,150 @@
+"""Independent receive-only native observation channel (no physical retune)."""
+from threading import Event, Lock
+import sys
+from array import array
+from owrx.source import SdrSourceEventClient, SdrSourceState, SdrClientClass
+from owrx.signal_stream import SignalDescriptor
+from owrx.advanced_dsp import valid_audio, valid_if
+from owrx.interference_config import valid_interference_config
+from pycsdr.modules import Buffer
+from pycsdr.types import Format
+from csdr.chain import Chain
+from csdr.chain.selector import Selector
+from csdr.chain.analog import Am, NFm, Ssb
+from csdr.chain.clientaudio import ClientAudioChain
+
+
+def build_channel(request, input_rate, center):
+    if request.kind == "iq":
+        return None
+    rate = request.sample_rate
+    offset = request.frequency - center
+    if rate > input_rate or offset - rate/2 < -input_rate/2 or offset + rate/2 > input_rate/2:
+        raise ValueError("Requested channel outside active SDR spectrum; no automatic retune")
+    selector = Selector(input_rate, rate, withSquelch=False)
+    selector.setFrequencyOffset(offset)
+    selector.setBandpass(request.low_cut, request.high_cut)
+    config = request.dsp
+    if "if_enhancement" in config:
+        if not valid_if(config["if_enhancement"]):
+            selector.stop()
+            raise ValueError("Invalid IF enhancement")
+        selector.setEnhancement(config["if_enhancement"])
+    legacy = config.get("interference")
+    if legacy is not None:
+        if not valid_interference_config(legacy):
+            selector.stop()
+            raise ValueError("Invalid interference snapshot")
+        selector.setNoiseBlanker(legacy["nb"], legacy["threshold_db"])
+    if request.kind == "if":
+        return selector
+    nr = config.get("nr_enabled", False)
+    threshold = config.get("nr_threshold", 0)
+    audio_config = config.get("audio_enhancement")
+    if type(nr) is not bool or type(threshold) is not int or not -20 <= threshold <= 20 or (audio_config is not None and not valid_audio(audio_config)):
+        selector.stop()
+        raise ValueError("Invalid audio enhancement")
+    demod = Am() if request.mode == "am" else NFm(rate) if request.mode == "nfm" else Ssb()
+    audio = ClientAudioChain(demod.getOutputFormat(), rate, rate, "none", nr, threshold)
+    if audio_config is not None:
+        audio.setEnhancement(audio_config)
+    if legacy is not None:
+        audio.setNotches({k: legacy[k] for k in ("auto", "frequencies", "width")})
+    return Chain([selector, demod, audio])
+
+
+class NativeObservation(SdrSourceEventClient):
+    def __init__(self, source, request):
+        self.source = source
+        self.request = request
+        self.ready = Event()
+        self.cancelled = Event()
+        self.lock = Lock()
+        self.reader = None
+        self.chain = None
+        self.buffer = None
+        self.attached = False
+        self.snapshot = None
+        self.active = False
+
+    def getClientClass(self):
+        return SdrClientClass.BACKGROUND
+
+    def onStateChange(self, state):
+        if state == SdrSourceState.RUNNING:
+            self.ready.set()
+        elif self.active and state in (SdrSourceState.STOPPING, SdrSourceState.TUNING, SdrSourceState.STOPPED):
+            self.cancel()
+
+    def onFail(self):
+        self.cancel()
+
+    def onShutdown(self):
+        self.cancel()
+
+    def onDisable(self):
+        self.cancel()
+
+    def source_config(self):
+        props = self.source.getProps()
+        return int(props["samp_rate"]), int(props["center_freq"]), self.source.getProfileId()
+
+    def open(self, halt):
+        self.attached = True
+        self.source.addClient(self)
+        if not self.ready.wait(15) or halt.is_set() or self.cancelled.is_set():
+            raise TimeoutError("SDR did not become available")
+        self.snapshot = self.source_config()
+        rate, center, _ = self.snapshot
+        request = self.request
+        self.chain = build_channel(request, rate, center)
+        with self.lock:
+            if self.cancelled.is_set():
+                raise RuntimeError("Observation cancelled")
+            if self.chain is None:
+                self.reader = self.source.getBuffer().getReader()
+            else:
+                self.buffer = Buffer(self.chain.getOutputFormat())
+                self.chain.setWriter(self.buffer)
+                self.reader = self.buffer.getReader()
+                self.chain.setReader(self.source.getBuffer().getReader())
+            self.active = True
+        return SignalDescriptor(request.kind, "ri16_le" if request.kind == "af" else "cf32_le",
+                                rate if request.kind == "iq" else request.sample_rate,
+                                center if request.kind == "iq" else request.frequency,
+                                request.source_id, request.mode if request.kind == "af" else "")
+
+    def read(self):
+        if self.cancelled.is_set() or self.source_config() != self.snapshot:
+            raise RuntimeError("SDR configuration changed; capture stopped")
+        data = self.reader.read()
+        if data is None:
+            return None
+        if self.cancelled.is_set() or self.source_config() != self.snapshot:
+            raise RuntimeError("SDR configuration changed; capture stopped")
+        payload = bytes(data)
+        if sys.byteorder != "little":
+            values = array("h" if self.request.kind == "af" else "f")
+            values.frombytes(payload)
+            values.byteswap()
+            payload = values.tobytes()
+        return payload
+
+    def cancel(self):
+        self.cancelled.set()
+        self.ready.set()
+        with self.lock:
+            if self.reader is not None:
+                self.reader.stop()
+
+    def close(self):
+        self.cancel()
+        if self.chain is not None:
+            self.chain.stop()
+            self.chain = None
+        self.reader = None
+        self.buffer = None
+        self.active = False
+        if self.attached:
+            self.attached = False
+            self.source.removeClient(self)

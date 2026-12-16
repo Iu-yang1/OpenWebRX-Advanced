@@ -4,6 +4,7 @@ from owrx.controllers.feature import FeatureController
 from owrx.controllers.assets import OwrxAssetsController, AprsSymbolsController, CompiledAssetsController
 from owrx.controllers.websocket import WebSocketController
 from owrx.controllers.api import ApiController
+from owrx.controllers.observation import ObservationController, ObservationWebSocketController
 from owrx.controllers.metrics import MetricsController
 from owrx.controllers.file import FilesController, FileController
 from owrx.controllers.clients import ClientController
@@ -132,6 +133,12 @@ class Router(object):
             RegexRoute("^/compiled/(.+)$", CompiledAssetsController),
             RegexRoute("^/aprs-symbols/(.+)$", AprsSymbolsController),
             StaticRoute("/ws/", WebSocketController),
+            StaticRoute("/ws/observation/", ObservationWebSocketController),
+            StaticRoute("/api/v1/observation", ObservationController),
+            StaticRoute("/api/v1/observation", ObservationController, method="POST", options={"action":"startAction"}),
+            RegexRoute("^/api/v1/observation/jobs/([a-f0-9]{32})$", ObservationController, method="DELETE", options={"action":"stopAction"}),
+            RegexRoute(r"^/api/v1/observation/files/([a-f0-9]{32}\.(?:wav|sigmf-data|sigmf-meta))$", ObservationController, options={"action":"fileAction"}),
+            RegexRoute("^/api/v1/observation/recordings/([a-f0-9]{32})$", ObservationController, method="DELETE", options={"action":"deleteAction"}),
             RegexRoute("^/(robots.txt)$", OwrxAssetsController),
             RegexRoute("^/(favicon.ico)$", OwrxAssetsController),
             StaticRoute("/map", MapController),
