@@ -112,7 +112,7 @@ var ReceiverControls = {
         try {
             const filters=[];
             for (const key of Object.keys(this.mappings)) {
-                const match=/^hid:(\\d+):(\\d+):/.exec(key);
+                const match=/^hid:([0-9]+):([0-9]+):/.exec(key);
                 if (match && !filters.some(f=>f.vendorId===Number(match[1]) && f.productId===Number(match[2]))) filters.push({vendorId:Number(match[1]),productId:Number(match[2])});
             }
             if (!filters.length) return;

@@ -637,9 +637,9 @@
                         <div class="dsp-actions"><button type="button" id="obs-download-data" disabled onclick="Observation.downloadLocal()">Download data</button><button type="button" id="obs-download-meta" disabled onclick="Observation.downloadLocal(true)">SigMF meta</button></div>
                         <div class="dsp-actions"><button type="button" data-observation-server disabled onclick="Observation.startBackground()">Background record</button><button type="button" data-observation-server disabled onclick="Observation.refresh()">Refresh</button></div>
                         <label class="dsp-field"><span>Server tasks</span><select id="obs-jobs"></select></label>
-                        <button type="button" onclick="Observation.stopBackground()">Stop task</button>
+                        <button type="button" data-observation-server disabled onclick="Observation.stopBackground()">Stop task</button>
                         <label class="dsp-field"><span>Recordings</span><select id="obs-files"></select></label>
-                        <button type="button" onclick="Observation.downloadServer()">Download file</button>
+                        <button type="button" data-observation-server disabled onclick="Observation.downloadServer()">Download file</button>
                         <div id="obs-status" class="advanced-control-status" aria-live="polite">Uses current channel; IQ uses entire active SDR bandwidth.</div>
                         <fieldset class="dsp-group"><legend>Normalized IQ / IF analyzer</legend>
                             <label class="dsp-field"><span>Measurement preset</span><select id="obs-analysis-preset" onchange="Observation.selectAnalysisPreset(this.value)"></select></label>
@@ -652,7 +652,7 @@
                             </details>
                             <div class="dsp-actions"><button type="button" data-observation-server disabled onclick="Observation.startLocal(true)">Analyze live</button><button type="button" onclick="Observation.stopLocal()">Stop</button></div>
                             <canvas id="obs-analysis-canvas" width="250" height="100" style="width:100%;height:100px"></canvas>
-                            <div id="obs-analysis-status" class="advanced-control-status" aria-live="polite">Relative full-scale digital measurements; no RF calibration.</div>
+                            <div id="obs-analysis-status" class="advanced-control-status" aria-live="polite">Waiting for FFT</div>
                         </fieldset>
                     </div>
                     <div id="openwebrx-section-control_mapping" class="openwebrx-section-divider" onclick="UI.toggleSection(this);">&blacktriangle;&nbsp;Station controls</div>

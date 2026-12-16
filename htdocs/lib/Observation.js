@@ -272,7 +272,7 @@ var Observation = {
     },
     drawAnalysis(frame) {
         const obw=frame.obw_99_hz===null?"—":frame.obw_99_hz.toFixed(1)+" Hz";
-        const absolute=frame.rf_estimate_valid===true && Number.isFinite(frame.peak_dbm_estimate) && Number.isFinite(frame.channel_power_dbm_estimate) && Number.isFinite(frame.median_psd_dbm_hz_estimate);
+        const absolute=frame.rf_estimate_valid===true && Number.isFinite(frame.peak_dbm_estimate) && Number.isFinite(frame.channel_power_dbm_estimate) && Number.isFinite(frame.median_psd_dbm_hz_estimate) && Number.isFinite(frame.rf_reference?.uncertainty_db);
         const unit=absolute?"dBm":"dBFS";
         const peak=absolute?frame.peak_dbm_estimate:frame.peak_dbfs;
         const power=absolute?frame.channel_power_dbm_estimate:frame.channel_power_dbfs;

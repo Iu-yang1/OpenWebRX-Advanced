@@ -177,6 +177,8 @@ test('rotary keyboard mapping supports repeats and button actions without eval',
     });
     const controls=vm.runInContext('ReceiverControls',c);
     controls.mappings={F13:'tune_up',F14:'tune_down',F15:'mute'};
+    assert.equal(controls.dispatchInput('F13'),false);
+    controls.config.enabled=true;
     const event=(code,repeat=false)=>({code,repeat,preventDefault(){}});
     assert.equal(controls.dispatch(event('F13')),true);
     assert.equal(controls.dispatch(event('F13',true)),true);
@@ -195,6 +197,7 @@ test('serial framing and HID exact report mapping reuse receiver action registry
         Shortcuts:{},Observation:{}
     });
     const controls=vm.runInContext('ReceiverControls',c);
+    controls.config.enabled=true;
     controls.mappings={'serial:CW':'tune_up','serial:CCW':'tune_down','hid:1:2:3:00ff':'mute'};
     controls.serialInput('C');
     controls.serialInput('W\r\nCCW\nunknown\n');
