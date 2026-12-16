@@ -745,6 +745,42 @@ class TestNativeReceiver(unittest.TestCase):
         self.assertEqual(source.setRuntimeGain("rf_gain", 45), "pending")
         self.assertEqual(source.props["rf_gain"], 45)
 
+    def test_airspy_runtime_gain_connector_commands(self):
+        from owrx.source.airspy import AirspySource
+        source = AirspySource.__new__(AirspySource)
+        source.commandMapper = None
+        source.advancedConnector = True
+        source.gainEpoch = 0
+        source.modificationLock = threading.RLock()
+        source.monitor = object()
+        source.controlSocket = Mock()
+        source.logger = logging.getLogger("test-airspy")
+        source.deviceGainDefaults = PropertyLayer(rf_gain="auto")
+        source.runtimeGains = PropertyLayer()
+        source.props = PropertyStack()
+        source.props.addLayer(2, source.deviceGainDefaults)
+        source.props.addLayer(-1, source.runtimeGains)
+        source.sdrProps = source.props.filter(*source.getEventNames())
+        source.wireEvents()
+        source.getRuntimeGainStatus = Mock(return_value={"supported": True, "gain_family": "airspy",
+            "agc_supported": True, "gains": {name: {"min": 0, "max": 15, "step": 1}
+            for name in ("LNA","MIX","VGA")}})
+        self.assertEqual(source.setRuntimeGain("rf_gain", {"LNA": 8, "MIX": 5, "VGA": 10}), "sent")
+        source.controlSocket.sendall.assert_called_once_with(b"rf_gain:LNA=8,MIX=5,VGA=10\n")
+        self.assertEqual(source.props["rf_gain"], "LNA=8,MIX=5,VGA=10")
+        self.assertEqual(source.gainEpoch, 1)
+        source.setRuntimeGain("rf_gain", "auto")
+        source.controlSocket.sendall.assert_called_with(b"rf_gain:auto\n")
+        self.assertEqual(source.deviceGainDefaults["rf_gain"], "auto")
+        before = source.controlSocket.sendall.call_count
+        with self.assertRaises(ValueError):
+            source.setRuntimeGain("rf_gain", {"LNA": 30, "MIX": 1, "VGA": 2})
+        self.assertEqual(source.controlSocket.sendall.call_count, before)
+        source.controlSocket.sendall.side_effect = OSError("socket failed")
+        with self.assertRaises(OSError):
+            source.setRuntimeGain("rf_gain", {"LNA": 8, "MIX": 5, "VGA": 10})
+        self.assertEqual(source.props["rf_gain"], "auto")
+
     def test_exact_pre_encoder_pcm_tap(self):
         from csdr.chain.clientaudio import ClientAudioChain
         samples = np.tile(np.array([-25000,32767,-1234,4567],dtype=np.int16),2048)

@@ -4,11 +4,13 @@ import time
 
 from owrx.source.gain_query import GainQuery
 from owrx.source.soapy import SoapyConnectorSource
-from owrx.power_calibration import airspy_gain_status, load_airspy_reference
+from owrx.power_calibration import airspy_gain_status, load_airspy_reference, encode_airspy_runtime_gain
+from owrx.property import PropertyLayer
 from owrx.soapy import SoapySettings
 
 
 class AirspyMeasurementSource(SoapyConnectorSource):
+    runtimeGainFamily = "airspy"
     ADVANCED_CONNECTOR = "/usr/lib/openwebrx-advanced/soapy_connector_advanced"
 
     def __init__(self, id, props):
@@ -18,6 +20,9 @@ class AirspyMeasurementSource(SoapyConnectorSource):
         self.gainStatusTime = 0.
         self.gainEpoch = 0
         super().__init__(id, props)
+        self.deviceGainDefaults = props
+        self.runtimeGains = PropertyLayer()
+        self.props.addLayer(-1, self.runtimeGains)
 
     def getCommandMapper(self):
         mapper = super().getCommandMapper()
@@ -34,10 +39,36 @@ class AirspyMeasurementSource(SoapyConnectorSource):
 
     def onPropertyChange(self, changes):
         with self.modificationLock:
+            if getattr(self, "_runtimeGainDispatch", False):
+                changes = {k: v for k, v in changes.items() if k != "rf_gain"}
             if changes:
                 self.gainEpoch += 1
                 self.gainStatusTime = 0.
-            super().onPropertyChange(changes)
+            if changes:
+                super().onPropertyChange(changes)
+
+    def setRuntimeGain(self, name, value):
+        if name != "rf_gain":
+            raise ValueError("Unsupported Airspy gain request")
+        with self.modificationLock:
+            state = self.getRuntimeGainStatus(fresh=True)
+            command = encode_airspy_runtime_gain(state, value)
+            self.sendControlMessage({"rf_gain": command})
+            self.gainEpoch += 1
+            self.gainStatusTime = 0.
+            self._runtimeGainDispatch = True
+            try:
+                self.runtimeGains["rf_gain"] = command
+            finally:
+                self._runtimeGainDispatch = False
+            return "sent"
+
+    def activateProfile(self, profile_id):
+        with self.modificationLock:
+            valid = profile_id in self.getProfiles()
+            super().activateProfile(profile_id)
+            if valid and "rf_gain" in self.runtimeGains and ("rf_gain" in self.profileCarousel or "rf_gain" in self.deviceGainDefaults):
+                del self.runtimeGains["rf_gain"]
 
     def getRuntimeGainStatus(self, fresh=False):
         if not self.advancedConnector:

@@ -103,7 +103,7 @@ const path = require('node:path');
             UI.setHardwareGain('rf_gain','auto');
             UI.configureHardwareGain({rf_gain:'auto'});
             const gain=document.getElementById('openwebrx-gain-controls');
-            const visible=Array.from(gain.querySelectorAll('input,select,button')).every(el=>{
+            const visible=Array.from(gain.querySelectorAll('input,select,button')).filter(el=>!el.closest("[hidden]")).every(el=>{
                 const r=el.getBoundingClientRect(), g=gain.getBoundingClientRect();
                 return r.height>0 && r.bottom<=g.bottom+1 && !el.disabled;
             });
@@ -131,6 +131,27 @@ const path = require('node:path');
             {name:'rf_gain',value:'auto',key:'test-key'}
         ]);
         assert.ok(controls.sent.some(x=>x.type==='connectionproperties'&&x.params.agc_profile==='slow'));
+        const airspy=await page.evaluate(()=>{
+            const sent=[];
+            window.ws={readyState:WebSocket.OPEN,send:value=>sent.push(JSON.parse(value))};
+            UI.configureHardwareGain({runtime_gain_supported:true,runtime_gain_family:"airspy",allow_hardware_gain_changes:true});
+            const gains=Object.fromEntries(["LNA","MIX","VGA"].map(name=>[name,{value:5,min:0,max:15,step:1}]));
+            UI.updateHardwareReadback({supported:true,hardware:"Airspy",gain_family:"airspy",agc:true,agc_supported:true,gains});
+            document.getElementById("openwebrx-airspy-gain-LNA").value=8;
+            const panel=document.getElementById("openwebrx-airspy-gain-controls");
+            const rspHidden=document.getElementById("openwebrx-rsp-gain-controls").hidden;
+            panel.querySelector("button").click();
+            panel.querySelectorAll("button")[1].click();
+            const text=document.getElementById("dsp-hardware-readback").textContent;
+            UI.configureHardwareGain({runtime_gain_family:"sdrplay"});
+            return {sent,rspHidden,text,hidden:panel.hidden};
+        });
+        assert.equal(airspy.rspHidden,true);
+        assert.equal(airspy.hidden,true);
+        assert.match(airspy.text,/not sample-aligned/);
+        assert.deepEqual(airspy.sent.map(x=>x.params),[
+            {name:"rf_gain",value:{LNA:8,MIX:5,VGA:5},key:"test-key"},
+            {name:"rf_gain",value:"auto",key:"test-key"}]);
         console.log('Receiver gain controls visible, independent authorization, AGC restore and renderer migration passed');
 
         // Per-function preset contract with actual markup and wire messages.

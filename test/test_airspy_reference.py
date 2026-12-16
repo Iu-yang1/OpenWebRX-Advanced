@@ -75,3 +75,24 @@ class AirspyReferenceTest(unittest.TestCase):
             self.write([{**self.record, "frequency_correction_db": bad}])
             with self.assertRaises(ValueError):
                 self.select()
+
+
+    def test_runtime_gain_uses_driver_advertised_ranges(self):
+        from owrx.power_calibration import encode_airspy_runtime_gain
+        state = {**self.state, "agc_supported": True, "gains": {
+            name: {"value": 5, "min": 0, "max": 15, "step": 1}
+            for name in ("LNA", "MIX", "VGA")}}
+        self.assertEqual(encode_airspy_runtime_gain(state, {"LNA": 3, "MIX": 4, "VGA": 5}), "LNA=3,MIX=4,VGA=5")
+        self.assertEqual(encode_airspy_runtime_gain(state, "auto"), "auto")
+        for value in ({"LNA": 3, "MIX": 4}, {"LNA": 16, "MIX": 4, "VGA": 5},
+                      {"LNA": 3.5, "MIX": 4, "VGA": 5}, {"LNA": True, "MIX": 4, "VGA": 5}):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                encode_airspy_runtime_gain(state, value)
+        hf = {**state, "gain_family": "airspyhf", "gains": {
+            "LNA": {"min": 0, "max": 6, "step": 6},
+            "RF": {"min": -48, "max": 0, "step": 6}}}
+        self.assertEqual(encode_airspy_runtime_gain(hf, {"LNA": 6, "RF": -18}), "LNA=6,RF=-18")
+        with self.assertRaises(ValueError):
+            encode_airspy_runtime_gain(hf, {"LNA": 6, "RF": -17})
+        with self.assertRaises(ValueError):
+            encode_airspy_runtime_gain({**hf, "gains": {}}, "auto")

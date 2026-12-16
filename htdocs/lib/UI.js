@@ -760,6 +760,14 @@ UI.setWaterfallRenderer = function(renderer) {
 UI.configureHardwareGain = function(config) {
     if ("runtime_gain_supported" in config) this.hardwareGainSupported = config.runtime_gain_supported;
     if ("allow_hardware_gain_changes" in config) this.hardwareGainAllowed = config.allow_hardware_gain_changes;
+    if ("runtime_gain_family" in config && config.runtime_gain_family !== this.hardwareGainFamily) {
+        this.hardwareGainFamily = config.runtime_gain_family;
+        this.airspyGainSignature = null;
+        document.getElementById("openwebrx-airspy-gain-controls").replaceChildren();
+    }
+    const airspy = this.hardwareGainFamily === "airspy";
+    document.getElementById("openwebrx-rsp-gain-controls").hidden = airspy;
+    document.getElementById("openwebrx-airspy-gain-controls").hidden = !airspy;
     const enabled = !!this.hardwareGainSupported && !!this.hardwareGainAllowed;
     $("#openwebrx-hardware-gain :input").prop("disabled", !enabled);
     if ("runtime_gain_supported" in config || "allow_hardware_gain_changes" in config) {
@@ -768,6 +776,7 @@ UI.configureHardwareGain = function(config) {
             (!this.hardwareGainAllowed ? "Hardware gain disabled in receiver settings" :
             "Shared hardware · magic key required if configured"));
     }
+    if (airspy) return;
     if ("agc_setpoint" in config && config.agc_setpoint != null) $("#openwebrx-agc-setpoint").val(config.agc_setpoint);
     if ("rfgain_sel" in config && config.rfgain_sel != null) $("#openwebrx-rf-state").val(config.rfgain_sel);
     if ("rf_gain" in config && config.rf_gain != null) {
@@ -783,7 +792,7 @@ UI.setHardwareGain = function(name, value) {
     if (!this.hardwareGainSupported || !this.hardwareGainAllowed || !ws || ws.readyState !== WebSocket.OPEN) return;
     const panel = this.getDemodulatorPanel();
     ws.send(JSON.stringify({type: "sethardwaregain", params: {
-        name, value: value === "auto" ? value : Number(value),
+        name, value: value === "auto" || (value && typeof value === "object") ? value : Number(value),
         key: $("#openwebrx-gain-key").val() || panel.getMagicKey()
     }}));
     $("#openwebrx-gain-status").text("Sending request...");
@@ -1174,8 +1183,53 @@ UI.applyDspPassband = function() {
     status.textContent = "Requested " + lo + " to " + hi + " Hz";
 };
 
+UI.updateAirspyGainControls = function(state) {
+    const container = document.getElementById("openwebrx-airspy-gain-controls");
+    if (this.hardwareGainFamily !== "airspy") return;
+    const stages = Object.entries(state.supported ? state.gains || {} : {}).filter(([name,g]) =>
+        ["LNA","MIX","VGA","RF"].includes(name) && !g.read_only &&
+        Number.isFinite(g.min) && Number.isFinite(g.max) && Number.isFinite(g.value));
+    const signature = JSON.stringify([state.gain_family, state.serial, state.agc_supported,
+        stages.map(([name,g])=>[name,g.min,g.max,g.step])]);
+    if (signature !== this.airspyGainSignature) {
+        this.airspyGainSignature=signature;
+        container.replaceChildren();
+        if (!stages.length) {
+            container.textContent="Driver does not expose adjustable gain stages";
+            return;
+        }
+        const inputs={};
+        for (const [name,g] of stages) {
+            const row=document.createElement("div"), label=document.createElement("label"), input=document.createElement("input");
+            row.className="advanced-gain-row";
+            input.id="openwebrx-airspy-gain-"+name;
+            label.htmlFor=input.id;
+            label.textContent=name+(state.gain_family==="airspy"?" index":" nominal dB");
+            input.type="number";input.min=g.min;input.max=g.max;
+            input.step=g.step>0?g.step:state.gain_family==="airspy"?1:6;
+            input.value=g.value;
+            inputs[name]=input;
+            row.append(label,input);container.append(row);
+        }
+        const row=document.createElement("div");row.className="advanced-gain-row";
+        const manual=document.createElement("button");manual.type="button";manual.textContent="Apply manual gain";
+        manual.onclick=()=>this.setHardwareGain("rf_gain",Object.fromEntries(Object.entries(inputs).map(([name,input])=>[name,Number(input.value)])));
+        row.append(manual);
+        if (state.agc_supported) {
+            const auto=document.createElement("button");auto.type="button";auto.textContent="Hardware AGC";
+            auto.onclick=()=>this.setHardwareGain("rf_gain","auto");row.append(auto);
+        }
+        const read=document.createElement("button");read.type="button";read.textContent="Read current";
+        read.onclick=()=>{for(const [name,input] of Object.entries(inputs)) input.value=this.airspyGainReadback[name].value;};
+        row.append(read);container.append(row);
+    }
+    this.airspyGainReadback=Object.fromEntries(stages);
+    for (const element of container.querySelectorAll("input,button")) element.disabled=!this.hardwareGainAllowed || !this.hardwareGainSupported;
+};
+
 UI.updateHardwareReadback = function(state) {
     const output = document.getElementById("dsp-hardware-readback");
+    this.updateAirspyGainControls(state);
     if (!state.supported) {
         output.textContent = state.reason || state.error || "Driver readback unavailable";
         return;
@@ -1189,6 +1243,11 @@ UI.updateHardwareReadback = function(state) {
         input.min = gain.min;
         input.max = gain.max;
         parts.push(name + " " + gain.value + " [" + gain.min + "–" + gain.max + "]");
+    }
+    if (state.gain_family === "airspy" || state.gain_family === "airspyhf") {
+        for (const [name,gain] of Object.entries(gains)) parts.push(name+" "+gain.value+(state.gain_family==="airspy"?" index":" nominal dB"));
+        parts.push("Cached control state; not sample-aligned");
+        if (state.gain_family==="airspyhf") parts.push("Internal digital AGC not observable");
     }
     if (Number.isFinite(state.driver_current_gain_db)) parts.push("API CURRENT " + state.driver_current_gain_db.toFixed(2) + " dB");
     else if (Number.isFinite(state.nominal_gain_reduction_db)) parts.push("Nominal GR " + state.nominal_gain_reduction_db.toFixed(1) + " dB");

@@ -28,6 +28,12 @@ import logging
 
 logger = logging.getLogger(__name__)
 
+
+def runtime_gain_config(source):
+    supported = hasattr(source, "setRuntimeGain")
+    return {"runtime_gain_supported": supported,
+            "runtime_gain_family": getattr(source, "runtimeGainFamily", "sdrplay") if supported else None}
+
 class Client(Handler, metaclass=ABCMeta):
     def __init__(self, conn):
         self.conn = conn
@@ -216,7 +222,7 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
                 config["start_offset_freq"] = configProps["start_freq"] - configProps["center_freq"]
             if (changes is None or "profile_id" in changes) and self.sdr is not None:
                 config["sdr_id"] = self.sdr.getId()
-            config["runtime_gain_supported"] = hasattr(self.sdr, "setRuntimeGain")
+            config.update(runtime_gain_config(self.sdr))
             self.write_config(config)
 
         def sendBookmarks(*args):
@@ -507,7 +513,7 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
             self.sdr.removeClient(self)
 
         self.sdr = next
-        self.write_config({"runtime_gain_supported": hasattr(next, "setRuntimeGain")})
+        self.write_config(runtime_gain_config(next))
 
         if next is None:
             # exit condition: no sdrs available
@@ -530,7 +536,7 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
             return
         dsp.setProperties(self.connectionProperties)
         self.stack.replaceLayer(0, self.sdr.getProps())
-        self.write_config({"runtime_gain_supported": hasattr(self.sdr, "setRuntimeGain")})
+        self.write_config(runtime_gain_config(self.sdr))
         self.sdr.addSpectrumClient(self)
 
     def handleNoSdrsAvailable(self):

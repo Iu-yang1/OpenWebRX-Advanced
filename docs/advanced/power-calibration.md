@@ -190,3 +190,18 @@ channel integration. A common scalar is not used for the whole channel
 when a frequency response is supplied. Synthetic two-tone tests verify
 absolute peak frequency and integrated channel power. No guessed response
 or absolute reference is used for receivers without verified data.
+
+
+### Live Airspy hardware control
+
+The receiver advertises the source gain family and uses driver readback to render
+Airspy-specific named gain controls. The user may apply the complete manual
+state (R2/Mini LNA/MIX/VGA indices; HF+ LNA/RF nominal dB) or switch to AGC when
+the driver exposes adjustable stages. Commands reuse the existing authorized
+sethardwaregain path and private connector's MultiGainSpec. Device ranges and
+steps are validated, and the runtime property layer is updated only after a
+successful control socket send. A successful send is not a hardware ACK; the
+readback display explicitly labels cached values. HF+ internal digital AGC is
+not observable through stock Soapy. Fixed-reference captures invalidate their
+reference epoch on changes. No new factory reference or sample-aligned hardware
+producer is claimed. The main S-meter retains its existing relative scale.

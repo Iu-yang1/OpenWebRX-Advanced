@@ -136,6 +136,9 @@ var Observation = {
                 if (message.type==="started") {
                     if (message.descriptor.protocol!==1) throw new Error("Unsupported signal version");
                     capture.descriptor=message.descriptor;
+                    capture.gainAnnotations=[];
+                    capture.gainEpoch=null;
+                    capture.pendingGain=null;
                     capture.timestamp=message.host_datetime;
                     capture.id=message.id;
                     this.status((capture.analysisOnly?"Analyzing ":"Recording ")+capture.descriptor.kind.toUpperCase());

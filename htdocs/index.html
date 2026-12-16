@@ -333,6 +333,7 @@
                                 <label for="openwebrx-gain-key">Magic key (if configured)</label>
                                 <input id="openwebrx-gain-key" type="password" autocomplete="off" title="Shared SDR gain authorization; not saved">
                             </div>
+                            <div id="openwebrx-rsp-gain-controls">
                             <div class="advanced-gain-row">
                                 <label for="openwebrx-rf-state">RF / LNA state</label>
                                 <input id="openwebrx-rf-state" type="number" min="0" max="27" step="1" value="0">
@@ -354,6 +355,8 @@
                                 <input id="openwebrx-agc-setpoint" type="number" min="-60" max="0" step="1" value="-30">
                                 <button type="button" onclick="UI.setHardwareGain('agc_setpoint', document.getElementById('openwebrx-agc-setpoint').value)">Apply</button>
                             </div>
+                            </div>
+                            <div id="openwebrx-airspy-gain-controls" hidden></div>
                             <div id="openwebrx-gain-status" class="advanced-control-status" aria-live="polite">Waiting for SDR capabilities</div>
                             <div id="dsp-hardware-readback" class="advanced-control-status">Waiting for driver readback</div>
                         </div>

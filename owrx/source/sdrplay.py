@@ -12,6 +12,7 @@ import math
 
 
 class SdrplaySource(SoapyConnectorSource):
+    runtimeGainFamily = "sdrplay"
     ADVANCED_CONNECTOR = "/usr/lib/openwebrx-advanced/soapy_connector_advanced"
 
     def __init__(self, id, props):

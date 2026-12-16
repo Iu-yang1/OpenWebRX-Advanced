@@ -25,3 +25,15 @@ Debian station test package 49785210902 通过。
 
 SigMF owrx 扩展为本项目定义的可选元数据约定，见 observation-api.md，
 不是已注册的官方 SigMF 扩展。不得将合成参考写入实际生产校准库。
+
+
+## 验收补丁 2
+
+2efd7f3 基线：两套 Receiver regression 的 regression、quality、native-dsp 通过，
+Chromium / WebGL 均在 integration/webgl-waterfall.cjs:270 的普通 IF 录制完成断言失败。
+根因：该浏览器初始化路径没有 gainEpoch，undefined !== null 被误判为已有增益元数据流。
+在 started 描述符接收时初始化记录状态，保留原始浏览器回归。
+新增 Airspy R2/Mini 与 HF+ 按驱动公布档位进行整组手动增益/AGC 控制，复用现有权限与
+私有 Connector 命名增益契约；不将控制档位或 HF+ 数字补偿视作真实逐采样 RF 增益。
+新增纯 Python、原生属性接线及 Chromium 用例，待最新 CI。
+原厂绝对参考、真实采样级增益关联以及主 S-meter 绝对参考仍未闭合。

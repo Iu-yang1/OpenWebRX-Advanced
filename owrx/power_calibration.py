@@ -261,6 +261,40 @@ def airspy_gain_status(driver, state):
     }
 
 
+def encode_airspy_runtime_gain(state, value):
+    """Use the live advertised stage names/ranges, not another radio's controls."""
+    family = state.get("gain_family")
+    if state.get("supported") is not True or family not in ("airspy", "airspyhf"):
+        raise ValueError("Airspy driver gain readback unavailable")
+    stages = state.get("gains", {})
+    if not stages:
+        raise ValueError("Driver exposes no adjustable Airspy gain stages")
+    if value == "auto":
+        if state.get("agc_supported") is not True:
+            raise ValueError("Driver does not advertise adjustable AGC")
+        return "auto"
+    expected = ("LNA", "MIX", "VGA") if family == "airspy" else ("LNA", "RF")
+    if not isinstance(value, dict) or set(value) != set(expected) or not all(k in stages for k in expected):
+        raise ValueError("Supply the complete driver-advertised Airspy gain state")
+    encoded = []
+    for name in expected:
+        control = stages[name]
+        number = value[name]
+        lo, hi, step = (control.get(k) for k in ("min", "max", "step"))
+        if (control.get("read_only") or not all(type(v) in (int, float) and math.isfinite(v)
+                for v in (number, lo, hi)) or not lo <= number <= hi):
+            raise ValueError("Gain outside driver range: " + name)
+        # A driver may omit the step (zero). The Airspy R2/Mini interface
+        # nevertheless takes integer indices, and HF+ takes 6 dB steps.
+        if not isinstance(step, (int, float)) or not math.isfinite(step) or step <= 0:
+            step = 1 if family == "airspy" else 6
+        delta = (number-lo)/step
+        if not math.isclose(delta, round(delta), rel_tol=0, abs_tol=1e-8):
+            raise ValueError("Gain outside driver step: " + name)
+        encoded.append(f"{name}={number:g}")
+    return ",".join(encoded)
+
+
 def _airspy_serial(value):
     if not isinstance(value, str):
         return None
