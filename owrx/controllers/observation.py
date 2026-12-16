@@ -7,6 +7,7 @@ import shutil
 from owrx.controllers import Controller, BodySizeError
 from owrx.config.core import CoreConfig
 from owrx.observation import CaptureRequest, ObservationManager
+from owrx.signal_stream import AF_MODES
 from owrx.observation_native import NativeObservation
 from owrx.sdr import SdrService
 from owrx.websocket import Handler, WebSocketConnection
@@ -66,7 +67,7 @@ class ObservationController(Controller):
             props = source.getProps()
             result.append({"id": key, "name": source.getName(), "center_freq": props["center_freq"],
                            "sample_rate": props["samp_rate"]})
-        self.reply({"protocol": 1, "kinds": ["iq", "if", "af"], "af_modes": ["am", "nfm", "usb", "lsb"],
+        self.reply({"protocol": 1, "kinds": ["iq", "if", "af"], "af_modes": list(AF_MODES),
                     "max_bytes": MAX_BYTES, "max_jobs": MANAGER.maximum_jobs, "sources": result,
                     "jobs": MANAGER.list(), "recordings": recordings()})
 

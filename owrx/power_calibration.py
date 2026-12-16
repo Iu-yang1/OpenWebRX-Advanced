@@ -53,3 +53,30 @@ class PowerCalibration:
         if not math.isfinite(dbfs) or not self.min_dbfs <= dbfs <= self.max_dbfs:
             raise ValueError("Outside measured calibration range")
         return dbfs + self.offset_db
+
+
+# SDRplay API Specification v3.07, section 5, RSP1 (not RSP1A).
+# https://www.sdrplay.com/docs/SDRplay_API_Specification_v3.07.pdf
+# Values are nominal reductions from maximum gain, not absolute gain.
+def rsp1_gain_reduction(frequency_hz, lna_state, ifgr_db):
+    if not math.isfinite(frequency_hz) or not 0 <= frequency_hz <= 2e9:
+        raise ValueError("Frequency outside RSP1 table")
+    if isinstance(lna_state, bool) or lna_state not in (0, 1, 2, 3):
+        raise ValueError("Invalid RSP1 LNA state")
+    if not math.isfinite(ifgr_db) or not 0 <= ifgr_db <= 59:
+        raise ValueError("Invalid IF gain reduction")
+    rf = (0, 24, 19, 43) if frequency_hz < 420e6 else (0, 7, 19, 26) if frequency_hz < 1e9 else (0, 5, 19, 24)
+    return rf[int(lna_state)] + ifgr_db
+
+
+def input_referred_dbm(dbfs, full_scale_reference_dbm, reference_gain_db, current_gain_db, external_gain_db=0):
+    """Gain-transfer model for an explicitly supplied RF full-scale reference.
+
+    Reference and current gain must describe the same sample normalization and
+    signal path. Gain must apply to the actual samples, not a cached UI poll.
+    A nominal model is an estimate, not a traceable calibration.
+    """
+    values = (dbfs, full_scale_reference_dbm, reference_gain_db, current_gain_db, external_gain_db)
+    if not all(math.isfinite(v) for v in values):
+        raise ValueError("Finite power reference and gain required")
+    return dbfs + full_scale_reference_dbm + reference_gain_db - current_gain_db - external_gain_db

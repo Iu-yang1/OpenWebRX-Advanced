@@ -4,17 +4,17 @@ import sys
 from array import array
 from owrx.source import SdrSourceEventClient, SdrSourceState, SdrClientClass
 from owrx.signal_stream import SignalDescriptor
-from owrx.advanced_dsp import valid_audio, valid_if
+from owrx.advanced_dsp import valid_audio, valid_if, valid_agc, valid_sam, DEFAULT_AGC
 from owrx.interference_config import valid_interference_config
 from pycsdr.modules import Buffer
-from pycsdr.types import Format
+from pycsdr.types import Format, AgcProfile
 from csdr.chain import Chain
 from csdr.chain.selector import Selector
-from csdr.chain.analog import Am, NFm, Ssb
+from csdr.chain.analog import Am, NFm, Ssb, SAm, select_receiver_agc
 from csdr.chain.clientaudio import ClientAudioChain
 
 
-def build_channel(request, input_rate, center):
+def build_channel(request, input_rate, center, source_props=None):
     if request.kind == "iq":
         return None
     rate = request.sample_rate
@@ -44,7 +44,34 @@ def build_channel(request, input_rate, center):
     if type(nr) is not bool or type(threshold) is not int or not -20 <= threshold <= 20 or (audio_config is not None and not valid_audio(audio_config)):
         selector.stop()
         raise ValueError("Invalid audio enhancement")
-    demod = Am() if request.mode == "am" else NFm(rate) if request.mode == "nfm" else Ssb()
+    requested = config.get("agc_profile", "")
+    custom = config.get("native_agc", DEFAULT_AGC)
+    sam = config.get("sam_tracking")
+    if requested not in ("", "Off", "Custom", *[p.value for p in AgcProfile]) or not valid_agc(custom) or (sam is not None and not valid_sam(sam)):
+        selector.stop()
+        raise ValueError("Invalid AGC or SAM snapshot")
+    defaults = {"am": AgcProfile.SLOW, "sam": AgcProfile.SLOW,
+                "nfm": AgcProfile.SLOW, "usb": AgcProfile.FAST,
+                "lsb": AgcProfile.FAST, "cw": AgcProfile.FAST}
+    group = "am" if request.mode in ("am", "sam") else "nfm" if request.mode == "nfm" else "ssb"
+    profile = defaults[request.mode]
+    if source_props is not None and group + "_agc_profile" in source_props:
+        profile = AgcProfile(source_props[group + "_agc_profile"])
+    if request.mode == "am":
+        demod = Am(profile)
+    elif request.mode == "sam":
+        demod = SAm(rate, profile)
+        if sam is not None:
+            demod.setCarrierTracking(sam)
+    elif request.mode == "nfm":
+        demod = NFm(rate, profile)
+    else:
+        demod = Ssb(profile)
+    selected = select_receiver_agc(demod, requested, custom, rate)
+    if requested == "Custom" and selected != "Custom":
+        selector.stop()
+        demod.stop()
+        raise ValueError("Custom audio AGC unavailable in native library")
     audio = ClientAudioChain(demod.getOutputFormat(), rate, rate, "none", nr, threshold)
     if audio_config is not None:
         audio.setEnhancement(audio_config)
@@ -97,7 +124,7 @@ class NativeObservation(SdrSourceEventClient):
         self.snapshot = self.source_config()
         rate, center, _ = self.snapshot
         request = self.request
-        self.chain = build_channel(request, rate, center)
+        self.chain = build_channel(request, rate, center, self.source.getProps())
         with self.lock:
             if self.cancelled.is_set():
                 raise RuntimeError("Observation cancelled")

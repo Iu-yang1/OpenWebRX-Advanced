@@ -39,8 +39,10 @@ class SpectrumEstimator:
         self.window = fft_window(size, window)
         self.bin_hz = self.rate / size
         self.coherent_gain = float(self.window.mean())
-        self.window_power = float(np.dot(self.window, self.window))
-        self.enbw_hz = self.rate * self.window_power / self.window.sum() ** 2
+        self.window_power = float(np.sum(self.window * self.window))
+        self.tone_scale = 1.0 / float(self.window.sum()) ** 2
+        self.psd_scale = 1.0 / (self.rate * self.window_power)
+        self.enbw_hz = self.rate * self.window_power * self.tone_scale
         self.frequencies = np.fft.fftshift(np.fft.fftfreq(size, 1 / self.rate))
 
     def estimate(self, samples):
@@ -51,12 +53,17 @@ class SpectrumEstimator:
             raise ValueError("Nonfinite IQ")
         spectrum = np.fft.fftshift(np.fft.fft(samples * self.window))
         power = np.abs(spectrum) ** 2
-        return power / self.window.sum() ** 2, power / (self.rate * self.window_power)
+        return power * self.tone_scale, power * self.psd_scale
 
     def channel_power(self, psd, low, high):
         psd = np.asarray(psd)
         if psd.shape != (self.size,) or low >= high:
             raise ValueError("Invalid PSD or channel bounds")
+        return float(np.sum(psd * self.channel_weights(low, high)))
+
+    def channel_weights(self, low, high):
+        if low >= high:
+            raise ValueError("Invalid channel bounds")
         # Fractional overlap of FFT bins with the requested frequency interval.
         half = self.bin_hz / 2
         overlap = np.maximum(0, np.minimum(self.frequencies + half, high)
@@ -65,7 +72,7 @@ class SpectrumEstimator:
         if self.size % 2 == 0:
             edge = self.rate / 2
             overlap[0] += max(0, min(edge, high) - max(edge - half, low))
-        return float(np.dot(psd, overlap))
+        return overlap
 
     def occupied_bandwidth(self, psd, fraction=0.99):
         psd = np.asarray(psd, dtype=np.float64)
@@ -102,6 +109,7 @@ class StreamingSpectrum:
         self.channel_high = config.get("channel_high", descriptor.sample_rate / 2)
         if not -descriptor.sample_rate/2 <= self.channel_low < self.channel_high <= descriptor.sample_rate/2:
             raise ValueError("Measurement channel outside analyzer bandwidth")
+        self.channel_weights = self.estimator.channel_weights(self.channel_low, self.channel_high)
         self.window_name = config["window"]
         self.pending = np.empty(self.estimator.size, dtype=np.complex64)
         self.filled = 0
@@ -147,7 +155,7 @@ class StreamingSpectrum:
                   "bin_hz": est.bin_hz, "rbw_enbw_hz": est.enbw_hz, "vbw_hz": self.vbw,
                   "frame_hz": self.frame_rate, "first_bin_hz": self.center+float(est.frequencies[0]),
                   "peak_hz": self.center+float(est.frequencies[i]), "peak_dbfs": float(db(self.tone[i])),
-                  "channel_power_dbfs": float(db(est.channel_power(self.psd,self.channel_low,self.channel_high))),
+                  "channel_power_dbfs": float(db(np.sum(self.psd * self.channel_weights))),
                   "median_psd_dbfs_hz": float(db(np.median(self.psd))),
                   "obw_99_hz": occupied[2] if occupied else None,
                   "reference": "normalized_complex_sample_power_not_rf_calibrated"}

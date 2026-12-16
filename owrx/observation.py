@@ -11,7 +11,7 @@ from uuid import uuid4
 import math
 import shutil
 import logging
-from owrx.signal_stream import RecordingWriter, pack_frame, utc_now
+from owrx.signal_stream import AF_MODES, RecordingWriter, pack_frame, utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -53,8 +53,8 @@ class CaptureRequest:
             raise ValueError("Invalid duration")
         if kind != "iq" and not -rate/2 <= low < high <= rate/2:
             raise ValueError("Passband outside requested channel sample rate")
-        if kind == "af" and mode not in ("am", "nfm", "usb", "lsb"):
-            raise ValueError("AF capture currently supports AM, NFM, USB and LSB")
+        if kind == "af" and mode not in AF_MODES:
+            raise ValueError("Unsupported independent AF mode: " + str(mode))
         if container not in ("wav", "sigmf") or container == "wav" and kind != "af":
             raise ValueError("Invalid recording container")
         if container == "wav" and max_bytes > 0xffffffff - 36:

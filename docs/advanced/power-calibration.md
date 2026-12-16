@@ -5,3 +5,9 @@ The analyzer's digital reference is normalized complex sample magnitude 1 = 0 dB
 Use a known signal generator, fixed gain (disable AGC), and at least three measured levels spanning 10 dB or more. Include cable/attenuator losses in the reference power at the receiver input. Avoid overload and noise-limited points. A calibration key identifies the exact configuration; do not apply it to different frequencies or DSP paths without separate verification.
 
 The offline contract and tests do not establish any real RSP1 calibration. Live analyzer values remain dBFS and dBFS/Hz until measured device calibration and identity binding are available.
+
+## SDRplay automatic compensation path
+
+SDRuno R1.13 manual section 7 confirms automatic power/S-meter calibration. SDRplay API v3.07 provides calibrated gain values and nominal RF reduction tables. SoapySDRPlay3 RFGR is an index, not dB; IFGR is reduction in dB. For original RSP1 only, runtime status now includes nominal gain reduction using section 5 of the API manual. This is a relative diagnostic, not absolute power. The gain-transfer helper requires a separately established full-scale reference and actual sample-aligned gain; positive external gain is subtracted. Cached control-plane gain cannot be used for live AGC normalization. No invented full-scale constant or new hardware requirement is imposed on normal RX. A future driver adapter must expose sample-aligned calibrated gain and documented full-scale reference, then validate against SDRuno or a reference source. RSP1A has different tables and is not treated as RSP1.
+
+References: https://www.sdrplay.com/docs/SDRplay_API_Specification_v3.07.pdf ; https://www.f1nqp.fr/fichier/SDRplay_SDRuno_User_Manual.pdf ; https://github.com/pothosware/SoapySDRPlay3/issues/96

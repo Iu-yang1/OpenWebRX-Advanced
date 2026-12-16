@@ -1,6 +1,6 @@
 # Observation API v1 (development)
 
-This first implementation creates an independent receive-only channel on the selected active SDR profile. It never retunes shared hardware; channel requests outside the active source spectrum fail with a clear error. The same capture engine serves browser-local recordings, external ws/wss subscribers, and server-side background recordings. Browser AF MP3 recording remains unchanged. Independent AF supports AM/NFM/USB/LSB initially; it can snapshot the current IF/AF enhancement and notch settings but uses the independent demodulator's native AGC. Digital modes, stereo, SAM/CW and exact existing-client tap are future work.
+This first implementation creates an independent receive-only channel on the selected active SDR profile. It never retunes shared hardware; channel requests outside the active source spectrum fail with a clear error. The same capture engine serves browser-local recordings, external ws/wss subscribers, and server-side background recordings. Browser AF MP3 recording remains unchanged. Independent AF supports AM/NFM/USB/LSB/SAM/CW. It can snapshot IF/AF enhancement, notch, native audio AGC profile/custom parameters and SAM carrier tracking; receiver-default AGC follows source configuration. This is a separate demodulator, not a bit-exact existing-client tap. Digital modes and stereo are future work.
 
 ## Enable
 

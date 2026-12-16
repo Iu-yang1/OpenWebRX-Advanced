@@ -5,6 +5,7 @@ from owrx.form.input.validator import Range, RangeValidator
 from typing import List
 from owrx.property import PropertyLayer
 from owrx.source.gain_query import GainQuery
+from owrx.power_calibration import rsp1_gain_reduction
 import os
 import time
 
@@ -47,6 +48,13 @@ class SdrplaySource(SoapyConnectorSource):
                 state = self.gainQuery.read(self.controlSocket)
             except (OSError, ValueError) as exc:
                 state = {"supported": False, "reason": str(exc)}
+            if state.get("supported") and str(state.get("hardware", "")).upper() == "RSP1":
+                try:
+                    state["nominal_gain_reduction_db"] = rsp1_gain_reduction(
+                        state["frequency"], state["gains"]["RFGR"]["value"], state["gains"]["IFGR"]["value"])
+                    state["gain_reduction_reference"] = "SDRplay API 3.07 table; not absolute RF power"
+                except (KeyError, TypeError, ValueError):
+                    pass
             self.gainStatus = state
             self.gainStatusTime = time.monotonic()
             return state

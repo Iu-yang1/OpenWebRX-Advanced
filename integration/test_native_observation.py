@@ -11,10 +11,10 @@ class NativeObservationTest(unittest.TestCase):
     def test_independent_if_and_af_chain(self):
         rate = 48000
         center = 14000000
-        for kind in ("if", "af"):
-            with self.subTest(kind=kind):
+        for kind, mode in (("if", "usb"), ("af", "usb"), ("af", "cw"), ("af", "sam")):
+            with self.subTest(kind=kind, mode=mode):
                 request = CaptureRequest.parse({"source_id":"fixture","kind":kind,"frequency":center+5000,
-                    "sample_rate":12000,"mode":"usb","low_cut":300,"high_cut":2700}, 1000000)
+                    "sample_rate":12000,"mode":mode,"low_cut":-2700 if mode=="sam" else 300,"high_cut":2700}, 1000000)
                 chain = build_channel(request, rate, center)
                 source = Buffer(Format.COMPLEX_FLOAT)
                 output = Buffer(chain.getOutputFormat())
@@ -23,6 +23,8 @@ class NativeObservationTest(unittest.TestCase):
                 chain.setReader(source.getReader())
                 t = np.arange(48000) / rate
                 x = (0.1*np.exp(2j*np.pi*6000*t)).astype(np.complex64)
+                if mode == "sam":
+                    x = ((0.1 + 0.03*np.cos(2*np.pi*1000*t))*np.exp(2j*np.pi*5000*t)).astype(np.complex64)
                 chunks = []
                 done = threading.Event()
                 def consume():
