@@ -11,7 +11,8 @@ import wave
 FRAME = struct.Struct("!4sQQI")
 MAGIC = b"OWS1"
 SAMPLE_BYTES = {"cf32_le": 8, "ri16_le": 2}
-AF_MODES = ("am", "nfm", "usb", "lsb", "sam", "cw", "wfm", "bcfm")
+DIGITAL_VOICE_IF_RATES = {"dmr": 48000, "dstar": 48000, "ysf": 48000, "nxdn": 48000, "p25": 48000, "m17": 48000, "freedv": 8000, "radel": 8000, "radeu": 8000, "tetra": 96000}
+AF_MODES = ("am", "nfm", "usb", "lsb", "sam", "cw", "wfm", "bcfm", *DIGITAL_VOICE_IF_RATES)
 
 
 @dataclass(frozen=True)

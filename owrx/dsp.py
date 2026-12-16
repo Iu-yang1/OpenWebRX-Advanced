@@ -661,39 +661,15 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
         elif demod in ["usb", "lsb", "cw"]:
             from csdr.chain.analog import Ssb
             return Ssb(AgcProfile(self.props["ssb_agc_profile"]))
-        elif demod == "dmr":
-            from csdr.chain.digiham import Dmr
-            return Dmr(self.props["digital_voice_codecserver"])
-        elif demod == "dstar":
-            from csdr.chain.digiham import Dstar
-            return Dstar(self.props["digital_voice_codecserver"])
-        elif demod == "ysf":
-            from csdr.chain.digiham import Ysf
-            return Ysf(self.props["digital_voice_codecserver"])
-        elif demod == "nxdn":
-            from csdr.chain.digiham import Nxdn
-            return Nxdn(self.props["digital_voice_codecserver"])
-        elif demod == "p25":
-            from csdr.chain.digiham import P25
-            return P25(self.props["digital_voice_codecserver"])
-        elif demod == "tetra":
-            from csdr.chain.tetra import Tetra
-            return Tetra()
+        elif demod in ("dmr", "dstar", "ysf", "nxdn", "p25", "tetra", "m17", "freedv", "radel", "radeu"):
+            from csdr.chain.digital_voice import build_digital_voice
+            return build_digital_voice(demod, self.props["digital_voice_codecserver"])
         elif demod == "hdr":
             from csdr.chain.hdradio import HdRadio
             return HdRadio()
-        elif demod == "m17":
-            from csdr.chain.m17 import M17
-            return M17()
         elif demod == "drm":
             from csdr.chain.drm import Drm
             return Drm()
-        elif demod == "freedv":
-            from csdr.chain.freedv import FreeDV
-            return FreeDV()
-        elif demod in ["radel", "radeu"]:
-            from csdr.chain.freedv import RADE
-            return RADE()
         elif demod == "dab":
             from csdr.chain.dablin import Dablin
             return Dablin(self.props["dab_output_rate"])

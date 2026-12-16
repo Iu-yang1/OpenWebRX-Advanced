@@ -3,7 +3,7 @@ from threading import Event, Lock
 import sys
 from array import array
 from owrx.source import SdrSourceEventClient, SdrSourceState, SdrClientClass
-from owrx.signal_stream import SignalDescriptor
+from owrx.signal_stream import SignalDescriptor, DIGITAL_VOICE_IF_RATES
 from owrx.advanced_dsp import valid_audio, valid_if, valid_agc, valid_sam, DEFAULT_AGC
 from owrx.interference_config import valid_interference_config
 from pycsdr.modules import Buffer
@@ -19,7 +19,8 @@ def build_channel(request, input_rate, center, source_props=None):
         return None
     audio_rate = request.sample_rate
     broadcast = request.kind == "af" and request.mode in ("wfm", "bcfm")
-    rate = 192000 if broadcast else audio_rate
+    digital = request.kind == "af" and request.mode in DIGITAL_VOICE_IF_RATES
+    rate = 192000 if broadcast else DIGITAL_VOICE_IF_RATES.get(request.mode, audio_rate) if digital else audio_rate
     offset = request.frequency - center
     if rate > input_rate or offset - rate/2 < -input_rate/2 or offset + rate/2 > input_rate/2:
         raise ValueError("Requested channel outside active SDR spectrum; no automatic retune")
@@ -32,7 +33,7 @@ def build_channel(request, input_rate, center, source_props=None):
     if not valid_afc(afc):
         selector.stop()
         raise ValueError("Invalid receive AFC snapshot")
-    if request.kind == "af":
+    if request.kind == "af" and not digital:
         selector.setAfc(request.mode, afc)
     if "if_enhancement" in config:
         if not valid_if(config["if_enhancement"]):
@@ -66,7 +67,22 @@ def build_channel(request, input_rate, center, source_props=None):
     profile = defaults.get(request.mode, AgcProfile.SLOW)
     if source_props is not None and group + "_agc_profile" in source_props:
         profile = AgcProfile(source_props[group + "_agc_profile"])
-    if broadcast:
+    if digital:
+        from csdr.chain.digital_voice import build_digital_voice
+        from csdr.chain.demodulator import DemodulatorError, DialFrequencyReceiver
+        from owrx.modes import Modes
+        mode = Modes.findByModulation(request.mode)
+        try:
+            if mode is None or not mode.is_available():
+                raise ValueError("Digital voice decoder unavailable: " + request.mode)
+            codec = source_props["digital_voice_codecserver"] if source_props is not None and "digital_voice_codecserver" in source_props else ""
+            demod = build_digital_voice(request.mode, codec)
+            if isinstance(demod, DialFrequencyReceiver):
+                demod.setDialFrequency(request.frequency)
+        except (ValueError, ImportError, OSError, DemodulatorError) as exc:
+            selector.stop()
+            raise ValueError("Digital voice initialization failed: " + str(exc)) from exc
+    elif broadcast:
         tau = source_props["wfm_deemphasis_tau"] if source_props is not None and "wfm_deemphasis_tau" in source_props else 50e-6
         rds = source_props["wfm_rds_rbds"] if source_props is not None and "wfm_rds_rbds" in source_props else False
         demod = (WFm if request.mode == "wfm" else BCFm)(audio_rate, tau, rds)
@@ -83,12 +99,13 @@ def build_channel(request, input_rate, center, source_props=None):
         demod = NFm(rate, profile)
     else:
         demod = Ssb(profile)
-    selected = select_receiver_agc(demod, requested, custom, rate) if not broadcast else None
-    if not broadcast and requested == "Custom" and selected != "Custom":
+    selected = select_receiver_agc(demod, requested, custom, rate) if not (broadcast or digital) else None
+    if not (broadcast or digital) and requested == "Custom" and selected != "Custom":
         selector.stop()
         demod.stop()
         raise ValueError("Custom audio AGC unavailable in native library")
-    audio = ClientAudioChain(demod.getOutputFormat(), audio_rate, audio_rate, "none", nr, threshold)
+    decoded_rate = demod.getFixedAudioRate() if digital else audio_rate
+    audio = ClientAudioChain(demod.getOutputFormat(), decoded_rate, audio_rate, "none", nr, threshold)
     if audio_config is not None:
         audio.setEnhancement(audio_config)
     if legacy is not None:

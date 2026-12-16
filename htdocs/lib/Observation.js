@@ -9,7 +9,7 @@ var Observation = {
     token() { return this.get("token").value; },
     request() {
         const demod = UI.getDemodulator();
-        const cuts = demod ? demod.getBandpass() : {low_cut:-3000,high_cut:3000};
+        const cuts = (demod && demod.getBandpass()) || {low_cut:-75000,high_cut:75000};
         const kind = this.get("kind").value;
         const mode = demod ? demod.get_modulation() : "usb";
         return {source_id:currentprofile.sdr_id,kind,frequency:Math.round(UI.getFrequency()),

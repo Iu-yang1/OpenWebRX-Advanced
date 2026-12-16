@@ -99,12 +99,18 @@ jobs:
           python -m unittest discover -s integration -p 'test_spectrum_measurement.py' -v
           python -m unittest discover -s integration -p 'test_native_observation.py' -v
           python -m ci.benchmark_dsp --output dsp-performance.json
-          cat dsp-performance.json
+          git worktree add --detach "$RUNNER_TEMP/dsp-before" f0245624635ab73135a94a6746d84efbfc4bdfd9
+          (cd "$RUNNER_TEMP/dsp-before" && python -m ci.benchmark_dsp --output "$GITHUB_WORKSPACE/dsp-before.json")
+          python ci/compare_dsp_benchmark.py dsp-before.json dsp-performance.json dsp-comparison.json
+          cat dsp-comparison.json
           OWRX_SOAK_SECONDS=120 python -m unittest discover -s integration -p 'test_decoder_soak.py' -v
       - uses: actions/upload-artifact@v4
         with:
           name: dsp-performance-baseline
-          path: dsp-performance.json
+          path: |
+            dsp-performance.json
+            dsp-before.json
+            dsp-comparison.json
   browser-webgl:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

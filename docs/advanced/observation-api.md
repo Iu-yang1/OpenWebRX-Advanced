@@ -29,3 +29,5 @@ For IQ/IF requests send analysis: {"fft_size":4096,"window":"hann","fps":5,"vbw_
 Current PCM WAV is local-only, uses the listening receiver connection rather than an independent channel, and does not require an observation token. It stops on sample-rate/channel-count changes or duration/byte limit; tuning and mode changes without a format change can appear in the same listening recording. It does not change the existing MP3 recording path.
 
 A disconnected listening receiver finalizes the local current PCM recording as partial; it does not splice samples across reconnect.
+
+Independent AF also accepts DMR/D-Star/YSF/NXDN/P25/M17/FreeDV/RADE/TETRA when the corresponding installed decoder is available. The shared factory uses each native fixed IF and 8 kHz decoded audio rate, resampling to requested 8–48 kHz. These modes retain native demodulator AGC and do not apply analog AFC. Decoder availability and codec errors are reported per observation. The capability list describes supported modes, not proof that each optional decoder is installed. DRM remains unchanged.

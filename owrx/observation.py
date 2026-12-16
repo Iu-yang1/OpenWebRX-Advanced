@@ -11,7 +11,7 @@ from uuid import uuid4
 import math
 import shutil
 import logging
-from owrx.signal_stream import AF_MODES, RecordingWriter, pack_frame, utc_now
+from owrx.signal_stream import AF_MODES, DIGITAL_VOICE_IF_RATES, RecordingWriter, pack_frame, utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +53,9 @@ class CaptureRequest:
             raise ValueError("Invalid duration")
         if kind == "af" and mode in ("wfm", "bcfm") and not 32000 <= rate <= 48000:
             raise ValueError("Broadcast FM audio rate must be 32000–48000 Hz")
-        if_rate = 192000 if kind == "af" and mode in ("wfm", "bcfm") else rate
+        if_rate = (192000 if mode in ("wfm", "bcfm") else DIGITAL_VOICE_IF_RATES.get(mode, rate)) if kind == "af" else rate
+        if kind == "af" and mode in DIGITAL_VOICE_IF_RATES and not 8000 <= rate <= 48000:
+            raise ValueError("Digital voice audio rate must be 8000–48000 Hz")
         if kind != "iq" and not -if_rate/2 <= low < high <= if_rate/2:
             raise ValueError("Passband outside requested channel sample rate")
         if kind == "af" and mode not in AF_MODES:
