@@ -10,7 +10,8 @@ ACTIONS = ("tune_up","tune_down","volume_up","volume_down","squelch_up","squelch
            "sync_next","afc_toggle","exact_tap")
 SETTINGS_KEYS = ("station_control_enabled","station_control_token","station_control_mappings",
                  "station_control_hid","station_control_serial","station_control_baud",
-                 "station_observation_token","station_observation_browser")
+                 "station_observation_token","station_observation_browser",
+                 "station_control_local_devices","station_control_target")
 BAUD_RATES = (9600,19200,38400,57600,115200)
 _tickets = set()
 _ticket_lock = Lock()
@@ -42,8 +43,15 @@ def browser_config():
         mappings = parse_mappings(c["station_control_mappings"])
     except (ValueError,TypeError):
         mappings = {}
+    remote = bool(c["station_control_enabled"] and service_token("station_control_token","OWRX_CONTROL_TOKEN"))
+    from owrx.local_controls import parse_devices, LOCAL_CONTROLS
+    try:
+        local = parse_devices(c["station_control_local_devices"],c["station_control_baud"]) if c["station_control_enabled"] else []
+    except (ValueError,TypeError):
+        local = []
+    LOCAL_CONTROLS.configure(local,mappings,c["station_control_target"])
     return {"enabled":bool(c["station_control_enabled"]),
-            "remote":bool(c["station_control_enabled"] and service_token("station_control_token","OWRX_CONTROL_TOKEN")),
+            "remote":remote,"channel":bool(remote or local),
             "mappings":mappings,"hid":bool(c["station_control_hid"]),"serial":bool(c["station_control_serial"]),
             "baud":c["station_control_baud"]}
 

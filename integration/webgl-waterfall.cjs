@@ -240,7 +240,7 @@ const path = require('node:path');
             const saved=obs.analysisParameters();
             controls.init();
             const sent=[];
-            controls.configure({enabled:true,remote:true,mappings:{F13:"tune_up"},hid:false,serial:false,baud:115200},v=>sent.push(v));
+            controls.configure({enabled:true,remote:true,channel:true,mappings:{F13:"tune_up"},hid:false,serial:false,baud:115200},v=>sent.push(v));
             const key=()=>new KeyboardEvent("keydown",{code:"F13",cancelable:true});
             controls.dispatch(key());
             if(sent.length!==1 || sent[0].type!=="station_control_register") throw Error("automatic remote registration missing");

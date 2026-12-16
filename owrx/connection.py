@@ -329,7 +329,7 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
     def sendStationConfig(self):
         from owrx.station_controls import browser_config, issue_browser_ticket, revoke_browser_ticket, browser_ticket_valid
         controls = browser_config()
-        if not controls["remote"]:
+        if not controls["channel"]:
             self.stopStationControl()
         if not browser_ticket_valid(self.observationTicket):
             revoke_browser_ticket(self.observationTicket)
@@ -338,22 +338,29 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
 
     def stopStationControl(self):
         from owrx.controllers.control_relay import RELAY
+        from owrx.local_controls import LOCAL_CONTROLS
         endpoint = getattr(self,"stationEndpoint",None)
+        session = getattr(self,"stationSession",None)
         self.stationEndpoint = None
         self.stationSession = None
+        if session is not None:
+            LOCAL_CONTROLS.unregister(session)
         if endpoint is not None:
             RELAY.disconnect(endpoint)
 
     def stationControl(self, message):
         from owrx.station_controls import ACTIONS, ReceiverEndpoint, browser_config
         from owrx.controllers.control_relay import RELAY
-        if not browser_config()["remote"]:
+        from owrx.local_controls import LOCAL_CONTROLS
+        if not browser_config()["channel"]:
             self.stopStationControl()
             return
         if message["type"] == "station_control_register":
             if self.stationEndpoint is None:
                 self.stationEndpoint = ReceiverEndpoint(self.conn)
                 self.stationSession = RELAY.register(self.stationEndpoint,list(ACTIONS))
+                address = str(self.conn.handler.client_address[0])
+                LOCAL_CONTROLS.register(self.stationSession,address,RELAY)
             self.send({"type":"station_control","value":{"type":"registered","session":self.stationSession}})
         elif self.stationSession is not None:
             try:

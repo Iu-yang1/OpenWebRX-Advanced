@@ -19,7 +19,7 @@ var ReceiverControls = {
         exact_tap:{label:"Start / stop exact current receiver tap",run:()=>(Observation.socket||Observation.listening)?Observation.stopLocal():Observation.startLocal(false,true)}
     },
     mappings: {},
-    config: {enabled:false,remote:false,mappings:{},hid:false,serial:false,baud:115200},
+    config: {enabled:false,remote:false,channel:false,mappings:{},hid:false,serial:false,baud:115200},
     transport: null,
     hidConnecting:false,
     serialConnecting:false,
@@ -70,8 +70,8 @@ var ReceiverControls = {
         this.transport=transport;
         this.mappings=Object.fromEntries(Object.entries(config.mappings||{}).filter(([,action])=>Object.hasOwn(this.actions,action)));
         this.render();
-        if (config.enabled && config.remote && !old.remote) transport({type:"station_control_register"});
-        if (!config.remote) this.remoteStatus("Remote control disabled");
+        if (config.enabled && config.channel && !old.channel) transport({type:"station_control_register"});
+        if (!config.channel) this.remoteStatus("Remote control disabled");
         if (config.enabled && config.hid) this.connectHid(true);
         else this.disconnectHid();
         if (config.enabled && config.serial) {
@@ -80,8 +80,8 @@ var ReceiverControls = {
         } else this.disconnectSerial();
     },
     receiveRemote(value) {
-        if (!this.config.remote || !this.transport) return;
-        if (value.type==="registered") this.remoteStatus("Remote control connected");
+        if (!this.config.channel || !this.transport) return;
+        if (value.type==="registered") this.remoteStatus("Station control connected");
         else if (value.type==="invoke") {
             let invoked=false,error=null;
             try { invoked=this.invoke(value.action); if(!invoked) error="Unknown action"; }
@@ -90,7 +90,7 @@ var ReceiverControls = {
         } else if (value.type==="error") this.remoteStatus(value.error);
     },
     disconnectRemote() {
-        this.config={...this.config,enabled:false,remote:false};
+        this.config={...this.config,enabled:false,remote:false,channel:false};
         this.transport=null;
         this.disconnectHid();
         this.disconnectSerial();

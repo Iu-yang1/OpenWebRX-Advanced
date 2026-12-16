@@ -190,6 +190,10 @@ class GeneralSettingsController(SettingsFormController):
                 CheckboxInput("station_control_serial", "Automatically attach previously authorized browser serial port"),
                 NumberInput("station_control_baud", "Serial baud rate", validator=RangeValidator(9600,115200),
                             infotext="9600, 19200, 38400, 57600 or 115200; 8N1, newline-delimited ASCII events."),
+                TextAreaInput("station_control_local_devices", "Server-connected devices (JSON)",
+                              infotext="Linux serial or hidraw paths. Serial: type=serial, path=/dev/ttyUSB0, baud=115200. HID: type=hid, path=/dev/hidraw0, vendor_id and product_id (decimal), numbered_reports=true or false. The service account needs device access."),
+                TextInput("station_control_target", "Server device target client address",
+                          infotext="Optional exact address as seen by this server; empty automatically targets a single connected receiver. If several receivers match, no arbitrary listener is selected."),
             ),
             Section(
                 "Observation access",
@@ -490,9 +494,11 @@ class GeneralSettingsController(SettingsFormController):
 
     def processData(self, data):
         from owrx.station_controls import parse_mappings, BAUD_RATES
+        from owrx.local_controls import parse_devices
         parse_mappings(data.get("station_control_mappings","{}"))
         if data.get("station_control_baud",115200) not in BAUD_RATES:
             raise ValueError("Unsupported controller baud rate")
+        parse_devices(data.get("station_control_local_devices","[]"),data.get("station_control_baud",115200))
         # Image handling
         for img in ["receiver_avatar", "receiver_top_photo"]:
             self.handle_image(data, img)

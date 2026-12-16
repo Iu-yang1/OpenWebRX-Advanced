@@ -9,7 +9,8 @@ class StationControlsTest(unittest.TestCase):
         c={"station_control_enabled":True,"station_control_token":"private-controller-token",
            "station_control_mappings":'{"F13":"tune_up","serial:UP":"tune_up"}',
            "station_control_hid":False,"station_control_serial":True,"station_control_baud":115200,
-           "station_observation_browser":True,"station_observation_token":"private-observation-token"}
+           "station_observation_browser":True,"station_observation_token":"private-observation-token",
+           "station_control_local_devices":"[]","station_control_target":""}
         with patch.object(controls,"config",return_value=c),patch.dict("os.environ",{},clear=True):
             public=controls.browser_config()
             self.assertTrue(public["remote"])
