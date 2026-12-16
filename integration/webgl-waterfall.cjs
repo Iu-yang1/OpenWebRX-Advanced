@@ -132,6 +132,78 @@ const path = require('node:path');
         ]);
         assert.ok(controls.sent.some(x=>x.type==='connectionproperties'&&x.params.agc_profile==='slow'));
         console.log('Receiver gain controls visible, independent authorization, AGC restore and renderer migration passed');
+
+        // Real DSP controls: one wire message per selection, independent IF/AF,
+        // preserve older preferences, save/restore custom and reset recipes.
+        await page.setContent('<style>'+css+'</style><div style="width:271px">'+html.slice(start,end)+'</div>');
+        await page.addScriptTag({content:fs.readFileSync('htdocs/lib/jquery-3.7.1.min.js','utf8')});
+        await page.addScriptTag({content:fs.readFileSync('htdocs/lib/UI.js','utf8')});
+        const presetResult=await page.evaluate(()=>{
+            const ui=window.UI;
+            const store=new Map([
+                ["dsp_audio",JSON.stringify({...ui.enhancementDefaults.audio,nr:"adaptive",strength:0.4})],
+                ["interference",JSON.stringify({nb:true,threshold_db:23,auto:false,frequencies:[1000],width:55})]
+            ]);
+            const sent=[];
+            window.LS={has:k=>store.has(k),loadStr:k=>store.get(k),save:(k,v)=>store.set(k,v)};
+            window.ws={readyState:WebSocket.OPEN,send:s=>sent.push(JSON.parse(s))};
+            ui.setNR(0); ui.toggleNR(false); ui.loadInterference(); ui.loadEnhancements(); ui.initDspPresets();
+            const migrated=ui.dspPresetNode("audio").value;
+            const migratedStrength=ui.readDspPreset("audio").enhancement.strength;
+            const collapsed=!ui.dspPresetNode("audio","-parameters").open;
+            const select=(group,id)=>{ui.dspPresetNode(group).value=id;ui.selectDspPreset(group,id);};
+            sent.length=0;
+            select("audio","speech_clear");
+            const first=sent.slice();
+            ui.enhancementField("audio","strength").value="0.45";
+            ui.saveDspUserPreset("audio");
+            select("audio","deepfilter");
+            select("if","impulse");
+            const ifMessage=sent.at(-1);
+            select("audio","user");
+            const restored=ui.readDspPreset("audio").enhancement.strength;
+            ui.enhancementField("audio","strength").value="0.95";
+            ui.resetDspPreset("audio");
+            const reset=ui.readDspPreset("audio").enhancement.strength;
+            select("audio","speech_clear");
+            ui.enhancementField("audio","strength").value="0.5";
+            ui.applyDspPresetEdits("audio");
+            ui.loadInterference();ui.loadEnhancements();ui.initDspPresets();
+            const reload={id:ui.dspPresetNode("audio").value,strength:ui.readDspPreset("audio").enhancement.strength,
+                status:ui.dspPresetNode("audio","-status").textContent};
+            ui.resetDspPreset("audio");
+            const builtin=ui.readDspPreset("audio").enhancement.strength;
+            ui.enhancementField("audio","highpass").value="4000";
+            const before=sent.length;
+            const invalid=ui.applyDspPresetEdits("audio");
+            const invalidSent=sent.length-before;
+            select("audio","off");
+            const off=sent.at(-1).params;
+            const user=JSON.parse(store.get("dsp_preset_user_audio"));
+            return {migrated,migratedStrength,collapsed,first,ifMessage,restored,reset,reload,builtin,invalid,invalidSent,off,user};
+        });
+        assert.equal(presetResult.migrated,"manual");
+        assert.equal(presetResult.migratedStrength,0.4);
+        assert.equal(presetResult.collapsed,true);
+        assert.equal(presetResult.first.length,1);
+        assert.equal(presetResult.first[0].params.audio_enhancement.nr,"spectral");
+        assert.equal(presetResult.first[0].params.interference.nb,true);
+        assert.equal(presetResult.first[0].params.interference.threshold_db,23);
+        assert.equal(presetResult.ifMessage.params.if_enhancement.wide_nb,false);
+        assert.equal(presetResult.ifMessage.params.interference.nb,true);
+        assert.equal("audio_enhancement" in presetResult.ifMessage.params,false);
+        assert.equal(presetResult.restored,0.45);
+        assert.equal(presetResult.reset,0.45);
+        assert.equal(presetResult.reload.id,"speech_clear");
+        assert.equal(presetResult.reload.strength,0.5);
+        assert.match(presetResult.reload.status,/modified/);
+        assert.equal(presetResult.builtin,0.6);
+        assert.equal(presetResult.invalid,false);
+        assert.equal(presetResult.invalidSent,0);
+        assert.equal(presetResult.off.audio_enhancement.nr,"off");
+        assert.equal(presetResult.off.nr_enabled,false);
+        assert.equal(presetResult.off.interference.nb,true);
+        assert.equal(presetResult.user.enhancement.strength,0.45);
         // Full floating receiver panel: use the production markup and CSS, not
         // just an isolated DSP section. Keep plugin buttons outside overflow.
         const panelStart = html.indexOf('<div class="openwebrx-panel" id="openwebrx-panel-receiver"');

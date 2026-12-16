@@ -360,6 +360,18 @@
                     </div>
                     <div id="openwebrx-section-if_dsp" title="IF processing affects the selected channel and decoder input." class="openwebrx-section-divider" onclick="UI.toggleSection(this);">&blacktriangle;&nbsp;IF / IQ processing</div>
                     <div class="openwebrx-section advanced-receiver-section closed dsp-workspace">
+                        <div class="dsp-preset-panel" data-dsp-preset-group="if">
+                            <label class="dsp-field"><span>IF preset</span><select id="dsp-preset-if" onchange="UI.selectDspPreset('if', this.value)"><option value="manual">Current settings</option></select></label>
+                            <div id="dsp-preset-if-description" class="dsp-preset-description" aria-live="polite"></div>
+                            <div class="dsp-actions">
+                                <button type="button" onclick="UI.applyDspPresetEdits('if')">Apply</button>
+                                <button type="button" onclick="UI.saveDspUserPreset('if')">Save my preset</button>
+                                <button type="button" onclick="UI.resetDspPreset('if')">Reset preset</button>
+                            </div>
+                            <div id="dsp-preset-if-status" class="advanced-control-status" aria-live="polite"></div>
+                        </div>
+                        <details id="dsp-preset-if-parameters" class="dsp-preset-parameters">
+                            <summary>Parameters / fine tuning</summary>
                         <fieldset class="dsp-group"><legend>Passband (current channel)</legend>
                             <label class="dsp-field"><span>Low cut Hz</span><input id="dsp-low-cut" type="number" step="10"></label>
                             <label class="dsp-field"><span>High cut Hz</span><input id="dsp-high-cut" type="number" step="10"></label>
@@ -368,8 +380,8 @@
                             <div id="dsp-passband-status" class="advanced-control-status"></div>
                         </fieldset>
                         <fieldset class="dsp-group"><legend>Impulse suppression</legend>
-                            <label class="dsp-field"><span>Channel IF NB</span><input type="checkbox" id="openwebrx-nb" onchange="UI.setInterference()"></label>
-                            <label class="dsp-field"><span>Threshold dB</span><input type="number" id="openwebrx-nb-threshold" min="3" max="60" value="20" onchange="UI.setInterference()"></label>
+                            <label class="dsp-field"><span>Channel IF NB</span><input type="checkbox" id="openwebrx-nb"></label>
+                            <label class="dsp-field"><span>Threshold dB</span><input type="number" id="openwebrx-nb-threshold" min="3" max="60" value="20"></label>
                             <label class="dsp-field"><span>Wideband NB (before DDC)</span><input id="dsp-if-wide_nb" type="checkbox"></label>
                             <label class="dsp-field"><span>Wide NB threshold dB</span><input id="dsp-if-nb_threshold" type="number" min="3" max="60" step="1" value="20"></label>
                         </fieldset>
@@ -387,17 +399,28 @@
                         <fieldset class="dsp-group"><legend>Synchronous AM carrier</legend>
                             <label class="dsp-field"><span>Carrier tracker (SAM)</span><input id="dsp-sam-enabled" type="checkbox"></label>
                             <label class="dsp-field"><span>Carrier bandwidth Hz</span><input id="dsp-sam-bandwidth_hz" type="number" min="20" max="300" step="10" value="100"></label>
-                            <div class="dsp-actions"><button type="button" onclick="UI.applyEnhancement('sam')">Apply SAM</button><button type="button" onclick="UI.resetEnhancement('sam')">Reset SAM</button></div>
                             <div id="dsp-sam-status" class="advanced-control-status">Native AFC / inactive</div>
                         </fieldset>
-                        <div class="dsp-actions"><button type="button" onclick="UI.applyEnhancement('if')">Apply IF</button><button type="button" onclick="UI.resetEnhancement('if')">Reset IF</button></div>
+                        </details>
                     </div>
                     <div id="openwebrx-section-interference" title="Listening audio only; digital decoder input is unchanged." class="openwebrx-section-divider" onclick="UI.toggleSection(this);">&blacktriangle;&nbsp;Audio DSP / enhancement</div>
                     <div class="openwebrx-section advanced-receiver-section closed dsp-workspace">
+                        <div class="dsp-preset-panel" data-dsp-preset-group="audio">
+                            <label class="dsp-field"><span>AF preset</span><select id="dsp-preset-audio" onchange="UI.selectDspPreset('audio', this.value)"><option value="manual">Current settings</option></select></label>
+                            <div id="dsp-preset-audio-description" class="dsp-preset-description" aria-live="polite"></div>
+                            <div class="dsp-actions">
+                                <button type="button" onclick="UI.applyDspPresetEdits('audio')">Apply</button>
+                                <button type="button" onclick="UI.saveDspUserPreset('audio')">Save my preset</button>
+                                <button type="button" onclick="UI.resetDspPreset('audio')">Reset preset</button>
+                            </div>
+                            <div id="dsp-preset-audio-status" class="advanced-control-status" aria-live="polite"></div>
+                        </div>
+                        <details id="dsp-preset-audio-parameters" class="dsp-preset-parameters">
+                            <summary>Parameters / fine tuning</summary>
                         <fieldset class="dsp-group"><legend>Noise reduction</legend>
                         <div class="advanced-gain-row">
-                            <label title="Legacy noise reduction supports mono audio only."><input type="checkbox" id="openwebrx-nr-enabled" class="openwebrx-nr-toggle" onchange="UI.toggleNR(this.checked)"> Audio NR</label>
-                            <input title="Noise reduction level" disabled id="openwebrx-panel-nr" class="openwebrx-panel-slider" type="range" min="-20" max="20" value="0" step="1" onchange="UI.setNR(this.value)">
+                            <label title="Legacy noise reduction supports mono audio only."><input type="checkbox" id="openwebrx-nr-enabled" class="openwebrx-nr-toggle" onchange="UI.previewDspLegacyNR(this.checked)"> Audio NR</label>
+                            <input title="Noise reduction level" disabled id="openwebrx-panel-nr" class="openwebrx-panel-slider" type="range" min="-20" max="20" value="0" step="1" oninput="UI.previewDspLegacyNRLevel(this.value)">
                             <output id="openwebrx-nr-value">0 dB</output>
                         </div>
                         <div id="openwebrx-nr-status" class="advanced-control-status" aria-live="polite">Waiting for DSP</div>
@@ -405,10 +428,9 @@
                             <label class="dsp-field"><span>NR strength</span><input id="dsp-audio-strength" type="number" min="0" max="1" step="0.05" value="0.6"></label>
                         </fieldset>
                         <fieldset class="dsp-group"><legend>Audio notches</legend>
-                            <label class="dsp-field"><span>Persistent-tone ANF</span><input type="checkbox" id="openwebrx-anf" onchange="UI.setInterference()"></label>
+                            <label class="dsp-field"><span>Persistent-tone ANF</span><input type="checkbox" id="openwebrx-anf"></label>
                             <label class="dsp-field"><span>Manual notch Hz</span><input type="text" id="openwebrx-notch-frequencies" placeholder="1000, 1500"></label>
                             <label class="dsp-field"><span>Width Hz</span><input type="number" id="openwebrx-notch-width" min="5" max="500" value="50"></label>
-                            <button type="button" onclick="UI.setInterference()">Apply notches</button>
                             <label class="dsp-field"><span>Adaptive predictor ANF</span><input id="dsp-audio-adaptive_anf" type="checkbox"></label>
                             <label class="dsp-field"><span>Adaptive ANF strength</span><input id="dsp-audio-anf_strength" type="number" min="0" max="1" step="0.05" value="0.8"></label>
                         </fieldset>
@@ -431,7 +453,7 @@
                             <label class="dsp-field"><span>Hang ms</span><input id="dsp-audio-hang_ms" type="number" min="0" max="3000" step="10" value="100"></label>
                             <label class="dsp-field"><span>Max gain dB</span><input id="dsp-audio-max_gain_db" type="number" min="0" max="60" step="1" value="24"></label>
                         </fieldset>
-                        <div class="dsp-actions"><button type="button" onclick="UI.applyEnhancement('audio')">Apply audio</button><button type="button" onclick="UI.resetEnhancement('audio')">Reset audio</button></div>
+                        </details>
                     </div>
                     <div id="openwebrx-section-dsp_diagnostics" class="openwebrx-section-divider" onclick="UI.toggleSection(this);">&blacktriangle;&nbsp;DSP diagnostics</div>
                     <div class="openwebrx-section advanced-receiver-section closed dsp-workspace">

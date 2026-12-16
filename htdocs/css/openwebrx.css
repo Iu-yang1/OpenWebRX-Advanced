@@ -2391,3 +2391,11 @@ img.openwebrx-mirror-img
     width: 48%;
     box-sizing: border-box;
 }
+
+
+.dsp-preset-panel { padding: 4px 0; }
+.dsp-preset-description { font-size: 11px; line-height: 1.35; min-height: 1.4em; }
+.dsp-preset-parameters { margin: 4px 0; }
+.dsp-preset-parameters > summary { cursor: pointer; padding: 5px 2px; font-size: 11px; font-weight: 600; }
+.dsp-preset-panel .dsp-actions { gap: 4px; }
+.dsp-preset-panel .dsp-actions button { flex: 1 1 auto; white-space: nowrap; font-size: 11px; }
