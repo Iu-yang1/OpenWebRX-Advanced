@@ -37,3 +37,23 @@ class SpectrumMeasurementTest(unittest.TestCase):
         self.assertAlmostEqual(hi, 985.05)
         self.assertAlmostEqual(width, 1970.1)
         self.assertIsNone(est.occupied_bandwidth(np.zeros(est.size)))
+
+
+    def test_streaming_analyzer_sample_clock_and_vbw(self):
+        from owrx.signal_stream import SignalDescriptor
+        from owrx.spectrum_measurement import StreamingSpectrum
+        from owrx.observation import parse_analysis
+        desc = SignalDescriptor("if","cf32_le",12000,14074000,"fixture")
+        config = parse_analysis({"fft_size":1024,"fps":4,"window":"hann","vbw_hz":1,"include_bins":True})
+        analyzer = StreamingSpectrum(desc, config)
+        n = np.arange(10000)
+        x = (0.1*np.exp(2j*np.pi*64*n/1024)).astype("<c8")
+        result = []
+        for block in np.array_split(x, 37):
+            result.extend(analyzer.push(block.tobytes()))
+        self.assertEqual([f["sample_start"] for f in result],[0,3000,6000])
+        self.assertAlmostEqual(result[-1]["peak_hz"],14074000+750)
+        self.assertAlmostEqual(result[-1]["peak_dbfs"],-20,places=5)
+        self.assertAlmostEqual(result[-1]["channel_power_dbfs"],-20,places=5)
+        self.assertAlmostEqual(result[-1]["rbw_enbw_hz"],1.5*12000/1024)
+        self.assertEqual(len(result[-1]["psd_dbfs_hz"]),1024)

@@ -21,3 +21,7 @@ SigMF uses core:version 1.2.5, datatype, sample_rate, capture sample_start, freq
 ## Browser controls
 
 Observation / recording uses the selected capture preset and current tuned channel. Local record opens the dedicated stream and stores up to the selected MiB limit in browser memory. Stop finalizes the recording and enables WAV or the two SigMF downloads. Background record runs on the server and persists after page closure; Refresh retrieves jobs and recordings. The token field is not persisted. Server download uses a browser Blob; use external authenticated HTTP clients for very large files. Existing listening MP3 recorder is unchanged.
+
+## Normalized analyzer (optional)
+
+For IQ/IF requests send analysis: {"fft_size":4096,"window":"hann","fps":5,"vbw_hz":0.5,"include_bins":true}, and stream_samples:false for measurement-only WS. The spectrum frames use two-sided shifted PSD (dBFS/Hz, normalized complex magnitude 1 = 0 dBFS), coherent-gain-corrected peak, actual bin spacing, ENBW RBW, sample-clocked frame cadence, first-order discrete power VBW, integrated channel power, median PSD and 99% occupied bandwidth. Optional channel_low/channel_high in Hz relative to the acquisition center; default full band. Actual frame rate may be lower than requested for long FFTs, and VBW must fit actual Nyquist. No RF dBm or hardware timestamp claims. Existing waterfall scale unchanged. FFT size limit 65536 and frame rate 30 Hz bound optional JSON/CPU cost; omit include_bins for stats-only external consumers.

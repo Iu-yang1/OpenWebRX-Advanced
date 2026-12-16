@@ -1,4 +1,4 @@
-/* global $, ws, LS, spectrum, ReceiverControls */
+/* global $, ws, LS, spectrum, ReceiverControls, Observation */
 //
 // User Interface functions
 //
@@ -59,6 +59,7 @@ UI.loadSettings = function() {
     this.loadEnhancements();
     this.initDspFunctions();
     if (typeof ReceiverControls !== "undefined") ReceiverControls.init();
+    if (typeof Observation !== "undefined") Observation.initAnalysis();
     const trace = document.getElementById("openwebrx-spectrum-trace");
     if (trace && LS.has("spectrum_trace")) {
         const savedTrace = LS.loadStr("spectrum_trace");

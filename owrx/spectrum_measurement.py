@@ -78,3 +78,79 @@ class SpectrumEstimator:
         edges = self.frequencies[0] - self.bin_hz / 2 + np.arange(self.size + 1) * self.bin_hz
         low, high = np.interp([(1 - fraction) / 2, (1 + fraction) / 2], cdf, edges)
         return float(low), float(high), float(high - low)
+
+
+class StreamingSpectrum:
+    """Sample-clocked optional normalized analyzer, independent of legacy FFT."""
+
+    def __init__(self, descriptor, config):
+        self.estimator = SpectrumEstimator(descriptor.sample_rate, config["fft_size"], config["window"])
+        self.center = descriptor.frequency
+        self.hop = max(self.estimator.size, round(descriptor.sample_rate / config["fps"]))
+        self.frame_rate = descriptor.sample_rate / self.hop
+        vbw = config["vbw_hz"]
+        if vbw > self.frame_rate / 2:
+            raise ValueError("VBW exceeds half the actual analyzer frame rate")
+        if vbw:
+            c = 2 - math.cos(2 * math.pi * vbw / self.frame_rate)
+            self.alpha = 1 - (c - math.sqrt(max(0, c*c - 1)))
+        else:
+            self.alpha = 1
+        self.vbw = vbw
+        self.include_bins = config["include_bins"]
+        self.channel_low = config.get("channel_low", -descriptor.sample_rate / 2)
+        self.channel_high = config.get("channel_high", descriptor.sample_rate / 2)
+        if not -descriptor.sample_rate/2 <= self.channel_low < self.channel_high <= descriptor.sample_rate/2:
+            raise ValueError("Measurement channel outside analyzer bandwidth")
+        self.window_name = config["window"]
+        self.pending = np.empty(self.estimator.size, dtype=np.complex64)
+        self.filled = 0
+        self.skip = 0
+        self.sample_index = 0
+        self.tone = None
+        self.psd = None
+
+    def push(self, payload):
+        samples = np.frombuffer(payload, dtype="<c8")
+        frames = []
+        index = 0
+        while index < len(samples):
+            if self.skip:
+                count = min(self.skip, len(samples)-index)
+                self.skip -= count
+                index += count
+                self.sample_index += count
+                continue
+            count = min(self.estimator.size-self.filled, len(samples)-index)
+            self.pending[self.filled:self.filled+count] = samples[index:index+count]
+            self.filled += count
+            index += count
+            self.sample_index += count
+            if self.filled == self.estimator.size:
+                frames.append(self._frame())
+                self.filled = 0
+                self.skip = self.hop-self.estimator.size
+        return frames
+
+    def _frame(self):
+        tone, psd = self.estimator.estimate(self.pending)
+        if self.psd is None:
+            self.psd, self.tone = psd, tone
+        else:
+            self.psd += self.alpha*(psd-self.psd)
+            self.tone += self.alpha*(tone-self.tone)
+        i = int(np.argmax(self.tone))
+        est = self.estimator
+        occupied = est.occupied_bandwidth(self.psd)
+        result = {"type": "spectrum", "sample_start": self.sample_index-est.size,
+                  "sample_rate": est.rate, "fft_size": est.size, "window": self.window_name,
+                  "bin_hz": est.bin_hz, "rbw_enbw_hz": est.enbw_hz, "vbw_hz": self.vbw,
+                  "frame_hz": self.frame_rate, "first_bin_hz": self.center+float(est.frequencies[0]),
+                  "peak_hz": self.center+float(est.frequencies[i]), "peak_dbfs": float(db(self.tone[i])),
+                  "channel_power_dbfs": float(db(est.channel_power(self.psd,self.channel_low,self.channel_high))),
+                  "median_psd_dbfs_hz": float(db(np.median(self.psd))),
+                  "obw_99_hz": occupied[2] if occupied else None,
+                  "reference": "normalized_complex_sample_power_not_rf_calibrated"}
+        if self.include_bins:
+            result["psd_dbfs_hz"] = db(self.psd).tolist()
+        return result

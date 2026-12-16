@@ -29,6 +29,8 @@ class CaptureRequest:
     max_bytes: int
     container: str
     dsp: dict
+    analysis: dict | None = None
+    stream_samples: bool = True
 
     @classmethod
     def parse(cls, value, limit):
@@ -58,7 +60,38 @@ class CaptureRequest:
         dsp = value.get("dsp", {})
         if not isinstance(dsp, dict):
             raise ValueError("Invalid DSP snapshot")
-        return cls(source_id, kind, frequency, rate, mode, low, high, duration, max_bytes, container, dsp)
+        analysis = value.get("analysis")
+        stream_samples = value.get("stream_samples", True)
+        if type(stream_samples) is not bool or not stream_samples and analysis is None:
+            raise ValueError("Analysis-only stream requires analyzer parameters")
+        if analysis is not None:
+            if kind == "af" or not isinstance(analysis, dict):
+                raise ValueError("Normalized analyzer requires complex IQ/IF")
+            analysis = parse_analysis(analysis)
+        return cls(source_id, kind, frequency, rate, mode, low, high, duration, max_bytes, container, dsp, analysis, stream_samples)
+
+
+def parse_analysis(value):
+    size = value.get("fft_size", 4096)
+    fps = value.get("fps", 5)
+    vbw = value.get("vbw_hz", 0)
+    window = value.get("window", "hann")
+    bins = value.get("include_bins", False)
+    if type(size) is not int or size < 256 or size > 65536 or size & (size - 1):
+        raise ValueError("FFT size must be a power of two from 256 to 65536")
+    if type(fps) not in (int,float) or not math.isfinite(fps) or not 1 <= fps <= 30:
+        raise ValueError("Analyzer frame rate must be 1–30 Hz")
+    if type(vbw) not in (int,float) or not math.isfinite(vbw) or not 0 <= vbw <= fps/2:
+        raise ValueError("Invalid video bandwidth")
+    if window not in ("rectangular","hann","blackman","flattop") or type(bins) is not bool:
+        raise ValueError("Invalid FFT window or bin export flag")
+    result = {"fft_size":size,"fps":fps,"vbw_hz":vbw,"window":window,"include_bins":bins}
+    for key in ("channel_low","channel_high"):
+        if key in value:
+            if type(value[key]) not in (int,float) or not math.isfinite(value[key]):
+                raise ValueError("Invalid channel measurement bound")
+            result[key] = value[key]
+    return result
 
 
 class CaptureJob:
@@ -96,7 +129,11 @@ class CaptureJob:
 
     def _consumer(self, descriptor):
         writer = None
+        analyzer = None
         try:
+            if self.request.analysis is not None:
+                from owrx.spectrum_measurement import StreamingSpectrum
+                analyzer = StreamingSpectrum(descriptor, self.request.analysis)
             if self.directory is not None:
                 writer = RecordingWriter(self.directory, self.id, descriptor, self.request.container)
             if self.send:
@@ -112,7 +149,10 @@ class CaptureJob:
                     if shutil.disk_usage(self.directory).free < self.reserve_bytes + len(payload):
                         raise OSError("Recording disk reserve reached")
                     writer.write(payload, index)
-                if self.send:
+                if analyzer is not None and self.send:
+                    for frame in analyzer.push(payload):
+                        self.send(frame)
+                if self.send and self.request.stream_samples:
                     self.send(pack_frame(descriptor, seq, index, payload))
                 index += len(payload) // descriptor.frame_bytes
                 seq += 1

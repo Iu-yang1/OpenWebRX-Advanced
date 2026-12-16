@@ -1,4 +1,4 @@
-/* global UI, currentprofile */
+/* global UI, currentprofile, LS */
 const Observation = {
     socket: null,
     capture: null,
@@ -83,16 +83,21 @@ const Observation = {
             throw new Error("Invalid or discontinuous signal frame");
         return {count,payload:buffer.slice(24)};
     },
-    startLocal() {
+    startLocal(analysisOnly=false) {
         if (this.socket) return;
         try {
             const request = this.request();
+            if (analysisOnly) {
+                if (request.kind==="af") throw new Error("Select IF or IQ for the normalized analyzer");
+                request.analysis=this.analysisParameters();
+                request.stream_samples=false;
+            }
             const url = this.url("ws/observation/");
             url.protocol = url.protocol==="https:"?"wss:":"ws:";
             const socket = new WebSocket(url);
             this.socket=socket;
             this.capture={chunks:[],bytes:0,samples:0,sequence:0,descriptor:null,complete:false,
-                limit:request.max_bytes,reason:"disconnected"};
+                limit:request.max_bytes,reason:"disconnected",analysisOnly};
             this.get("download-data").disabled=true;
             this.get("download-meta").disabled=true;
             socket.binaryType="arraybuffer";
@@ -117,12 +122,14 @@ const Observation = {
                     capture.descriptor=message.descriptor;
                     capture.timestamp=message.host_datetime;
                     capture.id=message.id;
-                    this.status("Recording "+capture.descriptor.kind.toUpperCase());
+                    this.status((capture.analysisOnly?"Analyzing ":"Recording ")+capture.descriptor.kind.toUpperCase());
                 } else if (message.type==="ended") {
                     capture.reason=message.reason;
-                    capture.complete=message.state==="finished" && message.samples===capture.samples;
+                    capture.complete=message.state==="finished" && (capture.analysisOnly || message.samples===capture.samples);
+                    if (capture.analysisOnly) capture.samples=message.samples;
                     socket.close();
-                } else if (message.type==="error") throw new Error(message.error);
+                } else if (message.type==="spectrum" && capture.analysisOnly) this.drawAnalysis(message);
+                else if (message.type==="error") throw new Error(message.error);
                 return;
             }
             if (!capture.descriptor) throw new Error("Missing descriptor");
@@ -145,6 +152,10 @@ const Observation = {
     },
     finishLocal() {
         const capture=this.capture;
+        if (capture?.analysisOnly) {
+            this.status((capture.complete?"Analysis finished":"Analysis stopped")+" · "+capture.reason);
+            return;
+        }
         if (!capture || !capture.samples) {
             this.status(capture?capture.reason:"No captured data");
             return;
@@ -152,6 +163,70 @@ const Observation = {
         this.get("download-data").disabled=false;
         this.get("download-meta").disabled=capture.descriptor.kind==="af";
         this.status((capture.complete?"Finished":"Partial capture")+" · "+capture.samples+" samples · "+capture.reason);
+    },
+    analysisPresets:{
+        fast:{fft_size:1024,window:"hann",fps:10,vbw_hz:0},
+        balanced:{fft_size:4096,window:"hann",fps:5,vbw_hz:0.5},
+        fine:{fft_size:16384,window:"blackman",fps:2,vbw_hz:0.2},
+        amplitude:{fft_size:4096,window:"flattop",fps:3,vbw_hz:0}
+    },
+    initAnalysis() {
+        const select=this.get("analysis-preset");
+        if (!select) return;
+        let user=null;
+        if (LS.has("observation_analysis_user")) {
+            try { user=JSON.parse(LS.loadStr("observation_analysis_user")); }
+            catch (error) { console.warn("Invalid analyzer preset",error.message); }
+        }
+        this.analysisUser=user;
+        this.fillSelect("analysis-preset",[["fast","Fast"],["balanced","Balanced"],["fine","Fine resolution"],["amplitude","Flat-top amplitude"],...(user?[["user","My preset"]]:[])]);
+        const saved=LS.has("observation_analysis_active")?LS.loadStr("observation_analysis_active"):"balanced";
+        this.selectAnalysisPreset(Object.hasOwn(this.analysisPresets,saved)||saved==="user"&&user?saved:"balanced");
+    },
+    analysisParameters() {
+        const size=Number(this.get("fft-size").value);
+        const fps=Number(this.get("fps").value), vbw=Number(this.get("vbw").value);
+        if (!Number.isInteger(size)||size<256||size>65536||(size&(size-1))||fps<1||fps>30||vbw<0||vbw>fps/2)
+            throw new Error("Check FFT size, frame rate and VBW");
+        return {fft_size:size,window:this.get("window").value,fps,vbw_hz:vbw,include_bins:true};
+    },
+    selectAnalysisPreset(id) {
+        const value=id==="user"?this.analysisUser:this.analysisPresets[id];
+        if (!value) return;
+        this.get("analysis-preset").value=id;
+        this.get("fft-size").value=value.fft_size;
+        this.get("window").value=value.window;
+        this.get("fps").value=value.fps;
+        this.get("vbw").value=value.vbw_hz;
+        LS.save("observation_analysis_active",id);
+    },
+    saveAnalysisPreset() {
+        try {
+            this.analysisUser=this.analysisParameters();
+            LS.save("observation_analysis_user",JSON.stringify(this.analysisUser));
+            LS.save("observation_analysis_active","user");
+            this.initAnalysis();
+        } catch (error) { this.status(error.message); }
+    },
+    drawAnalysis(frame) {
+        const obw=frame.obw_99_hz===null?"—":frame.obw_99_hz.toFixed(1)+" Hz";
+        this.get("analysis-status").textContent="Peak "+frame.peak_hz.toFixed(1)+" Hz · "+frame.peak_dbfs.toFixed(1)+" dBFS | RBW "+frame.rbw_enbw_hz.toFixed(2)+" Hz | VBW "+frame.vbw_hz+" Hz | Power "+frame.channel_power_dbfs.toFixed(1)+" dBFS | Median PSD "+frame.median_psd_dbfs_hz.toFixed(1)+" dBFS/Hz | OBW99 "+obw;
+        const data=frame.psd_dbfs_hz;
+        if (!data?.length) return;
+        const canvas=this.get("analysis-canvas"), ctx=canvas.getContext("2d");
+        let top=-Infinity;
+        for (const v of data) top=Math.max(top,v);
+        const bottom=top-80;
+        ctx.clearRect(0,0,canvas.width,canvas.height);
+        ctx.strokeStyle="#21a58f";ctx.beginPath();
+        for (let x=0;x<canvas.width;x++) {
+            const lo=Math.floor(x*data.length/canvas.width), hi=Math.max(lo+1,Math.floor((x+1)*data.length/canvas.width));
+            let value=-Infinity;
+            for(let i=lo;i<hi;i++) value=Math.max(value,data[i]);
+            const y=canvas.height*(1-Math.max(0,Math.min(1,(value-bottom)/80)));
+            if(x===0) ctx.moveTo(x,y);else ctx.lineTo(x,y);
+        }
+        ctx.stroke();
     },
     wavHeader(rate,bytes) {
         const buffer=new ArrayBuffer(44), view=new DataView(buffer);
