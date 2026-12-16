@@ -360,6 +360,7 @@ defaultConfig = PropertyLayer(
     allow_center_freq_changes=False,
     allow_hardware_gain_changes=True,
     sdrplay_rf_reference_file="",
+    airspy_rf_reference_file="",
     station_control_enabled=False,
     station_control_token="",
     station_control_mappings="{}",

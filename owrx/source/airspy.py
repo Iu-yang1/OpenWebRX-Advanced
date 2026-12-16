@@ -1,11 +1,12 @@
-from owrx.source.soapy import SoapyConnectorSource, SoapyConnectorDeviceDescription
+from owrx.source.soapy import SoapyConnectorDeviceDescription
+from owrx.source.soapy_measurement import AirspyMeasurementSource
 from owrx.form.input import Input, CheckboxInput
 from owrx.form.input.device import BiasTeeInput
 from owrx.form.input.validator import Range
 from typing import List
 
 
-class AirspySource(SoapyConnectorSource):
+class AirspySource(AirspyMeasurementSource):
     def getSoapySettingsMappings(self):
         mappings = super().getSoapySettingsMappings()
         mappings.update(

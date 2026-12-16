@@ -74,3 +74,57 @@ The reference analyzer now has an explicit GainSpan contract and SpectrumEstimat
 The integration tests exercise a known tone across multiple gain changes with four FFT windows, noise PSD and gain-reference transfer, plus gaps/overlaps, invalid gains, clipping and unsettled intervals. This is the numerical P1 foundation only: no production connector currently emits validated GainSpan metadata, and ordinary RX/FFT/AGC are unchanged.
 
 Additional P0 lead: [Steve Andrew's RSP Spectrum Analyser](https://www.spectrumanalyser.co.uk/) supports the RSP family and displays RF power, but the public documentation located in this audit does not expose a transferable raw-IQ full-scale calibration constant. The 2014 AGC note explains known gain reductions and ADC-relative control rather than an absolute RF reference. Neither establishes an original RSP1 factory reference; P0 remains open.
+
+
+## Multi-vendor hardware measurement (Airspy phase 1)
+
+Airspy R2/Mini and HF+/Discovery already use separate stock Soapy drivers. The
+private connector now exposes driver identity, serial (where provided), and
+Airspy biastee/bitpack readback; both Airspy sources use the existing private
+connector when installed and otherwise retain the standard connector.
+Readback is diagnostic control state, not sample-associated calibrated gain.
+The Airspy adapter uses the same observation configuration epoch and IQ
+analyzer as SDRplay. No additional receiver owner is started.
+
+* [SoapyAirspy Settings.cpp](https://github.com/pothosware/SoapyAirspy/blob/master/Settings.cpp):
+  LNA/MIX/VGA are 0..15 stage indices; the getters return cached settings.
+  AGC controls LNA and mixer. Hardware key does not identify R2 versus Mini.
+* [SoapyAirspyHF Settings.cpp](https://github.com/pothosware/SoapyAirspyHF/blob/master/Settings.cpp):
+  LNA and RF controls use nominal 6 dB steps and cached state.
+* [libairspyhf API](https://github.com/airspy/airspyhf/blob/master/libairspyhf/src/airspyhf.h):
+  the preamp's nominal +6 dB is compensated digitally. The
+  [sample conversion](https://github.com/airspy/airspyhf/blob/master/libairspyhf/src/airspyhf.c)
+  additionally applies sample-rate-dependent filter gain compensation.
+* [Discovery official description](https://airspy.com/airspy-hf-discovery/):
+  internal digital IF AGC remains active with analog AGC disabled. Stock Soapy
+  cannot report its sample-associated state or effective compression.
+* [KA9Q Airspy](https://github.com/ka9q/ka9q-radio/blob/main/src/airspy.c) and
+  [AirspyHF](https://github.com/ka9q/ka9q-radio/blob/main/src/airspyhf.c)
+  explicitly leave RF level calibration unset. Do not import an offset from these drivers.
+
+P0: Airspy R2/Mini may select an independently trusted exact-state reference
+from General Settings / Airspy R2/Mini reference file (or
+OWRX_AIRSPY_RF_REFERENCE_FILE). No reference is bundled. Require an explicitly
+configured serial matching driver readback, source/profile, driver=airspy,
+hardware="Airspy R2" or "Airspy Mini" (model asserted by the reference provider),
+sample rate, complete sampled frequency coverage, frontend antenna/channel/
+bandwidth/settings, exact fixed_gain_state with LNA/MIX/VGA indices, normalization
+connector_cf32_complex_magnitude, full_scale_reference_dbm, uncertainty_db and
+provenance. AGC must be off for this particular estimate, not for receiving.
+Cached driver state is not an RF measurement, and the reference provider must
+validate the complete path and linear region. Do not infer the model from the
+sample rate or transfer the offset between different serials. HF+ and
+Discovery currently retain dBFS, including with a disabled analog AGC; future
+support requires a validated reference and internal digital gain/linearity
+contract. All existing ordinary reception continues unchanged.
+
+P1: slice_gain_spans intersects exact gain intervals with FFT frame boundaries;
+it preserves transition status and rejects gaps/overlap. It is shared by future
+SDRplay and Airspy native adapters. It must be called with spans from one
+uninterrupted stream epoch; a host-clock poll is not a substitute. No live
+sample-aligned metadata transport is implemented yet.
+
+Tests use synthetic reference records only; no physical Airspy calibration or
+hardware verification is claimed. The stock driver RF gain values must not be
+summed and treated as actual dB. Existing SDRplay reference configuration and
+behavior are unchanged.

@@ -42,6 +42,12 @@ def port(source):
     if (dev == nullptr) return result.dump();
     try {
         result["hardware"] = dev->getHardwareKey();
+        result["driver"] = dev->getDriverKey();
+        try {
+            auto info = dev->getHardwareInfo();
+            auto serial = info.find("serial");
+            if (serial != info.end()) result["serial"] = serial->second;
+        } catch (const std::exception&) {}
         result["frequency"] = dev->getFrequency(SOAPY_SDR_RX, channel);
         // Optional reference metadata must not disable legacy gain readback.
         try {
@@ -67,7 +73,8 @@ def port(source):
         result["frontend_settings"] = json::object();
         for (const auto &setting : dev->getSettingInfo()) {
             if (setting.key == "if_mode" || setting.key == "hdr_ctrl" || setting.key == "rfnotch_ctrl" ||
-                setting.key == "dabnotch_ctrl" || setting.key == "amnotch_ctrl" || setting.key == "biasT_ctrl" || setting.key == "rspduo_mode") {
+                setting.key == "dabnotch_ctrl" || setting.key == "amnotch_ctrl" || setting.key == "biasT_ctrl" || setting.key == "rspduo_mode" ||
+                setting.key == "biastee" || setting.key == "bitpack") {
                 try {
                     result["frontend_settings"][setting.key] = dev->readSetting(setting.key);
                 } catch (const std::exception&) {

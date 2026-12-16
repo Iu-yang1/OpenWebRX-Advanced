@@ -139,3 +139,17 @@ class SpectrumMeasurementTest(unittest.TestCase):
         clipped[7] = 1.0 + 0j
         with self.assertRaises(ValueError):
             est.estimate_gain_corrected(clipped, start, valid, 30.)
+
+    def test_gain_blocks_sliced_to_fft_frame(self):
+        from owrx.spectrum_measurement import GainSpan, slice_gain_spans
+        blocks = [GainSpan(0, 100, 20., True), GainSpan(100, 100, 30., True),
+                  GainSpan(200, 200, 40., True)]
+        self.assertEqual(slice_gain_spans(blocks, 50, 256),
+                         [GainSpan(50, 50, 20., True), GainSpan(100, 100, 30., True),
+                          GainSpan(200, 106, 40., True)])
+        with self.assertRaises(ValueError):
+            slice_gain_spans(blocks[:2], 50, 256)
+        with self.assertRaises(ValueError):
+            slice_gain_spans([blocks[0], blocks[2]], 50, 256)
+        with self.assertRaises(ValueError):
+            slice_gain_spans([blocks[0], GainSpan(90, 310, 30., True)], 50, 256)

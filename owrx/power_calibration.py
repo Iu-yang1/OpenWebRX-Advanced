@@ -210,3 +210,86 @@ def load_sdrplay_reference(path, source, profile, rate, state):
                         "uncertainty_db":uncertainty,"provenance":provenance,"frequency_hz":frequency})
     # Ambiguous overlapping reference records are not silently selected.
     return matches[0] if len(matches)==1 else None
+
+
+
+def airspy_gain_status(driver, state):
+    """Describe stock Soapy readback without treating setting indices as dB."""
+    family = str(driver).lower()
+    if family not in ("airspy", "airspyhf") or state.get("supported") is not True:
+        return state
+    if str(state.get("driver", "")).lower() != family or str(state.get("hardware", "")).lower() != family:
+        return {"supported": False, "reason": "Unexpected Airspy driver identity"}
+    return {
+        **state, "gain_family": family,
+        "gain_semantics": "stage_indices" if family == "airspy" else "nominal_hf_attenuation_lna",
+        "gain_readback_kind": "driver_cached_control_state",
+        "sample_aligned_gain": False,
+        "internal_digital_agc": None if family == "airspy" else "not_observable",
+    }
+
+
+def _airspy_serial(value):
+    if not isinstance(value, str):
+        return None
+    try:
+        serial = int(value, 16)
+    except ValueError:
+        return None
+    return serial if 0 < serial < 2**64 else None
+
+
+def load_airspy_reference(path, source, profile, rate, state, configured_serial):
+    """Optional exact-state R2/Mini reference; no transfer between units or stages.
+
+    Stock drivers expose cached stage indices, not calibrated gain. HF+ digital
+    AGC is deliberately not treated as a fixed gain even when analog AGC is off.
+    """
+    serial = _airspy_serial(configured_serial)
+    if (not path or serial is None or _airspy_serial(state.get("serial")) != serial
+            or state.get("supported") is not True or state.get("gain_family") != "airspy"
+            or state.get("agc") is not False or state.get("sample_rate_hz") != rate):
+        return None
+    frequency = state.get("frequency")
+    if type(frequency) not in (int, float) or not math.isfinite(frequency):
+        return None
+    frontend = state.get("frontend_settings")
+    if (any(state.get(k) is None for k in FRONTEND_FIELDS) or not isinstance(frontend, dict)
+            or not {"biastee", "bitpack"} <= set(frontend) or any(v is None for v in frontend.values())):
+        return None
+    gains = state.get("gains", {})
+    stages = ("LNA", "MIX", "VGA")
+    actual = {k: gains.get(k, {}).get("value") for k in stages}
+    if any(type(v) not in (int, float) or not math.isfinite(v) or v != int(v) or not 0 <= v <= 15
+           for v in actual.values()):
+        return None
+    records = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(records, list):
+        raise ValueError("Airspy reference file must be a list")
+    matches = []
+    for record in records:
+        if not isinstance(record, dict):
+            raise ValueError("RF reference entry must be an object")
+        if (record.get("driver"), _airspy_serial(record.get("serial")), record.get("source_id"),
+                record.get("profile_id"), record.get("sample_rate")) != ("airspy", serial, source, profile, rate):
+            continue
+        if record.get("normalization") != "connector_cf32_complex_magnitude":
+            continue
+        if record.get("hardware") not in ("Airspy R2", "Airspy Mini"):
+            continue
+        expected = record.get("frontend")
+        if (not isinstance(expected, dict) or any(expected.get(k) != state[k] for k in FRONTEND_FIELDS)
+                or expected.get("settings") != frontend or record.get("fixed_gain_state") != actual):
+            continue
+        lo, hi = record["frequency_min_hz"], record["frequency_max_hz"]
+        scale, external = record["full_scale_reference_dbm"], record.get("external_gain_db", 0)
+        uncertainty, provenance = record["uncertainty_db"], record["provenance"]
+        if (not all(type(v) in (int, float) and math.isfinite(v) for v in (lo, hi, scale, external, uncertainty))
+                or lo > hi or uncertainty < 0 or not isinstance(provenance, str) or not provenance.strip()):
+            raise ValueError("Invalid Airspy reference")
+        if not lo <= frequency-rate/2 <= frequency+rate/2 <= hi:
+            continue
+        matches.append({"method": "supplied_reference_exact_gain_state", "hardware": record["hardware"],
+                        "offset_db": scale-external, "gain_db": None, "uncertainty_db": uncertainty,
+                        "provenance": provenance, "frequency_hz": frequency})
+    return matches[0] if len(matches) == 1 else None

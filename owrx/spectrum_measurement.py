@@ -44,6 +44,33 @@ class GainSpan:
     settled: bool
 
 
+def slice_gain_spans(spans, first_sample, count):
+    """Intersect ordered gain blocks with an FFT frame in the same stream epoch.
+
+    Do not synthesize gain across gaps or merge different epochs. The caller
+    resets the block list on a hardware reset, loss, or frontend reconfiguration.
+    """
+    if type(first_sample) is not int or type(count) is not int or first_sample < 0 or count <= 0:
+        raise ValueError("Invalid frame interval")
+    end = first_sample + count
+    cursor = first_sample
+    result = []
+    for span in spans:
+        if type(span.first_sample) is not int or type(span.count) is not int or span.count <= 0:
+            raise ValueError("Invalid gain block")
+        start = max(first_sample, span.first_sample)
+        stop = min(end, span.first_sample + span.count)
+        if start >= stop:
+            continue
+        if start != cursor:
+            raise ValueError("Gain block gap or overlap")
+        result.append(GainSpan(start, stop-start, span.gain_db, span.settled))
+        cursor = stop
+    if cursor != end:
+        raise ValueError("Incomplete gain block coverage")
+    return result
+
+
 class SpectrumEstimator:
     def __init__(self, sample_rate, size, window="hann"):
         if not math.isfinite(sample_rate) or sample_rate <= 0:
