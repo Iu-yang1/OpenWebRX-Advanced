@@ -57,3 +57,18 @@ class SpectrumMeasurementTest(unittest.TestCase):
         self.assertAlmostEqual(result[-1]["channel_power_dbfs"],-20,places=5)
         self.assertAlmostEqual(result[-1]["rbw_enbw_hz"],1.5*12000/1024)
         self.assertEqual(len(result[-1]["psd_dbfs_hz"]),1024)
+
+    def test_conditional_rf_reference_and_clipping(self):
+        from owrx.signal_stream import SignalDescriptor
+        from owrx.spectrum_measurement import StreamingSpectrum
+        from owrx.observation import parse_analysis
+        desc = SignalDescriptor("iq","cf32_le",1024,14074000,"fixture",rf_reference={"offset_db":-30})
+        cfg = parse_analysis({"fft_size":256,"fps":4,"window":"rectangular"})
+        analyzer = StreamingSpectrum(desc,cfg)
+        x = (.1*np.exp(2j*np.pi*8*np.arange(256)/256)).astype("<c8")
+        frame = analyzer.push(x.tobytes())[0]
+        self.assertAlmostEqual(frame["channel_power_dbm_estimate"],-50,places=5)
+        self.assertTrue(frame["rf_estimate_valid"])
+        frame = analyzer.push((x*20).astype("<c8").tobytes())[0]
+        self.assertFalse(frame["rf_estimate_valid"])
+        self.assertNotIn("peak_dbm_estimate",frame)

@@ -13,7 +13,10 @@ var ReceiverControls = {
         audio_record:{label:"Toggle listening audio recording",run:()=>UI.toggleRecording()},
         observation:{label:"Start / stop local observation",run:()=>(Observation.socket||Observation.listening)?Observation.stopLocal():Observation.startLocal()},
         eq_next:{label:"Next EQ preset",run:()=>ReceiverControls.nextPreset("eq")},
-        nr_next:{label:"Next advanced NR preset",run:()=>ReceiverControls.nextPreset("nr")}
+        nr_next:{label:"Next advanced NR preset",run:()=>ReceiverControls.nextPreset("nr")},
+        sync_next:{label:"Next synchronous detection preset",run:()=>ReceiverControls.nextPreset("sam")},
+        afc_toggle:{label:"Toggle receiver AFC",run:()=>{const field=UI.enhancementField("afc","enabled");field.checked=!field.checked;UI.applyEnhancement("afc");}},
+        exact_tap:{label:"Start / stop exact current receiver tap",run:()=>(Observation.socket||Observation.listening)?Observation.stopLocal():Observation.startLocal(false,true)}
     },
     mappings: {},
     learning: false,

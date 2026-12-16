@@ -744,6 +744,17 @@ class TestNativeReceiver(unittest.TestCase):
         self.assertEqual(source.setRuntimeGain("rf_gain", 45), "pending")
         self.assertEqual(source.props["rf_gain"], 45)
 
+    def test_exact_pre_encoder_pcm_tap(self):
+        from csdr.chain.clientaudio import ClientAudioChain
+        samples = np.tile(np.array([-25000,32767,-1234,4567],dtype=np.int16),2048)
+        for fmt,rate in ((Format.SHORT,12000),(Format.COMPLEX_SHORT,48000)):
+            with self.subTest(format=fmt):
+                tapped = []
+                chain = ClientAudioChain(fmt,rate,rate,"none",False,0,tapped.append)
+                output = transfer(chain,fmt,samples,np.int16)
+                np.testing.assert_array_equal(output,samples)
+                np.testing.assert_array_equal(np.frombuffer(b"".join(tapped),dtype=np.int16),samples)
+
     def test_same_rate_pcm_passthrough(self):
         # Previously an empty ClientAudioChain silently consumed no samples.
         samples = np.tile(np.array([-32768, 32767, -1234, 4567], dtype=np.int16), 2048)
