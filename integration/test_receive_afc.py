@@ -125,6 +125,7 @@ class ReceiveAfcTest(unittest.TestCase):
                 if i==0:
                     self.assertIsNone(estimate)
                 else:
+                    self.assertIsNotNone(estimate,(side,pitch,cfo))
                     self.assertAlmostEqual(estimate,cfo-12,delta=3)
                     self.assertGreaterEqual(confidence,.6)
             rng = np.random.default_rng(271)

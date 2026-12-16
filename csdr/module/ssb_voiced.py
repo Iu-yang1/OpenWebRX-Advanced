@@ -20,7 +20,17 @@ def fit_voiced(frame, rate, side):
     bins = np.flatnonzero(lane & (power>threshold))
     bins = bins[(bins>0)&(bins<len(power)-1)]
     bins = bins[(power[bins]>power[bins-1])&(power[bins]>=power[bins+1])]
-    bins = bins[np.argsort(power[bins])[-18:]]
+    # Hann sidelobes must not compete as independent harmonics, especially
+    # when the opposite-side noise estimate approaches zero. Three inverse
+    # window durations separate peaks without merging a 70 Hz pitch lattice.
+    selected = []
+    separation_hz = 3*rate/len(frame)
+    for candidate in bins[np.argsort(power[bins])[::-1]]:
+        if all(abs(freqs[candidate]-freqs[other])>=separation_hz for other in selected):
+            selected.append(candidate)
+            if len(selected)==18:
+                break
+    bins = np.asarray(selected,dtype=int)
     if len(bins)<5:
         return None
     logp = np.log(np.maximum(power[bins[:,None]+np.arange(-1,2)],1e-30))
