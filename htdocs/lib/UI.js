@@ -836,7 +836,7 @@ UI.updateInterferenceState = function(state) {
     }
     if (state.receive_afc) {
         const afc = state.receive_afc;
-        $("#dsp-afc-status").text(!afc.active ? "Off / unsupported mode" : afc.state + " · " + afc.offset_hz.toFixed(1) + " Hz");
+        $("#dsp-afc-status").text(!afc.active ? "Off / unsupported mode" : afc.state + (afc.relative ? " · relative" : "") + " · " + afc.offset_hz.toFixed(1) + " Hz" + (afc.mode==="cw" ? " · tracks "+afc.track_count : ""));
     }
     const nr = state.nr;
     $("#openwebrx-nr-status").text(nr.active ? "NR active · threshold " + nr.threshold_db + " dB" :
@@ -882,7 +882,7 @@ UI.requestInterferenceState = function() {
     }
 };
 
-UI.enhancementDefaults = {audio: {"nr":"off","strength":0.6,"adaptive_anf":false,"anf_strength":0.8,"highpass":0,"lowpass":0,"apf":0,"apf_width":100,"eq_low":0,"eq_mid":0,"eq_high":0,"leveler":false,"target_db":-18,"attack_ms":10,"release_ms":500,"hang_ms":100,"max_gain_db":24}, if: {"dc":false,"iq_auto":false,"iq_gain_db":0,"iq_phase_deg":0,"notch":false,"notch_hz":0,"notch_width":100,"wide_nb":false,"nb_threshold":20}, agc: {"attack_ms":10,"release_ms":500,"hang_ms":100,"reference_db":-3,"max_gain_db":60}, sam: {"enabled":false,"bandwidth_hz":100,"sideband":"both","adaptive":false}, afc: {"enabled":false,"range_hz":500,"pilot_hz":800,"ssb_pilot":false}};
+UI.enhancementDefaults = {audio: {"nr":"off","strength":0.6,"adaptive_anf":false,"anf_strength":0.8,"highpass":0,"lowpass":0,"apf":0,"apf_width":100,"eq_low":0,"eq_mid":0,"eq_high":0,"leveler":false,"target_db":-18,"attack_ms":10,"release_ms":500,"hang_ms":100,"max_gain_db":24}, if: {"dc":false,"iq_auto":false,"iq_gain_db":0,"iq_phase_deg":0,"notch":false,"notch_hz":0,"notch_width":100,"wide_nb":false,"nb_threshold":20}, agc: {"attack_ms":10,"release_ms":500,"hang_ms":100,"reference_db":-3,"max_gain_db":60}, sam: {"enabled":false,"bandwidth_hz":100,"sideband":"both","adaptive":false}, afc: {"enabled":false,"range_hz":500,"pilot_hz":800,"ssb_pilot":false,"ssb_relative":false}};
 UI.enhancementField = function(group, key) {
     return document.getElementById("dsp-" + group + "-" + key);
 };

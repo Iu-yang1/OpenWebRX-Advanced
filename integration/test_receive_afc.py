@@ -70,3 +70,35 @@ class ReceiveAfcTest(unittest.TestCase):
             self.assertIsNone(selector.receiveAfc)
         finally:
             selector.stop()
+
+
+    def test_cw_two_carrier_association_and_hold(self):
+        rate = 12000
+        t = np.arange(3*rate)/rate
+        config = {**DEFAULT_AFC,"mode":"cw","target_hz":800,"channel_hz":200}
+        tracker = ReceiveAfc(rate,config)
+        rng = np.random.default_rng(617)
+        desired = .10*np.exp(2j*np.pi*835*t)
+        other = .23*np.exp(2j*np.pi*1030*t)
+        noise = .08*(rng.normal(size=len(t))+1j*rng.normal(size=len(t)))
+        tracker.process((desired+other+noise).astype(np.complex64))
+        self.assertTrue(tracker.locked)
+        self.assertGreaterEqual(len(tracker.tracks),2)
+        self.assertAlmostEqual(tracker.offset,35,delta=4)
+        tracker.process(other[:rate//2].astype(np.complex64))
+        self.assertFalse(tracker.locked)
+        self.assertAlmostEqual(tracker.offset,35,delta=4)
+
+    def test_ssb_relative_never_claims_absolute(self):
+        rate = 12000
+        config = {**DEFAULT_AFC,"mode":"usb","target_hz":800,"channel_hz":2800,"ssb_relative":True}
+        tracker = ReceiveAfc(rate,config)
+        t = np.arange(rate)/rate
+        base = sum((1/i)*np.exp(2j*np.pi*(i*173+60)*t) for i in range(2,13))
+        tracker.process(base.astype(np.complex64))
+        self.assertTrue(tracker.relative)
+        self.assertAlmostEqual(tracker.offset,0,delta=4)
+        shifted = base*np.exp(2j*np.pi*24*t)
+        tracker.process(np.tile(shifted,3).astype(np.complex64))
+        self.assertAlmostEqual(tracker.offset,24,delta=6)
+        self.assertTrue(tracker.stats()["relative"])

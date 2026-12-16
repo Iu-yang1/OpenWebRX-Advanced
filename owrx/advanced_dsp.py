@@ -67,7 +67,7 @@ DEFAULT_AGC = {"attack_ms": 10, "release_ms": 500, "hang_ms": 100, "reference_db
 AGC_RANGES = {"attack_ms": (1, 200), "release_ms": (20, 5000), "hang_ms": (0, 3000),
               "reference_db": (-40, 0), "max_gain_db": (0, 96)}
 DEFAULT_SAM = {"enabled": False, "bandwidth_hz": 100, "sideband": "both", "adaptive": False}
-DEFAULT_AFC = {"enabled": False, "range_hz": 500, "pilot_hz": 800, "ssb_pilot": False}
+DEFAULT_AFC = {"enabled": False, "range_hz": 500, "pilot_hz": 800, "ssb_pilot": False, "ssb_relative": False}
 
 
 def valid_agc(value):
@@ -89,4 +89,6 @@ def agc_coefficients(config, rate):
 
 
 def valid_afc(value):
-    return valid_section(value, DEFAULT_AFC, {"range_hz": (25, 3000), "pilot_hz": (100, 3000)}, {})
+    if type(value) is not dict:
+        return False
+    return valid_section({"ssb_relative":False,**value}, DEFAULT_AFC, {"range_hz": (25, 3000), "pilot_hz": (100, 3000)}, {})

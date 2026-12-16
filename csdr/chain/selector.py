@@ -189,7 +189,7 @@ class Selector(Chain):
     def setAfc(self, mode, config):
         self.afcMode, self.afcConfig = mode, config
         enabled = config["enabled"] and mode in ("am", "sam", "nfm", "wfm", "bcfm", "cw", "usb", "lsb")
-        if mode in ("usb", "lsb") and not config["ssb_pilot"]:
+        if mode in ("usb", "lsb") and not (config["ssb_pilot"] or config.get("ssb_relative",False)):
             enabled = False
         if not enabled:
             if self.receiveAfc is not None:

@@ -447,6 +447,7 @@
                             <label class="dsp-field"><span>Enable AFC</span><input id="dsp-afc-enabled" type="checkbox"></label>
                             <label class="dsp-field"><span>Capture range ±Hz</span><input id="dsp-afc-range_hz" type="number" min="25" max="3000" value="500"></label>
                             <label class="dsp-field"><span>SSB known pilot</span><input id="dsp-afc-ssb_pilot" type="checkbox"></label>
+                            <label class="dsp-field"><span>SSB relative drift (experimental)</span><input id="dsp-afc-ssb_relative" type="checkbox"></label>
                             <label class="dsp-field"><span>SSB pilot pitch Hz</span><input id="dsp-afc-pilot_hz" type="number" min="100" max="3000" value="800"></label>
                             <div class="dsp-actions"><button type="button" onclick="UI.applyEnhancement('afc')">Apply AFC</button><button type="button" onclick="UI.resetEnhancement('afc')">Reset</button></div>
                             <div id="dsp-afc-status" class="advanced-control-status" aria-live="polite">Off / unsupported mode</div>
