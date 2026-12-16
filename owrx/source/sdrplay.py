@@ -36,6 +36,7 @@ class SdrplaySource(SoapyConnectorSource):
         self.gainQuery = GainQuery()
         self.gainStatus = {}
         self.gainStatusTime = 0.
+        self.gainEpoch += 1
 
     def getRuntimeGainStatus(self, fresh=False):
         if not getattr(self, "advancedConnector", False):

@@ -128,3 +128,36 @@ Tests use synthetic reference records only; no physical Airspy calibration or
 hardware verification is claimed. The stock driver RF gain values must not be
 summed and treated as actual dB. Existing SDRplay reference configuration and
 behavior are unchanged.
+
+
+## P1 observation data plane and RF-domain VBW
+
+GainSpan now lives in a standard-library-only metadata module, independently
+of NumPy. MeasuredIQBlock transports raw CF32 bytes, a capture-relative sample
+start, a hardware epoch and either exact spans or no reliable metadata. The
+observation producer preserves these spans across its queue and exact capture
+limit; an epoch change or sample discontinuity ends that capture rather than
+silently splice samples. Normal byte-only adapters remain unchanged. WebSocket
+sample consumers receive optional gain_metadata events ahead of the existing
+OWS1 frame. Raw IQ is never gain-normalized in place.
+
+A native adapter may supply an explicitly validated sample_aligned_gain_reference
+with reference_gain_db, offset_db (RF input dBm for common-gain unit complex
+magnitude, including applicable external gain), uncertainty_db and provenance.
+The analyzer uses sample-aligned compensation before FFT, independent RF-domain
+linear-power VBW, corrected peak frequency, absolute PSD bins and integrated
+channel power. Missing or unsettled gain clears only the RF average and falls
+back to raw dBFS; the next reliable frame may recover. The UI uses corrected
+bins and peak frequency only when absolute estimates are valid. The fixed
+reference path is retained. No new vendor constant is introduced.
+
+This is a tested-by-CI synthetic adapter contract, not an assertion that the
+stock native connector already emits these blocks. SDRplay API 3.07 and the
+official example expose firstSampleNum, grChanged and currGain separately,
+without an explicit sample-level ordering guarantee. Airspy stock Soapy
+readback is cached; HF+ internal digital IF gain is not exposed. A native
+producer must establish actual sample association and validity before enabling
+this contract. P0 absolute reference evidence is still missing for the
+supported hardware families. Server and browser recordings still preserve raw
+IQ, but do not yet persist per-block gain metadata in SigMF; a recording must
+not be treated as an absolutely calibrated dataset on that basis.

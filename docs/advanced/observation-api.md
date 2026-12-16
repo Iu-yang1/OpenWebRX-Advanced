@@ -45,3 +45,18 @@ General Settings now owns action mappings (JSON), HID/serial enables, baud rate,
 Server-connected physical devices can alternatively be configured in General Settings → Server-connected devices (JSON): e.g. `[{"type":"serial","path":"/dev/serial/by-id/your-device","baud":115200}]` or `[{"type":"hid","path":"/dev/hidraw0","vendor_id":1234,"product_id":5678,"numbered_reports":true}]`. Linux reads directly using nonblocking termios/hidraw; mappings use the same keys as the browser adapters. No browser hardware grant is needed. The service account needs permission on the device node. A single eligible receiver is auto-selected, or set the target client address; ambiguous multi-client selection does not broadcast control actions. Disconnect/reconnect is handled by the device reader. Pseudo-terminal transport is covered by automated tests, while actual HID and SDR hardware still require station validation.
 
 Hidraw device opens additionally verify the actual Linux HID vendor/product identity against the configured values; a different device receiving the same numbered node is not bound to the old mapping.
+
+
+### Optional sample-aligned gain metadata
+
+For a measured IQ adapter, a JSON event with type=gain_metadata precedes each
+OWS1 binary frame when stream_samples is enabled. It contains sample_start,
+sample_count, epoch, and spans (each sample_start, sample_count, gain_db,
+settled). All indices are relative to the observation's first sample. An empty
+spans array denotes unavailable gain, not zero gain. A stream epoch change
+terminates the capture. Existing byte-only adapters send no such event and
+the binary protocol remains version 1. Analysis-only sessions receive
+spectrum frames with optional corrected peak_rf_hz, psd_dbm_hz_estimate,
+rf_estimate_valid and rf_estimate_reason. An absolute reference is required
+for dBm; a gain event alone is insufficient. Raw recordings are unchanged;
+the optional events are not yet persisted in SigMF.

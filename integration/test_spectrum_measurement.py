@@ -153,3 +153,42 @@ class SpectrumMeasurementTest(unittest.TestCase):
             slice_gain_spans([blocks[0], blocks[2]], 50, 256)
         with self.assertRaises(ValueError):
             slice_gain_spans([blocks[0], GainSpan(90, 310, 30., True)], 50, 256)
+
+
+    def test_live_gain_metadata_vbw_and_recovery(self):
+        from owrx.signal_stream import SignalDescriptor
+        from owrx.spectrum_measurement import StreamingSpectrum, GainSpan
+        from owrx.observation import parse_analysis
+        reference = {"method": "sample_aligned_gain_reference", "reference_gain_db": 30.,
+                     "offset_db": -25., "uncertainty_db": 1., "provenance": "synthetic"}
+        desc = SignalDescriptor("iq", "cf32_le", 1024, 145000000, "fixture", rf_reference=reference)
+        cfg = parse_analysis({"fft_size": 256, "fps": 4, "window": "hann", "vbw_hz": 1,
+                              "include_bins": True})
+        analyzer = StreamingSpectrum(desc, cfg)
+        x = (.01*np.exp(2j*np.pi*8*np.arange(256)/256)).astype("<c8")
+        frames = []
+        # One gain change inside the FFT, with block boundaries independent
+        # of the change and the next FFT frame.
+        raw = x.copy()
+        raw[90:] *= 10
+        for lo, hi, gain in ((0, 90, 30.), (90, 256, 50.)):
+            frames.extend(analyzer.push(raw[lo:hi].tobytes(), [GainSpan(lo, hi-lo, gain, True)]))
+        frame = frames[0]
+        self.assertTrue(frame["rf_estimate_valid"])
+        self.assertAlmostEqual(frame["peak_dbm_estimate"], -65., places=5)
+        self.assertAlmostEqual(frame["channel_power_dbm_estimate"], -65., places=5)
+        self.assertAlmostEqual(frame["peak_rf_hz"], 145000032)
+        self.assertEqual(len(frame["psd_dbm_hz_estimate"]), 256)
+        self.assertGreater(abs(frame["peak_dbfs"] + 40.), 1.)
+        frame = analyzer.push((x*10).tobytes(), [GainSpan(256, 256, 50., True)])[0]
+        self.assertAlmostEqual(frame["channel_power_dbm_estimate"], -65., places=5)
+        # Missing metadata invalidates only RF output and clears RF VBW.
+        frame = analyzer.push((x*10).tobytes())[0]
+        self.assertFalse(frame["rf_estimate_valid"])
+        self.assertNotIn("psd_dbm_hz_estimate", frame)
+        self.assertIn("psd_dbfs_hz", frame)
+        frame = analyzer.push((x*2).tobytes(), [GainSpan(768, 256, 30., True)])[0]
+        self.assertTrue(frame["rf_estimate_valid"])
+        self.assertAlmostEqual(frame["channel_power_dbm_estimate"], -65.+20*np.log10(2.), places=5)
+        frame = analyzer.push(x.tobytes(), [GainSpan(1024, 256, 30., False)])[0]
+        self.assertFalse(frame["rf_estimate_valid"])

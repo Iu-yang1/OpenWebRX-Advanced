@@ -142,3 +142,56 @@ class SignalStreamTest(unittest.TestCase):
             self.assertEqual(request.sample_rate, 48000)
             with self.assertRaises(ValueError):
                 CaptureRequest.parse({"source_id":"sdr","kind":"af","mode":mode,"sample_rate":12000}, 100000)
+
+
+    def test_measured_iq_transport_and_limit(self):
+        from owrx.gain_metadata import GainSpan, MeasuredIQBlock
+
+        class Adapter:
+            def open(self, halt):
+                return SignalDescriptor("iq", "cf32_le", 12000, 145000000, "sdr")
+            def read(self):
+                return MeasuredIQBlock(b"A"*8192, 0, 7,
+                                       (GainSpan(0, 512, 30., True), GainSpan(512, 512, 40., False)))
+            def cancel(self):
+                pass
+            def close(self):
+                pass
+
+        request = CaptureRequest.parse({"source_id": "sdr", "kind": "iq",
+                                        "duration": .05, "max_bytes": 10000}, 10000)
+        messages = []
+        job = ObservationManager().start(request, Adapter(), send=messages.append)
+        job.thread.join(5)
+        self.assertFalse(job.thread.is_alive())
+        self.assertEqual(job.status()["state"], "finished")
+        self.assertEqual(job.samples, 600)
+        metadata = next(m for m in messages if isinstance(m, dict) and m["type"] == "gain_metadata")
+        self.assertEqual(metadata["sample_count"], 600)
+        self.assertEqual(metadata["spans"][1]["sample_count"], 88)
+        self.assertFalse(metadata["spans"][1]["settled"])
+        frame = next(m for m in messages if isinstance(m, bytes))
+        self.assertEqual(unpack_frame(job.descriptor, frame), (0, 0, 600, b"A"*4800))
+
+    def test_measured_iq_epoch_discontinuity(self):
+        from owrx.gain_metadata import MeasuredIQBlock
+
+        class Adapter:
+            count = 0
+            def open(self, halt):
+                return SignalDescriptor("iq", "cf32_le", 12000, 145000000, "sdr")
+            def read(self):
+                self.count += 1
+                return MeasuredIQBlock(b"A"*800, (self.count-1)*100, self.count)
+            def cancel(self):
+                pass
+            def close(self):
+                pass
+
+        request = CaptureRequest.parse({"source_id": "sdr", "kind": "iq",
+                                        "duration": 0, "max_bytes": 10000}, 10000)
+        job = ObservationManager().start(request, Adapter())
+        job.thread.join(5)
+        self.assertFalse(job.thread.is_alive())
+        self.assertEqual(job.status()["state"], "failed")
+        self.assertIn("epoch changed", job.reason)

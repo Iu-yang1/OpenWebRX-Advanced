@@ -277,8 +277,8 @@ var Observation = {
         const peak=absolute?frame.peak_dbm_estimate:frame.peak_dbfs;
         const power=absolute?frame.channel_power_dbm_estimate:frame.channel_power_dbfs;
         const psd=absolute?frame.median_psd_dbm_hz_estimate:frame.median_psd_dbfs_hz;
-        this.get("analysis-status").textContent="Peak "+frame.peak_hz.toFixed(1)+" Hz · "+peak.toFixed(1)+" "+unit+" | RBW "+frame.rbw_enbw_hz.toFixed(2)+" Hz | VBW "+frame.vbw_hz+" Hz | Power "+power.toFixed(1)+" "+unit+" | Median PSD "+psd.toFixed(1)+" "+unit+"/Hz | OBW99 "+obw+(absolute?" | RF estimate ±"+frame.rf_reference.uncertainty_db.toFixed(1)+" dB (u)":"");
-        const data=frame.psd_dbfs_hz;
+        this.get("analysis-status").textContent="Peak "+(absolute && Number.isFinite(frame.peak_rf_hz)?frame.peak_rf_hz:frame.peak_hz).toFixed(1)+" Hz · "+peak.toFixed(1)+" "+unit+" | RBW "+frame.rbw_enbw_hz.toFixed(2)+" Hz | VBW "+frame.vbw_hz+" Hz | Power "+power.toFixed(1)+" "+unit+" | Median PSD "+psd.toFixed(1)+" "+unit+"/Hz | OBW99 "+obw+(absolute?" | RF estimate ±"+frame.rf_reference.uncertainty_db.toFixed(1)+" dB (u)":frame.rf_estimate_reason?" | RF estimate unavailable: "+frame.rf_estimate_reason:"");
+        const data=absolute && frame.psd_dbm_hz_estimate?.length ? frame.psd_dbm_hz_estimate : frame.psd_dbfs_hz;
         if (!data?.length) return;
         const canvas=this.get("analysis-canvas"), ctx=canvas.getContext("2d");
         let top=-Infinity;

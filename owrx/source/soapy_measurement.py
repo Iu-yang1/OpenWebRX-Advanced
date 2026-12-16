@@ -67,7 +67,7 @@ class AirspyMeasurementSource(SoapyConnectorSource):
             return None
         # Stock SoapyAirspy only reliably initializes its serial member when
         # a serial is supplied at device opening. Do not infer the model.
-        params = SoapySettings.parse(self.props["device"] or "")
+        params = SoapySettings.parse((self.props["device"] if "device" in self.props else "") or "")
         serials = [part["serial"] for part in params if isinstance(part, dict) and "serial" in part]
         if len(serials) != 1:
             return None
