@@ -1,5 +1,5 @@
 /* global UI, currentprofile, LS */
-const Observation = {
+var Observation = {
     socket: null,
     capture: null,
     get(id) { return document.getElementById("obs-" + id); },

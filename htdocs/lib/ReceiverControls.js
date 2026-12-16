@@ -1,5 +1,5 @@
 /* global UI, LS, Shortcuts, tuneBySteps, Observation */
-const ReceiverControls = {
+var ReceiverControls = {
     actions: {
         tune_up:{label:"Tune up",repeat:true,run:()=>tuneBySteps(1)},
         tune_down:{label:"Tune down",repeat:true,run:()=>tuneBySteps(-1)},

@@ -57,6 +57,8 @@ class CaptureRequest:
             raise ValueError("AF capture currently supports AM, NFM, USB and LSB")
         if container not in ("wav", "sigmf") or container == "wav" and kind != "af":
             raise ValueError("Invalid recording container")
+        if container == "wav" and max_bytes > 0xffffffff - 36:
+            raise ValueError("WAV RIFF size limit exceeded; use SigMF for larger recordings")
         dsp = value.get("dsp", {})
         if not isinstance(dsp, dict):
             raise ValueError("Invalid DSP snapshot")
