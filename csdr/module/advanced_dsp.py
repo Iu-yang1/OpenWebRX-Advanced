@@ -209,9 +209,11 @@ class AudioEngine:
 def suppress_impulses(x, threshold_db):
     magnitude = np.abs(x)
     mask = magnitude > max(float(np.median(magnitude)), 1e-12)*10**(threshold_db/20)
-    good = np.flatnonzero(~mask)
     bad = np.flatnonzero(mask)
-    if len(bad) and len(good):
+    if not len(bad) or len(bad) == len(x):
+        return x, 0
+    good = np.flatnonzero(~mask)
+    if len(good):
         y = x.copy()
         y[bad] = np.interp(bad, good, x[good].real)+1j*np.interp(bad, good, x[good].imag)
         return y, len(bad)

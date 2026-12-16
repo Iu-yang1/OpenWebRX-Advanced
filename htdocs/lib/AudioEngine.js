@@ -320,6 +320,11 @@ AudioEngine.prototype.processAudio = function(data, resampler, recorder, stereo 
         }
     }
 
+    // Capture decoded receiver PCM before browser resampling and volume.
+    if (typeof Observation !== "undefined" && Observation.listening) {
+        Observation.receiveListening(buffer,resampler===this.hdResampler?this.getHdOutputRate():this.getOutputRate());
+    }
+
     // record to MP3
     if (this.recording) recorder.record(buffer);
 

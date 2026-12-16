@@ -2,6 +2,7 @@
 var Observation = {
     socket: null,
     capture: null,
+    listening: false,
     get(id) { return document.getElementById("obs-" + id); },
     status(message) { this.get("status").textContent = message; },
     url(path) { return new URL(path, window.location.href); },
@@ -80,13 +81,13 @@ var Observation = {
         const view = new DataView(buffer);
         if (view.getUint32(0)!==0x4f575331) throw new Error("Unknown signal protocol");
         const seq = view.getBigUint64(4), start = view.getBigUint64(12), count = view.getUint32(20);
-        const bytes = descriptor.datatype==="cf32_le"?8:descriptor.datatype==="ri16_le"?2:0;
+        const bytes = descriptor.datatype==="cf32_le"?8:descriptor.datatype==="ri16_le"?2*(descriptor.channels||1):0;
         if (!bytes || !count || seq!==BigInt(sequence) || start!==BigInt(sampleStart) || buffer.byteLength!==24+count*bytes)
             throw new Error("Invalid or discontinuous signal frame");
         return {count,payload:buffer.slice(24)};
     },
     startLocal(analysisOnly=false) {
-        if (this.socket) return;
+        if (this.socket || this.listening) return;
         try {
             const request = this.request();
             if (analysisOnly) {
@@ -148,9 +149,55 @@ var Observation = {
         }
     },
     stopLocal() {
+        if (this.listening) { this.stopListening("stopped"); return; }
         if (!this.socket) return;
         if (this.socket.readyState===WebSocket.OPEN) this.socket.send(JSON.stringify({type:"stop"}));
         else this.socket.close();
+    },
+    startListening() {
+        if (this.socket || this.listening) return;
+        const limit=Number(this.get("limit").value)*1048576;
+        const duration=Number(this.get("duration").value);
+        if (!Number.isSafeInteger(limit)||limit<4||limit>0xffffffff-36||!Number.isFinite(duration)||duration<0) {
+            this.status("Invalid WAV recording limit or duration"); return;
+        }
+        this.capture={chunks:[],bytes:0,samples:0,descriptor:null,limit,duration,
+            id:"listening-"+Date.now(),complete:false,reason:"waiting for audio"};
+        this.listening=true;
+        this.get("download-data").disabled=true;
+        this.get("download-meta").disabled=true;
+        this.status("Waiting for current receiver PCM…");
+    },
+    receiveListening(buffer,rate) {
+        if (!this.listening || !buffer.length || !buffer[0].length) return;
+        const c=this.capture, channels=buffer.length;
+        if (!Number.isInteger(rate)||rate<=0||![1,2].includes(channels)||buffer.some(ch=>ch.length!==buffer[0].length)) {
+            this.stopListening("invalid PCM format",false); return;
+        }
+        if (!c.descriptor) {
+            c.descriptor={kind:"af",datatype:"ri16_le",sample_rate:rate,channels};
+            c.timestamp=new Date().toISOString();
+        } else if (c.descriptor.sample_rate!==rate||c.descriptor.channels!==channels) {
+            this.stopListening("audio format changed"); return;
+        }
+        const available=Math.floor((c.limit-c.bytes)/(2*channels));
+        const remaining=c.duration?Math.max(0,Math.floor(c.duration*rate)-c.samples):available;
+        const count=Math.min(buffer[0].length,available,remaining);
+        if (count) {
+            const data=new ArrayBuffer(count*channels*2), view=new DataView(data);
+            for(let i=0;i<count;i++) for(let ch=0;ch<channels;ch++)
+                view.setInt16(2*(i*channels+ch),buffer[ch][i],true);
+            c.chunks.push(data);c.bytes+=data.byteLength;c.samples+=count;
+        }
+        if (count>=available||count>=remaining) this.stopListening("capture_limit");
+        else this.status("Recording current PCM · "+(c.bytes/1048576).toFixed(2)+" MiB");
+    },
+    stopListening(reason,complete=true) {
+        if (!this.listening) return;
+        this.listening=false;
+        this.capture.reason=reason;
+        this.capture.complete=complete;
+        this.finishLocal();
     },
     finishLocal() {
         const capture=this.capture;
@@ -230,12 +277,12 @@ var Observation = {
         }
         ctx.stroke();
     },
-    wavHeader(rate,bytes) {
+    wavHeader(rate,bytes,channels=1) {
         const buffer=new ArrayBuffer(44), view=new DataView(buffer);
         const ascii=(offset,text)=>{for(let i=0;i<text.length;i++) view.setUint8(offset+i,text.charCodeAt(i));};
         ascii(0,"RIFF");view.setUint32(4,36+bytes,true);ascii(8,"WAVE");ascii(12,"fmt ");
-        view.setUint32(16,16,true);view.setUint16(20,1,true);view.setUint16(22,1,true);
-        view.setUint32(24,rate,true);view.setUint32(28,rate*2,true);view.setUint16(32,2,true);view.setUint16(34,16,true);
+        view.setUint32(16,16,true);view.setUint16(20,1,true);view.setUint16(22,channels,true);
+        view.setUint32(24,rate,true);view.setUint32(28,rate*2*channels,true);view.setUint16(32,2*channels,true);view.setUint16(34,16,true);
         ascii(36,"data");view.setUint32(40,bytes,true);
         return buffer;
     },
@@ -248,7 +295,7 @@ var Observation = {
     },
     downloadLocal(meta=false) {
         const c=this.capture;
-        if (!c || !c.samples || this.socket) return;
+        if (!c || !c.samples || this.socket || this.listening) return;
         const d=c.descriptor, name="OBS-"+c.id;
         if (meta) {
             const metadata={global:{"core:datatype":d.datatype,"core:sample_rate":d.sample_rate,"core:version":"1.2.5",
@@ -256,7 +303,7 @@ var Observation = {
                 captures:[{"core:sample_start":0,"core:frequency":d.frequency,"core:datetime":c.timestamp}],annotations:[]};
             this.download(new Blob([JSON.stringify(metadata,null,2)],{type:"application/json"}),name+".sigmf-meta");
         } else if (d.kind==="af") {
-            this.download(new Blob([this.wavHeader(d.sample_rate,c.bytes),...c.chunks],{type:"audio/wav"}),name+".wav");
+            this.download(new Blob([this.wavHeader(d.sample_rate,c.bytes,d.channels||1),...c.chunks],{type:"audio/wav"}),name+".wav");
         } else {
             this.download(new Blob(c.chunks,{type:"application/octet-stream"}),name+".sigmf-data");
         }

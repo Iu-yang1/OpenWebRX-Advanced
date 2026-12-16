@@ -10,14 +10,16 @@ from pycsdr.modules import Buffer
 from pycsdr.types import Format, AgcProfile
 from csdr.chain import Chain
 from csdr.chain.selector import Selector
-from csdr.chain.analog import Am, NFm, Ssb, SAm, select_receiver_agc
+from csdr.chain.analog import Am, NFm, Ssb, SAm, WFm, BCFm, select_receiver_agc
 from csdr.chain.clientaudio import ClientAudioChain
 
 
 def build_channel(request, input_rate, center, source_props=None):
     if request.kind == "iq":
         return None
-    rate = request.sample_rate
+    audio_rate = request.sample_rate
+    broadcast = request.kind == "af" and request.mode in ("wfm", "bcfm")
+    rate = 192000 if broadcast else audio_rate
     offset = request.frequency - center
     if rate > input_rate or offset - rate/2 < -input_rate/2 or offset + rate/2 > input_rate/2:
         raise ValueError("Requested channel outside active SDR spectrum; no automatic retune")
@@ -54,10 +56,14 @@ def build_channel(request, input_rate, center, source_props=None):
                 "nfm": AgcProfile.SLOW, "usb": AgcProfile.FAST,
                 "lsb": AgcProfile.FAST, "cw": AgcProfile.FAST}
     group = "am" if request.mode in ("am", "sam") else "nfm" if request.mode == "nfm" else "ssb"
-    profile = defaults[request.mode]
+    profile = defaults.get(request.mode, AgcProfile.SLOW)
     if source_props is not None and group + "_agc_profile" in source_props:
         profile = AgcProfile(source_props[group + "_agc_profile"])
-    if request.mode == "am":
+    if broadcast:
+        tau = source_props["wfm_deemphasis_tau"] if source_props is not None and "wfm_deemphasis_tau" in source_props else 50e-6
+        rds = source_props["wfm_rds_rbds"] if source_props is not None and "wfm_rds_rbds" in source_props else False
+        demod = (WFm if request.mode == "wfm" else BCFm)(audio_rate, tau, rds)
+    elif request.mode == "am":
         demod = Am(profile)
     elif request.mode == "sam":
         demod = SAm(rate, profile)
@@ -67,12 +73,12 @@ def build_channel(request, input_rate, center, source_props=None):
         demod = NFm(rate, profile)
     else:
         demod = Ssb(profile)
-    selected = select_receiver_agc(demod, requested, custom, rate)
-    if requested == "Custom" and selected != "Custom":
+    selected = select_receiver_agc(demod, requested, custom, rate) if not broadcast else None
+    if not broadcast and requested == "Custom" and selected != "Custom":
         selector.stop()
         demod.stop()
         raise ValueError("Custom audio AGC unavailable in native library")
-    audio = ClientAudioChain(demod.getOutputFormat(), rate, rate, "none", nr, threshold)
+    audio = ClientAudioChain(demod.getOutputFormat(), audio_rate, audio_rate, "none", nr, threshold)
     if audio_config is not None:
         audio.setEnhancement(audio_config)
     if legacy is not None:
@@ -139,7 +145,8 @@ class NativeObservation(SdrSourceEventClient):
         return SignalDescriptor(request.kind, "ri16_le" if request.kind == "af" else "cf32_le",
                                 rate if request.kind == "iq" else request.sample_rate,
                                 center if request.kind == "iq" else request.frequency,
-                                request.source_id, request.mode if request.kind == "af" else "")
+                                request.source_id, request.mode if request.kind == "af" else "",
+                                2 if request.kind == "af" and request.mode == "bcfm" else 1)
 
     def read(self):
         if self.cancelled.is_set() or self.source_config() != self.snapshot:

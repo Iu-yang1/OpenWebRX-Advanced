@@ -204,3 +204,20 @@ test('serial framing and HID exact report mapping reuse receiver action registry
     assert.equal(controls.dispatchInput(key,true),true);
     assert.deepEqual(actions,[1,-1,'mute']);
 });
+
+test('current PCM capture interleaves stereo and writes correct WAV header', () => {
+    const elements={limit:{value:1},duration:{value:0.000041666666666666665}};
+    const c=load('htdocs/lib/Observation.js',{document:{getElementById:id=>elements[id.slice(4)]??(elements[id.slice(4)]={})}});
+    const result=vm.runInContext(`Observation.startListening();
+        Observation.receiveListening([new Int16Array([1,2,3]),new Int16Array([-1,-2,-3])],48000);
+        ({samples:Observation.capture.samples, bytes:Observation.capture.bytes,
+          listening:Observation.listening, data:Array.from(new Int16Array(Observation.capture.chunks[0])),
+          channels:new DataView(Observation.wavHeader(48000,8,2)).getUint16(22,true),
+          blockAlign:new DataView(Observation.wavHeader(48000,8,2)).getUint16(32,true)})`,c);
+    assert.equal(result.samples,2);
+    assert.equal(result.bytes,8);
+    assert.equal(result.listening,false);
+    assert.deepEqual(Array.from(result.data),[1,-1,2,-2]);
+    assert.equal(result.channels,2);
+    assert.equal(result.blockAlign,4);
+});

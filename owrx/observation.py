@@ -51,7 +51,10 @@ class CaptureRequest:
             raise ValueError("Invalid frequency/rate or station byte limit exceeded")
         if type(duration) not in (int, float) or not math.isfinite(duration) or duration < 0:
             raise ValueError("Invalid duration")
-        if kind != "iq" and not -rate/2 <= low < high <= rate/2:
+        if kind == "af" and mode in ("wfm", "bcfm") and not 32000 <= rate <= 48000:
+            raise ValueError("Broadcast FM audio rate must be 32000–48000 Hz")
+        if_rate = 192000 if kind == "af" and mode in ("wfm", "bcfm") else rate
+        if kind != "iq" and not -if_rate/2 <= low < high <= if_rate/2:
             raise ValueError("Passband outside requested channel sample rate")
         if kind == "af" and mode not in AF_MODES:
             raise ValueError("Unsupported independent AF mode: " + str(mode))

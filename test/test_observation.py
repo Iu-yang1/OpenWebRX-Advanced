@@ -118,3 +118,27 @@ class SignalStreamTest(unittest.TestCase):
                 self.assertEqual(job.status()["state"], "finished")
                 self.assertEqual(job.status()["samples"], 8192)
                 self.assertEqual((Path(directory)/(job.id+".sigmf-data")).read_bytes(), expected*65536)
+
+
+    def test_stereo_wav_and_frame_contract(self):
+        desc = SignalDescriptor("af", "ri16_le", 48000, 100000000, "sdr", "bcfm", 2)
+        data = struct.pack("<hhhh", 100, -100, 200, -200)
+        self.assertEqual(unpack_frame(desc, pack_frame(desc, 0, 0, data)), (0, 0, 2, data))
+        self.assertEqual(desc.as_dict()["channels"], 2)
+        self.assertEqual(desc.metadata("2026-12-16T00:00:00Z", "stopped")["global"]["core:num_channels"], 2)
+        with tempfile.TemporaryDirectory() as directory:
+            writer = RecordingWriter(directory, "stereo", desc, "wav")
+            writer.write(data, 0)
+            files = writer.close("stopped")
+            with wave.open(str(Path(directory)/files[0])) as stream:
+                self.assertEqual(stream.getnchannels(), 2)
+                self.assertEqual(stream.getnframes(), 2)
+                self.assertEqual(stream.readframes(2), data)
+
+    def test_broadcast_fm_rate_contract(self):
+        for mode in ("wfm", "bcfm"):
+            request = CaptureRequest.parse({"source_id":"sdr","kind":"af","mode":mode,"sample_rate":48000,
+                "low_cut":-80000,"high_cut":80000}, 100000)
+            self.assertEqual(request.sample_rate, 48000)
+            with self.assertRaises(ValueError):
+                CaptureRequest.parse({"source_id":"sdr","kind":"af","mode":mode,"sample_rate":12000}, 100000)

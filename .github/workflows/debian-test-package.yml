@@ -32,7 +32,7 @@ jobs:
           dpkg-deb -f "$deb" Depends | grep -F python3-numpy
           dpkg-deb -x "$deb" /tmp/package
           root=/tmp/package/usr/lib/python3/dist-packages
-          for f in owrx/websocket.py owrx/source/sdrplay.py csdr/module/interference.py htdocs/lib/GpuWaterfall.js htdocs/lib/WaterfallWorker.js htdocs/index.html; do
+          for f in owrx/observation.py owrx/signal_stream.py owrx/spectrum_measurement.py htdocs/lib/Observation.js htdocs/lib/ReceiverControls.js owrx/websocket.py owrx/source/sdrplay.py csdr/module/interference.py htdocs/lib/GpuWaterfall.js htdocs/lib/WaterfallWorker.js htdocs/index.html; do
             test -s "$root/$f"
           done
           grep -F TCP_NODELAY "$root/owrx/websocket.py"
@@ -53,7 +53,7 @@ jobs:
           dpkg-deb -I *.deb
       - uses: actions/upload-artifact@v4
         with:
-          name: openwebrx-advanced-debian-v1.0.0
+          name: openwebrx-advanced-debian-${{ github.sha }}
           path: dist/
           if-no-files-found: error
           retention-days: 30

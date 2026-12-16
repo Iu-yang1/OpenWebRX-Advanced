@@ -11,7 +11,7 @@ import wave
 FRAME = struct.Struct("!4sQQI")
 MAGIC = b"OWS1"
 SAMPLE_BYTES = {"cf32_le": 8, "ri16_le": 2}
-AF_MODES = ("am", "nfm", "usb", "lsb", "sam", "cw")
+AF_MODES = ("am", "nfm", "usb", "lsb", "sam", "cw", "wfm", "bcfm")
 
 
 @dataclass(frozen=True)
@@ -22,26 +22,29 @@ class SignalDescriptor:
     frequency: int
     source_id: str
     mode: str = ""
+    channels: int = 1
 
     def __post_init__(self):
         if self.kind not in ("iq", "if", "af") or self.datatype != ("ri16_le" if self.kind == "af" else "cf32_le"):
             raise ValueError("Invalid signal datatype")
+        if type(self.channels) is not int or self.channels not in ((1, 2) if self.kind == "af" else (1,)):
+            raise ValueError("Invalid channel count")
         if type(self.sample_rate) is not int or self.sample_rate <= 0 or type(self.frequency) is not int:
             raise ValueError("Invalid signal rate/frequency")
 
     @property
     def frame_bytes(self):
-        return SAMPLE_BYTES[self.datatype]
+        return SAMPLE_BYTES[self.datatype] * self.channels
 
     def as_dict(self):
         return {"protocol": 1, "kind": self.kind, "datatype": self.datatype,
                 "sample_rate": self.sample_rate, "frequency": self.frequency,
-                "source_id": self.source_id, "mode": self.mode, "channels": 1,
+                "source_id": self.source_id, "mode": self.mode, "channels": self.channels,
                 "timestamp_basis": "host_receive_not_hardware"}
 
     def metadata(self, timestamp, reason):
         global_info = {"core:datatype": self.datatype, "core:sample_rate": self.sample_rate,
-                       "core:version": "1.2.5", "core:num_channels": 1,
+                       "core:version": "1.2.5", "core:num_channels": self.channels,
                        "core:recorder": "OpenWebRX-Advanced observation",
                        "core:description": f"{self.kind} source={self.source_id} mode={self.mode} RF tuned={self.frequency} Hz; host receive timestamp; end={reason}"}
         capture = {"core:sample_start": 0, "core:datetime": timestamp}
@@ -89,7 +92,7 @@ class RecordingWriter:
         self.samples = 0
         if container == "wav":
             self.wav = wave.open(self.raw, "wb")
-            self.wav.setnchannels(1)
+            self.wav.setnchannels(descriptor.channels)
             self.wav.setsampwidth(2)
             self.wav.setframerate(descriptor.sample_rate)
 
