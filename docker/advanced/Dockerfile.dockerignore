@@ -1,0 +1,5 @@
+**
+!docker/
+!docker/advanced/
+!docker/advanced/install-bundle.sh
+!docker/advanced/entrypoint.sh

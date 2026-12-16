@@ -9,15 +9,15 @@ The stock connector is built at the same pinned commit used by station migration
 ## Load and start
 
 Download the successful CI artifact `openwebrx-advanced-docker-amd64-standard`.
-Unzip it, verify `SHA256SUMS`, then:
+Unzip it (the archive includes both Compose files), verify `SHA256SUMS`, then:
 
 ```sh
 sha256sum -c SHA256SUMS
 docker load -i openwebrx-advanced-amd64.tar.gz
 # Use the exact loaded image tag printed by docker load:
 export OWRX_IMAGE=openwebrx-advanced:candidate
-docker compose -f docker/advanced/compose.yaml up -d
-docker compose -f docker/advanced/compose.yaml exec openwebrx openwebrx admin adduser admin
+docker compose -f compose.yaml up -d
+docker compose -f compose.yaml exec openwebrx openwebrx admin adduser admin
 ```
 
 Visit http://127.0.0.1:8073. The initial port is bound to loopback; set OWRX_BIND
@@ -30,8 +30,8 @@ instances against the same writable volume.
 
 ```sh
 # Set OWRX_USB_GID to the numeric group that owns the host USB device nodes.
-docker compose -f docker/advanced/compose.yaml -f docker/advanced/compose.usb.yaml up -d
-docker compose -f docker/advanced/compose.yaml exec openwebrx SoapySDRUtil --find
+docker compose -f compose.yaml -f compose.usb.yaml up -d
+docker compose -f compose.yaml exec openwebrx SoapySDRUtil --find
 ```
 
 Host udev permissions and USB passthrough must be configured; no privileged

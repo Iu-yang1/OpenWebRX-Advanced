@@ -21,6 +21,10 @@ OpenWebRX-Advanced is an independent community fork of [OpenWebRX+ (luarvique)](
 
 The audio enhancement path is separate from digital decoder input. IF processing acts before demodulation and can affect decoder input; neural speech NR is intended for listening to voice, not CW or digital modulation. New enhancements are optional. Native AGC timing is specified as gain-ramp time constants, and SNR diagnostics are model estimates rather than calibrated RF measurements.
 
+## Docker deployment (release candidate)
+
+A prepared Ubuntu 26.04 amd64 container is under acceptance using the exact native station bundle. See [Docker build, USB and deployment instructions](docker/advanced/README.md) for the candidate artifact, persistent station data and hardware/redistribution limits. No public registry tag is claimed before the container CI and release audit pass.
+
 ## Installation and upgrade
 
 The integrated station bundle currently targets **Ubuntu 26.04 (Resolute), amd64, system Python 3.14, existing CSDR/PyCSDR 0.18.45-based OpenWebRX station**. It is an upgrade bundle, not an offline or clean-system installer. ARM64 native DSP kernels and neural speech replay are tested separately; this does not imply an ARM64 station DEB bundle.

@@ -217,6 +217,7 @@ jobs:
             --build-arg OWRX_VARIANT=standard -t openwebrx-advanced:candidate .
       - name: Validate image and persistent service startup
         run: |
+          bash -n docker/advanced/install-bundle.sh docker/advanced/entrypoint.sh docker/advanced/smoke.sh
           docker compose -f docker/advanced/compose.yaml config -q
           docker compose -f docker/advanced/compose.yaml -f docker/advanced/compose.usb.yaml config -q
           bash docker/advanced/smoke.sh openwebrx-advanced:candidate
@@ -226,7 +227,9 @@ jobs:
           docker save openwebrx-advanced:candidate | gzip -1 > docker-dist/openwebrx-advanced-amd64.tar.gz
           docker image inspect openwebrx-advanced:candidate > docker-dist/image-inspect.json
           docker run --rm openwebrx-advanced:candidate cat /usr/share/openwebrx-advanced/image-manifest.json > docker-dist/image-manifest.json
-          (cd docker-dist && sha256sum *.tar.gz *.json > SHA256SUMS)
+          cp docker/advanced/compose*.yaml docker-dist/
+          cp docker/advanced/README.md docker-dist/
+          (cd docker-dist && sha256sum *.tar.gz *.json *.yaml README.md > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
           name: openwebrx-advanced-docker-amd64-standard
