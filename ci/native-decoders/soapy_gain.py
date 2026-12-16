@@ -43,6 +43,10 @@ def port(source):
     try {
         result["hardware"] = dev->getHardwareKey();
         result["frequency"] = dev->getFrequency(SOAPY_SDR_RX, channel);
+        result["sample_rate_hz"] = dev->getSampleRate(SOAPY_SDR_RX, channel);
+        result["antenna"] = dev->getAntenna(SOAPY_SDR_RX, channel);
+        result["channel"] = channel;
+        result["bandwidth_hz"] = dev->getBandwidth(SOAPY_SDR_RX, channel);
         result["agc_supported"] = dev->hasGainMode(SOAPY_SDR_RX, channel);
         if (result["agc_supported"] == true)
             result["agc"] = dev->getGainMode(SOAPY_SDR_RX, channel);
@@ -57,7 +61,12 @@ def port(source):
                                      {"min", range.minimum()}, {"max", range.maximum()}, {"step", range.step()}};
         }
         result["settings"] = json::object();
+        result["frontend_settings"] = json::object();
         for (const auto &setting : dev->getSettingInfo()) {
+            if (setting.key == "if_mode" || setting.key == "hdr_ctrl" || setting.key == "rfnotch_ctrl" ||
+                setting.key == "dabnotch_ctrl" || setting.key == "amnotch_ctrl" || setting.key == "biasT_ctrl" || setting.key == "rspduo_mode") {
+                result["frontend_settings"][setting.key] = dev->readSetting(setting.key);
+            }
             if (setting.key != "rfgain_sel" && setting.key != "agc_setpoint") continue;
             try {
                 result["settings"][setting.key] = {{"value", dev->readSetting(setting.key)},

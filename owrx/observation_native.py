@@ -1,12 +1,10 @@
 """Independent receive-only native observation channel (no physical retune)."""
 from threading import Event, Lock
 import sys
-import os
 import logging
 from array import array
 from owrx.source import SdrSourceEventClient, SdrSourceState, SdrClientClass
 from owrx.signal_stream import SignalDescriptor, DIGITAL_VOICE_IF_RATES
-from owrx.power_calibration import load_rsp1_reference
 from owrx.advanced_dsp import valid_audio, valid_if, valid_agc, valid_sam, DEFAULT_AGC
 from owrx.interference_config import valid_interference_config
 from pycsdr.modules import Buffer
@@ -162,11 +160,10 @@ class NativeObservation(SdrSourceEventClient):
         rate, center, _ = self.snapshot
         request = self.request
         reference = None
-        path = os.environ.get("OWRX_RF_REFERENCE_FILE")
-        if path and request.kind == "iq" and hasattr(self.source,"gainEpoch"):
+        if request.kind == "iq" and hasattr(self.source,"getRfPowerReference"):
             epoch = self.source.gainEpoch
             try:
-                reference = load_rsp1_reference(path,request.source_id,self.snapshot[2],rate,self.source.getRuntimeGainStatus(fresh=True))
+                reference = self.source.getRfPowerReference(self.snapshot[2],rate)
             except (OSError,ValueError,KeyError,TypeError) as exc:
                 logging.getLogger(__name__).warning("RF reference unavailable: %s",exc)
             if reference is not None and epoch == self.source.gainEpoch:

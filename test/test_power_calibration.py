@@ -52,3 +52,29 @@ class CalibrationTest(unittest.TestCase):
             self.assertIsNone(load_rsp1_reference(path,"rsp","hf",1000000,state))
             self.assertIsNone(load_rsp1_reference(path,"rsp","hf",2000000,{**state,"agc":True}))
             self.assertIsNone(load_rsp1_reference(path,"rsp","hf",2000000,{**state,"hardware":"RSP1A"}))
+
+
+    def test_sdrplay_family_reference_selection(self):
+        from owrx.power_calibration import SDRPLAY_MODELS,load_sdrplay_reference
+        state = {"supported":True,"agc":False,"frequency":14074000,"driver_current_gain_db":30,
+                 "sample_rate_hz":2000000,"antenna":"RX","channel":0,"bandwidth_hz":1536000,
+                 "frontend_settings":{"if_mode":"Zero-IF"}}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)/"reference.json"
+            for model in sorted(SDRPLAY_MODELS):
+                record = {"hardware":model,"source_id":"rsp","profile_id":"hf","sample_rate":2000000,
+                    "frequency_min_hz":12000000,"frequency_max_hz":16000000,"full_scale_reference_dbm":-20,
+                    "reference_gain_db":40,"uncertainty_db":1,"normalization":"connector_cf32_complex_magnitude",
+                    "provenance":"synthetic fixture","frontend":{"antenna":"RX","channel":0,"bandwidth_hz":1536000,
+                    "settings":{"if_mode":"Zero-IF"}}}
+                path.write_text(json.dumps([record]),encoding="utf-8")
+                current = {**state,"hardware":"RSPdx-R2" if model=="RSPDXR2" else model}
+                ref = load_sdrplay_reference(path,"rsp","hf",2000000,current)
+                self.assertEqual(ref["offset_db"],-10)
+                self.assertEqual(ref["hardware"],model)
+                for change in ({"agc":True},{"antenna":"Antenna B"},{"channel":1},{"bandwidth_hz":200000},
+                               {"frontend_settings":{"hdr_ctrl":"true"}},{"frequency":15900000},
+                               {"sample_rate_hz":1000000},{"driver_current_gain_db":None},{"hardware":"unknown"}):
+                    self.assertIsNone(load_sdrplay_reference(path,"rsp","hf",2000000,{**current,**change}))
+                path.write_text(json.dumps([record,record]),encoding="utf-8")
+                self.assertIsNone(load_sdrplay_reference(path,"rsp","hf",2000000,current))

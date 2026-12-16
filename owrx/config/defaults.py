@@ -359,6 +359,7 @@ defaultConfig = PropertyLayer(
     magic_key="memagic",
     allow_center_freq_changes=False,
     allow_hardware_gain_changes=True,
+    sdrplay_rf_reference_file="",
     allow_audio_recording=True,
     allow_remote_config=True,
     allow_chat=True,

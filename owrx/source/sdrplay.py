@@ -5,7 +5,7 @@ from owrx.form.input.validator import Range, RangeValidator
 from typing import List
 from owrx.property import PropertyLayer
 from owrx.source.gain_query import GainQuery
-from owrx.power_calibration import rsp1_gain_reduction
+from owrx.power_calibration import rsp1_gain_reduction, sdrplay_model, load_sdrplay_reference
 import os
 import time
 import math
@@ -63,6 +63,16 @@ class SdrplaySource(SoapyConnectorSource):
             self.gainStatus = state
             self.gainStatusTime = time.monotonic()
             return state
+
+    def getRfPowerReference(self, profile, rate):
+        from owrx.config import Config
+        path = Config.get()["sdrplay_rf_reference_file"] or os.environ.get("OWRX_RF_REFERENCE_FILE", "")
+        if not path:
+            return None
+        state = self.getRuntimeGainStatus(fresh=True)
+        if sdrplay_model(state.get("hardware")) is None:
+            return None
+        return load_sdrplay_reference(path,self.getId(),profile,rate,state)
 
     def setRuntimeGain(self, name, value):
         # RFGR is a state index; IFGR is a named gain reduction in dB.
@@ -158,7 +168,7 @@ class IfModeOptions(DropdownEnum):
 
 class SdrplayDeviceDescription(SoapyConnectorDeviceDescription):
     def getName(self):
-        return "SDRPlay device (RSP1, RSP2, RSPduo, RSPdx)"
+        return "SDRplay RSP series (RSP1/1A/1B, RSP2/pro, RSPduo, RSPdx/R2)"
 
     def getInputs(self) -> List[Input]:
         return super().getInputs() + [

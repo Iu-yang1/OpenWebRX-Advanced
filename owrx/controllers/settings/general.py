@@ -173,6 +173,13 @@ class GeneralSettingsController(SettingsFormController):
                 ),
             ),
             Section(
+                "SDRplay RF power reference",
+                TextInput("sdrplay_rf_reference_file", "Vendor RF reference file",
+                          infotext="Optional server-side absolute path to trusted SDRplay reference JSON. "
+                          "All supported RSP models select a matching reference automatically; leave empty for original relative display. "
+                          "No calibration signal or user-side setting is required."),
+            ),
+            Section(
                 "Receiver listings",
                 ReceiverKeysInput(
                     "receiver_keys",

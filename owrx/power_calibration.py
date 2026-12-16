@@ -121,3 +121,71 @@ def load_rsp1_reference(path, source, profile, rate, state):
         return {"method":"supplied_reference_fixed_gain_estimate","offset_db":input_referred_dbm(0,scale,ref_gain,gain,external),
                 "gain_db":gain,"uncertainty_db":uncertainty,"provenance":provenance,"frequency_hz":frequency}
     return None
+
+
+# API 3.x hardware identities. RSP2pro is reported as RSP2 by Soapy;
+# the source/profile identity still separates individually supplied references.
+SDRPLAY_MODELS = frozenset(("RSP1","RSP1A","RSP1B","RSP2","RSP2PRO","RSPDUO","RSPDX","RSPDXR2"))
+FRONTEND_FIELDS = ("antenna","channel","bandwidth_hz")
+
+
+def sdrplay_model(value):
+    model = str(value).upper().replace("-","").replace(" ","").replace("_","")
+    return model if model in SDRPLAY_MODELS else None
+
+
+def load_sdrplay_reference(path, source, profile, rate, state):
+    """Select a vendor reference for the actual receiver frontend, without calibration.
+
+    No gain-reduction table establishes an ADC-to-RF absolute reference.
+    A supplied record must identify the source/profile, model, rate and actual
+    antenna/channel/bandwidth/settings. Never transfer a reference between
+    models, tuner paths or incompatible sample normalization.
+    """
+    model = sdrplay_model(state.get("hardware"))
+    if not path or model is None or state.get("supported") is not True or state.get("agc") is not False:
+        return None
+    gain,frequency = state.get("driver_current_gain_db"),state.get("frequency")
+    if not all(type(v) in (int,float) and math.isfinite(v) for v in (gain,frequency)):
+        return None
+    if state.get("sample_rate_hz") != rate:
+        return None
+    if any(state.get(k) is None for k in FRONTEND_FIELDS):
+        return None
+    if not isinstance(state.get("frontend_settings"),dict):
+        return None
+    records = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(records,list):
+        raise ValueError("RF reference file must be a list")
+    matches = []
+    for record in records:
+        if not isinstance(record,dict):
+            raise ValueError("RF reference entry must be an object")
+        if (sdrplay_model(record.get("hardware")),record.get("source_id"),record.get("profile_id"),record.get("sample_rate")) != (model,source,profile,rate):
+            continue
+        if record.get("normalization") != "connector_cf32_complex_magnitude":
+            continue
+        frontend = record.get("frontend")
+        if not isinstance(frontend,dict) or any(k not in frontend or frontend[k]!=state[k] for k in FRONTEND_FIELDS):
+            continue
+        if frontend.get("settings") != state["frontend_settings"]:
+            continue
+        lo,hi = record["frequency_min_hz"],record["frequency_max_hz"]
+        if not all(type(v) in (int,float) and math.isfinite(v) for v in (lo,hi)) or lo>hi:
+            raise ValueError("Invalid RF reference frequency range")
+        # The whole IQ passband must be covered, not merely its center.
+        if not lo <= frequency-rate/2 <= frequency+rate/2 <= hi:
+            continue
+        scale,ref_gain = record["full_scale_reference_dbm"],record["reference_gain_db"]
+        external,uncertainty = record.get("external_gain_db",0),record["uncertainty_db"]
+        provenance = record["provenance"]
+        if not all(type(v) in (int,float) and math.isfinite(v) for v in (scale,ref_gain,external,uncertainty)) or uncertainty<0:
+            raise ValueError("Invalid RF reference values")
+        if not isinstance(provenance,str) or not provenance.strip():
+            raise ValueError("RF reference provenance is required")
+        matches.append({"method":"supplied_reference_fixed_gain_estimate",
+                        "hardware":model,"offset_db":input_referred_dbm(0,scale,ref_gain,gain,external),
+                        "gain_db":gain,"uncertainty_db":uncertainty,"provenance":provenance,
+                        "frequency_hz":frequency})
+    # Ambiguous overlapping reference records are not silently selected.
+    return matches[0] if len(matches)==1 else None
