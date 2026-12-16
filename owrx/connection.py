@@ -514,6 +514,7 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
             if self.dsp is None and self.sdr is not None:
                 self.dsp = DspManager(self, self.sdr)
                 self.dsp.setProperties(self.connectionProperties)
+                self.send({"type":"receiver_tap","value":self.dsp.registerTap()})
             return self.dsp
 
     def write_spectrum_data(self, data):

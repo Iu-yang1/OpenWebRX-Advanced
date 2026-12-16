@@ -3,6 +3,7 @@ var Observation = {
     socket: null,
     capture: null,
     listening: false,
+    tapId: null,
     get(id) { return document.getElementById("obs-" + id); },
     status(message) { this.get("status").textContent = message; },
     url(path) { return new URL(path, window.location.href); },
@@ -86,10 +87,17 @@ var Observation = {
             throw new Error("Invalid or discontinuous signal frame");
         return {count,payload:buffer.slice(24)};
     },
-    startLocal(analysisOnly=false) {
+    startLocal(analysisOnly=false, currentTap=false) {
         if (this.socket || this.listening) return;
         try {
             const request = this.request();
+            if (currentTap) {
+                if (!this.tapId || request.kind==="iq") throw new Error("Select IF/AF on an active receiver");
+                request.receiver_tap=this.tapId;
+                // Server tap owns the actual rate, mode and format; the request only selects the stage.
+                request.sample_rate=48000;request.low_cut=-3000;request.high_cut=3000;
+                if (request.kind==="af") request.mode="usb";
+            }
             if (analysisOnly) {
                 if (request.kind==="af") throw new Error("Select IF or IQ for the normalized analyzer");
                 request.analysis=this.analysisParameters();

@@ -29,6 +29,14 @@ def root():
 
 def new_job(value, background=False, send=None):
     request = CaptureRequest.parse(value, MAX_BYTES)
+    if value.get("receiver_tap") is not None:
+        from owrx.receiver_tap import resolve
+        if background:
+            raise ValueError("Current receiver tap is a foreground stream")
+        adapter = resolve(value["receiver_tap"]).makeTap(request.kind)
+        if adapter.descriptor.source_id != request.source_id:
+            raise ValueError("Receiver source changed")
+        return MANAGER.start(request, adapter, send=send)
     source = SdrService.getSource(request.source_id)
     if source is None:
         raise ValueError("Unknown or unavailable SDR source")

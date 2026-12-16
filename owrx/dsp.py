@@ -47,7 +47,11 @@ class ClientDemodulatorChain(Chain):
         self.nrEnabled = nrEnabled
         self.nrThreshold = nrThreshold
         self.secondaryDspEventReceiver = secondaryDspEventReceiver
+        from owrx.receiver_tap import TapHub
+        from csdr.chain.clientaudio import PcmPassthrough
+        self.ifTap, self.pcmTap = TapHub(), TapHub()
         self.selector = Selector(sampleRate, outputRate)
+        self.selector.append(PcmPassthrough(Format.COMPLEX_FLOAT, self.ifTap.publish))
         self.selectorBuffer = Buffer(Format.COMPLEX_FLOAT)
         self.audioBuffer = None
         self.demodulator = demod
@@ -58,7 +62,7 @@ class ClientDemodulatorChain(Chain):
         self.rdsRbds = False
         inputRate = demod.getFixedAudioRate() if isinstance(demod, FixedAudioRateChain) else outputRate
         oRate = hdOutputRate if isinstance(demod, HdAudio) else outputRate
-        self.clientAudioChain = ClientAudioChain(demod.getOutputFormat(), inputRate, oRate, audioCompression, nrEnabled, nrThreshold)
+        self.clientAudioChain = ClientAudioChain(demod.getOutputFormat(), inputRate, oRate, audioCompression, nrEnabled, nrThreshold, self.pcmTap.publish)
         self.secondaryFftSize = 2048
         self.secondaryFftOverlapFactor = 0.3
         self.secondaryFftFps = 9
@@ -72,7 +76,12 @@ class ClientDemodulatorChain(Chain):
         self.secondaryFrequencyOffset = None
         super().__init__([self.selector, self.demodulator, self.clientAudioChain])
 
+    def invalidateTaps(self):
+        self.ifTap.invalidate()
+        self.pcmTap.invalidate()
+
     def stop(self):
+        self.invalidateTaps()
         super().stop()
         if self.secondaryFftChain is not None:
             self.secondaryFftChain.stop()
@@ -266,6 +275,7 @@ class ClientDemodulatorChain(Chain):
     def setFrequencyOffset(self, offset: int) -> None:
         if offset == self.frequencyOffset:
             return
+        self.invalidateTaps()
         self.frequencyOffset = offset
         self.selector.setFrequencyOffset(offset)
         self._updateDialFrequency()
@@ -273,6 +283,7 @@ class ClientDemodulatorChain(Chain):
     def setCenterFrequency(self, frequency: int) -> None:
         if frequency == self.centerFrequency:
             return
+        self.invalidateTaps()
         self.centerFrequency = frequency
         self.selector.resetAfc()
         self._updateDialFrequency()
@@ -339,6 +350,7 @@ class ClientDemodulatorChain(Chain):
     def setSampleRate(self, sampleRate: int) -> None:
         if sampleRate == self.sampleRate:
             return
+        self.invalidateTaps()
         self.sampleRate = sampleRate
         self.selector.setInputRate(sampleRate)
 
@@ -467,6 +479,7 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
         # current audio mode. should be "audio" or "hd_audio" depending on what demodulator is in use.
         self.audioOutput = None
         self.primaryMode = "nfm"
+        self.tapKey = None
 
         # local demodulator properties not forwarded to the sdr
         # ensure strict validation since these can be set from the client
@@ -909,6 +922,27 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
         self.chain.setSecondaryFftWriter(buffer)
         self.wireOutput("secondary_fft", buffer)
 
+    def registerTap(self):
+        from owrx.receiver_tap import register
+        if self.tapKey is None:
+            self.tapKey = register(self)
+        return self.tapKey
+
+    def makeTap(self, kind):
+        from owrx.receiver_tap import TapAdapter
+        from owrx.signal_stream import SignalDescriptor
+        chain = self.chain
+        if chain.selector is None or chain.clientAudioChain is None or not self.sdrSource.isAvailable():
+            raise ValueError("Receiver DSP is not active")
+        frequency = int(self.sdrSource.getProps()["center_freq"] + (chain.frequencyOffset or 0))
+        source = self.sdrSource.getId()
+        if kind == "if":
+            return TapAdapter(chain.ifTap, SignalDescriptor(kind,"cf32_le",chain.selector.outputRate,frequency,source,self.primaryMode))
+        if kind == "af":
+            audio = chain.clientAudioChain
+            return TapAdapter(chain.pcmTap, SignalDescriptor(kind,"ri16_le",audio.clientRate,frequency,source,self.primaryMode,2 if isStereo(audio.format) else 1))
+        raise ValueError("Current receiver tap supports IF or AF")
+
     def getInterferenceState(self):
         audio = self.chain.clientAudioChain
         converter = audio.converter
@@ -1030,6 +1064,10 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
         return unpickler
 
     def stop(self):
+        from owrx.receiver_tap import unregister
+        if self.tapKey is not None:
+            unregister(self.tapKey)
+            self.tapKey = None
         self.chain.stop()
         for reader in self.readers.values():
             reader.stop()
@@ -1065,6 +1103,8 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
             self.chain.setBandpass(props["low_cut"], props["high_cut"])
 
     def setProperty(self, prop, value):
+        if prop in self.localProps and self.localProps[prop] != value or prop not in self.localProps and value is not None:
+            self.chain.invalidateTaps()
         if value is None:
             if prop in self.localProps:
                 del self.localProps[prop]

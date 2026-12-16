@@ -17,9 +17,10 @@ class PcmPassthrough(Module):
     Chain has no implicit forwarding when it contains zero workers. Keep an
     actual worker when rates and formats already match, including raw HD PCM.
     """
-    def __init__(self, format: Format):
+    def __init__(self, format: Format, tap=None):
         super().__init__()
         self.format = format
+        self.tap = tap
         self.lifecycle = threading.RLock()
         self.halt = threading.Event()
         self.worker = None
@@ -81,6 +82,8 @@ class PcmPassthrough(Module):
                     while not self.halt.is_set():
                         try:
                             writer.write(block)
+                            if self.tap is not None:
+                                self.tap(block)
                             break
                         except BufferError:
                             self.halt.wait(0.002)
@@ -91,7 +94,7 @@ class PcmPassthrough(Module):
 
 
 class Converter(Chain):
-    def __init__(self, format: Format, inputRate: int, clientRate: int, nrEnabled: bool, nrThreshold: int, notches=None, enhancement=None):
+    def __init__(self, format: Format, inputRate: int, clientRate: int, nrEnabled: bool, nrThreshold: int, notches=None, enhancement=None, pcmTap=None):
         workers = []
         self.nr = None
         self.notches = None
@@ -148,7 +151,9 @@ class Converter(Chain):
                 if enhanced:
                     workers.append(Limit(Format.FLOAT))
                 workers += [Convert(Format.FLOAT if nrEnabled or notch_enabled or enhanced else format, Format.SHORT)]
-        if not workers:
+        if pcmTap is not None:
+            workers.append(PcmPassthrough(Format.COMPLEX_SHORT if isStereo(format) else Format.SHORT, pcmTap))
+        elif not workers:
             workers.append(PcmPassthrough(format))
         super().__init__(workers)
 
@@ -158,12 +163,13 @@ class Converter(Chain):
 
 
 class ClientAudioChain(Chain):
-    def __init__(self, format: Format, inputRate: int, clientRate: int, compression: str, nrEnabled: bool, nrThreshold: int):
+    def __init__(self, format: Format, inputRate: int, clientRate: int, compression: str, nrEnabled: bool, nrThreshold: int, pcmTap=None):
         self.format = format
         self.inputRate = inputRate
         self.clientRate = clientRate
         self.nrEnabled = nrEnabled
         self.nrThreshold = nrThreshold
+        self.pcmTap = pcmTap
         self.notchConfig = {"frequencies": [], "auto": False, "width": 50}
         self.enhancementConfig = dict(DEFAULT_AUDIO)
         workers = []
@@ -176,7 +182,7 @@ class ClientAudioChain(Chain):
 
     def _buildConverter(self):
         return Converter(self.format, self.inputRate, self.clientRate, self.nrEnabled, self.nrThreshold,
-                         self.notchConfig, self.enhancementConfig)
+                         self.notchConfig, self.enhancementConfig, self.pcmTap)
 
     def _buildEncoder(self):
         format = Format.COMPLEX_SHORT if isStereo(self.format) else Format.SHORT

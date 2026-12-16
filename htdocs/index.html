@@ -632,7 +632,7 @@
                         <label class="dsp-field"><span>Duration s (0 manual)</span><input id="obs-duration" type="number" min="0" value="60"></label>
                         <label class="dsp-field"><span>Limit MiB</span><input id="obs-limit" type="number" min="1" value="128"></label>
                         <label class="dsp-field"><span>Observation token</span><input id="obs-token" type="password" autocomplete="off"></label>
-                        <div class="dsp-actions"><button type="button" onclick="Observation.startLocal()">Local record</button><button type="button" onclick="Observation.startListening()">Current PCM WAV</button><button type="button" onclick="Observation.stopLocal()">Stop local</button></div>
+                        <div class="dsp-actions"><button type="button" onclick="Observation.startLocal()">Local record</button><button type="button" onclick="Observation.startLocal(false,true)">Exact current IF/PCM</button><button type="button" onclick="Observation.startListening()">Browser PCM WAV</button><button type="button" onclick="Observation.stopLocal()">Stop local</button></div>
                         <div class="dsp-actions"><button type="button" id="obs-download-data" disabled onclick="Observation.downloadLocal()">Download data</button><button type="button" id="obs-download-meta" disabled onclick="Observation.downloadLocal(true)">SigMF meta</button></div>
                         <div class="dsp-actions"><button type="button" onclick="Observation.startBackground()">Background record</button><button type="button" onclick="Observation.refresh()">Refresh</button></div>
                         <label class="dsp-field"><span>Server tasks</span><select id="obs-jobs"></select></label>
