@@ -9,6 +9,8 @@ on:
       - 'ci/station-acceptance/satellite_m2x.py'
       - 'ci/native-decoders/satdump_cli.py'
       - 'ci/native-decoders/satdump_pipe.py'
+      - 'ci/native-decoders/satdump_drain.py'
+      - 'ci/native-decoders/satdump_stream_test.cpp'
       - 'csdr/satdump.py'
       - 'csdr/module/satellite.py'
       - 'ci/native-decoders/build_satdump.sh'

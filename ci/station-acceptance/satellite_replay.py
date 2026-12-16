@@ -161,6 +161,7 @@ def decode(root, mode, info):
     output.mkdir()
     if mode == "apt-iq":
         target = prepare_apt_iq(root, info)
+        info["max_apt_rows"] = (2*info["iq"]["complex_samples"] + info["iq"]["target_rate"]-1)//info["iq"]["target_rate"]
         args=["satdump","noaa_apt","baseband",str(target),str(output),"--samplerate","50000","--baseband_format","cf32",
               "--satellite_number","19","--start_timestamp","1453457820"]
     elif mode == "apt-audio":
@@ -170,6 +171,7 @@ def decode(root, mode, info):
         if audio.ndim!=1 or rate<8000:
             raise ValueError("Expected mono discriminator WAV")
         info["audio_rate"]=rate
+        info["max_apt_rows"] = (2*len(audio)+rate-1)//rate
         args=["satdump","noaa_apt","audio_wav",str(wav),str(output),"--satellite_number","19","--start_timestamp","1627669440"]
     else:
         # Historical 2021 Meteor recording is legacy QPSK, not current M2-x OQPSK.
@@ -177,11 +179,10 @@ def decode(root, mode, info):
         info["fixture"]=download(SOURCES[mode],wav)
         target=root/"meteor.cf32"
         info["iq"]=iq_wav(wav,target,150000)
-        # Pinned SatDump's demod_should_run() uses file_source->eof(), not a
-        # drained DSP graph. Give the asynchronous demod stages a deterministic
-        # post-roll so EOF cannot cut off the last real IQ blocks. The recorded
-        # samples and fixture checksum remain unchanged. Decode the intermediate
-        # soft-symbol file rather than stopping a second FIFO on producer EOF.
+        # Retain the earlier fixed zero post-roll for decoder acquisition and
+        # comparison with prior fixtures. The owrx3 file graph now drains via
+        # explicit EOF propagation; the post-roll is not its completion signal.
+        # Decode the intermediate soft-symbol file rather than a second FIFO.
         guard_samples = 12*8193
         with target.open("ab") as stream:
             stream.write(bytes(guard_samples*8))
@@ -237,7 +238,13 @@ def decode(root, mode, info):
 def verify_products(mode, info):
     dimensions = {p["file"]: (p["width"], p["height"]) for p in info["images"]}
     if mode.startswith("apt"):
-        rows = 6 if mode == "apt-iq" else 1525
+        minimum = 6 if mode == "apt-iq" else 1525
+        # A complete drain may recover additional real rows. Preserve the
+        # previous recovery floor, exact widths, and common row count, and
+        # reject any output longer than the captured APT transmission.
+        rows = dimensions.get("raw_sync.png", (0,0))[1]
+        if not minimum <= rows <= info["max_apt_rows"]:
+            raise AssertionError(f"APT recovered {rows} rows; expected {minimum}..{info['max_apt_rows']}")
         expected = {"raw_sync.png": (2080, rows), "APT-A.png": (909, rows),
                     "APT-B.png": (909, rows)}
     else:
