@@ -454,6 +454,30 @@ class TestNativeReceiver(unittest.TestCase):
         finally:
             demod.stop()
 
+    def test_sync_selectable_sideband_and_block_continuity(self):
+        from csdr.module.sam import CarrierTracker
+        from csdr.chain.analog import Am
+        rate = 12000
+        t = np.arange(rate*2)/rate
+        x = ((1+.18*np.exp(2j*np.pi*800*t)+.2*np.exp(-2j*np.pi*1400*t))
+             *np.exp(2j*np.pi*40*t)).astype(np.complex64)
+        for side, wanted, rejected in (("usb",800,1400),("lsb",1400,800)):
+            tracker = CarrierTracker(rate,100,side)
+            audio = np.concatenate([tracker.process(b).real for b in np.array_split(x,97)])[rate:]
+            spectrum = np.abs(np.fft.rfft((audio-audio.mean())*np.hanning(rate)))
+            self.assertTrue(tracker.locked)
+            self.assertGreater(spectrum[wanted], 20*spectrum[rejected])
+            self.assertAlmostEqual(tracker.frequency,40,delta=1)
+        demod = Am()
+        try:
+            demod.setSampleRate(rate)
+            demod.setCarrierTracking({"enabled":True,"bandwidth_hz":100,"sideband":"usb"})
+            self.assertTrue(demod.carrierStats()["active"])
+            demod.setCarrierTracking({"enabled":False,"bandwidth_hz":100})
+            self.assertFalse(demod.carrierStats()["active"])
+        finally:
+            demod.stop()
+
     def test_advanced_audio_kernels(self):
         from csdr.module.advanced_dsp import AudioEngine, SpectralNR, AdaptiveNR, Leveler
         from owrx.advanced_dsp import DEFAULT_AUDIO

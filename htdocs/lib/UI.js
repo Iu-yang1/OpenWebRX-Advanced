@@ -831,7 +831,7 @@ UI.updateInterferenceState = function(state) {
     if (state.sam) {
         const sam = state.sam;
         $("#dsp-sam-status").text(!sam.active ? "Native AFC / inactive" :
-            (sam.locked ? "Tracking" : "Acquiring / envelope fallback") +
+            (sam.locked ? "SYNC " + (sam.sideband || "both").toUpperCase() + " tracking" : "Acquiring / envelope fallback") +
             (sam.frequency_hz == null ? "" : " · offset " + sam.frequency_hz.toFixed(1) + " Hz"));
     }
     const nr = state.nr;
@@ -878,7 +878,7 @@ UI.requestInterferenceState = function() {
     }
 };
 
-UI.enhancementDefaults = {audio: {"nr":"off","strength":0.6,"adaptive_anf":false,"anf_strength":0.8,"highpass":0,"lowpass":0,"apf":0,"apf_width":100,"eq_low":0,"eq_mid":0,"eq_high":0,"leveler":false,"target_db":-18,"attack_ms":10,"release_ms":500,"hang_ms":100,"max_gain_db":24}, if: {"dc":false,"iq_auto":false,"iq_gain_db":0,"iq_phase_deg":0,"notch":false,"notch_hz":0,"notch_width":100,"wide_nb":false,"nb_threshold":20}, agc: {"attack_ms":10,"release_ms":500,"hang_ms":100,"reference_db":-3,"max_gain_db":60}, sam: {"enabled":false,"bandwidth_hz":100}};
+UI.enhancementDefaults = {audio: {"nr":"off","strength":0.6,"adaptive_anf":false,"anf_strength":0.8,"highpass":0,"lowpass":0,"apf":0,"apf_width":100,"eq_low":0,"eq_mid":0,"eq_high":0,"leveler":false,"target_db":-18,"attack_ms":10,"release_ms":500,"hang_ms":100,"max_gain_db":24}, if: {"dc":false,"iq_auto":false,"iq_gain_db":0,"iq_phase_deg":0,"notch":false,"notch_hz":0,"notch_width":100,"wide_nb":false,"nb_threshold":20}, agc: {"attack_ms":10,"release_ms":500,"hang_ms":100,"reference_db":-3,"max_gain_db":60}, sam: {"enabled":false,"bandwidth_hz":100,"sideband":"both"}};
 UI.enhancementField = function(group, key) {
     return document.getElementById("dsp-" + group + "-" + key);
 };
@@ -944,7 +944,7 @@ UI.dspFunctions = {
     dc: {"group":"if","fields":{"dc":"dsp-if-dc"},"recipes":{"off":["Off",false],"on":["Remove DC spike",true]}},
     iq: {"group":"if","fields":{"iq_auto":"dsp-if-iq_auto","iq_gain_db":"dsp-if-iq_gain_db","iq_phase_deg":"dsp-if-iq_phase_deg"},"recipes":{"off":["Off / uncorrected",false,0,0],"manual":["Manual calibration",false,null,null],"auto":["Automatic (circular noise)",true,0,0]}},
     if_notch: {"group":"if","fields":{"notch":"dsp-if-notch","notch_hz":"dsp-if-notch_hz","notch_width":"dsp-if-notch_width"},"recipes":{"off":["Off",false,null,100],"narrow":["Narrow · 50 Hz",true,null,50],"normal":["Standard · 100 Hz",true,null,100],"wide":["Wide · 250 Hz",true,null,250]}},
-    sam: {"group":"sam","fields":{"enabled":"dsp-sam-enabled","bandwidth_hz":"dsp-sam-bandwidth_hz"},"recipes":{"off":["Native AFC",false,100],"slow":["Slow · 40 Hz",true,40],"normal":["Normal · 100 Hz",true,100],"fast":["Fast · 200 Hz",true,200]}},
+    sam: {"group":"sam","fields":{"enabled":"dsp-sam-enabled","bandwidth_hz":"dsp-sam-bandwidth_hz","sideband":"dsp-sam-sideband"},"recipes":{"off":["Native detector",false,100,"both"],"slow":["SYNC DSB · 40 Hz",true,40,"both"],"normal":["SYNC DSB · 100 Hz",true,100,"both"],"fast":["SYNC DSB · 200 Hz",true,200,"both"],"usb":["SYNC USB",true,100,"usb"],"lsb":["SYNC LSB",true,100,"lsb"]}},
     legacy_nr: {"group":"nr","fields":{"nr_enabled":"openwebrx-nr-enabled","nr_threshold":"openwebrx-panel-nr"},"recipes":{"off":["Off",false,0],"standard":["Standard · 0 dB",true,0]}},
     nr: {"group":"audio","fields":{"nr":"dsp-audio-nr","strength":"dsp-audio-strength"},"recipes":{"off":["Off","off",0.6],"spectral_light":["Spectral · light","spectral",0.35],"spectral_normal":["Spectral · moderate","spectral",0.6],"spectral_strong":["Spectral · strong","spectral",0.85],"adaptive_light":["Adaptive NLMS · light","adaptive",0.35],"adaptive_normal":["Adaptive NLMS · moderate","adaptive",0.6],"adaptive_strong":["Adaptive NLMS · strong","adaptive",0.85],"rnnoise_light":["RNNoise · light","rnnoise",0.4],"rnnoise":["RNNoise · moderate","rnnoise",0.7],"rnnoise_strong":["RNNoise · strong","rnnoise",0.9],"dfn_light":["DeepFilterNet3 · light","deepfilternet",0.4],"dfn":["DeepFilterNet3 · moderate","deepfilternet",0.75],"dfn_strong":["DeepFilterNet3 · strong","deepfilternet",0.95]}},
     notch: {"group":"interference","fields":{"auto":"openwebrx-anf","frequencies":"openwebrx-notch-frequencies","width":"openwebrx-notch-width"},"recipes":{"off":["Off",false,[],50],"auto_narrow":["Auto · 25 Hz",true,[],25],"auto_normal":["Auto · 50 Hz",true,[],50],"auto_wide":["Auto · 100 Hz",true,[],100],"manual_narrow":["Manual · 25 Hz",false,null,25],"manual_normal":["Manual · 50 Hz",false,null,50],"manual_wide":["Manual · 100 Hz",false,null,100]}},

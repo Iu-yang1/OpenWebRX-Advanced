@@ -11,6 +11,9 @@ from owrx.feature import FeatureDetector
 
 class Am(BaseDemodulatorChain):
     def __init__(self, agcProfile: AgcProfile = AgcProfile.SLOW):
+        from owrx.advanced_dsp import DEFAULT_SAM
+        self.sampleRate = 12000
+        self.carrierConfig = dict(DEFAULT_SAM)
         agc = Agc(Format.FLOAT)
         agc.setProfile(agcProfile)
         self.agc = agc
@@ -22,6 +25,30 @@ class Am(BaseDemodulatorChain):
             agc,
         ]
         super().__init__(workers)
+
+
+    def _detector(self):
+        if self.carrierConfig["enabled"]:
+            from csdr.module.interference import SamCarrierModule
+            from csdr.chain import Chain
+            return Chain([SamCarrierModule(self.sampleRate, self.carrierConfig), RealPart()])
+        return AmDemod()
+
+    def setSampleRate(self, sampleRate):
+        if sampleRate != self.sampleRate:
+            self.sampleRate = sampleRate
+            if self.carrierConfig["enabled"]:
+                self.replace(0, self._detector())
+
+    def setCarrierTracking(self, config):
+        from owrx.advanced_dsp import DEFAULT_SAM
+        config = {**DEFAULT_SAM, **config}
+        if config != self.carrierConfig:
+            self.carrierConfig = config
+            self.replace(0, self._detector())
+
+    def carrierStats(self):
+        return self.workers[0].workers[0].getStats() if self.carrierConfig["enabled"] else {"active": False}
 
 
 class NFm(BaseDemodulatorChain):
@@ -217,8 +244,10 @@ class SAm(BaseDemodulatorChain):
             self.replace(0, self._carrierWorker())
 
     def setCarrierTracking(self, config):
+        from owrx.advanced_dsp import DEFAULT_SAM
+        config = {**DEFAULT_SAM, **config}
         if config != self.carrierConfig:
-            self.carrierConfig = dict(config)
+            self.carrierConfig = config
             self.replace(0, self._carrierWorker())
 
     def carrierStats(self):

@@ -5,7 +5,7 @@ from scipy.signal import lfilter
 
 
 class CarrierTracker:
-    def __init__(self, rate, bandwidth):
+    def __init__(self, rate, bandwidth, sideband="both"):
         self.rate = rate
         self.pole = math.exp(-2*math.pi*bandwidth/rate)
         self.zi = np.zeros(2, np.complex128)
@@ -13,6 +13,20 @@ class CarrierTracker:
         self.frequency = 0.
         self.confidence = 0.
         self.locked = False
+        self.sideband = sideband
+        # 2 * analytic half-band projection. Real audio retains its original
+        # amplitude for conventional AM with two equal sidebands.
+        n = np.arange(-64, 65, dtype=float)
+        h = np.zeros(129)
+        nz = n != 0
+        h[nz] = (1-np.cos(np.pi*n[nz]))/(np.pi*n[nz])
+        h *= np.hamming(129)
+        self.sideband_taps = (1j if sideband == "usb" else -1j)*h
+        self.sideband_taps[64] = 1
+        self.sideband_zi = np.zeros(128, np.complex128)
+        self.fallback_zi = np.zeros(64)
+        self.weight_zi = np.zeros(64)
+        self.delay = np.r_[np.zeros(64), 1.]
 
     def process(self, x):
         p = self.pole
@@ -34,9 +48,14 @@ class CarrierTracker:
         weight = np.clip((magnitude/max(rms, 1e-12)-.05)/.15, 0, 1)
         coherent = x*np.conj(carrier)/np.maximum(magnitude, 1e-12)*np.exp(1j*phase)
         # Preserve audio through a short carrier fade; do not emit a false lock.
-        result = weight*coherent+(1-weight)*np.abs(x)
+        envelope = np.abs(x)
+        if self.sideband != "both":
+            coherent, self.sideband_zi = lfilter(self.sideband_taps, [1], coherent, zi=self.sideband_zi)
+            envelope, self.fallback_zi = lfilter(self.delay, [1], envelope, zi=self.fallback_zi)
+            weight, self.weight_zi = lfilter(self.delay, [1], weight, zi=self.weight_zi)
+        result = weight*coherent+(1-weight)*envelope
         return result.astype(np.complex64)
 
     def stats(self):
         return {"active": True, "frequency_hz": self.frequency,
-                "carrier_ratio": self.confidence, "locked": self.locked}
+                "carrier_ratio": self.confidence, "locked": self.locked, "sideband": self.sideband}

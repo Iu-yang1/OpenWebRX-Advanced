@@ -274,7 +274,7 @@ class SamCarrierModule(InterferenceModule):
     def __init__(self, rate, config):
         from csdr.module.sam import CarrierTracker
         super().__init__(Format.COMPLEX_FLOAT, rate, config)
-        self.tracker = CarrierTracker(rate, config["bandwidth_hz"])
+        self.tracker = CarrierTracker(rate, config["bandwidth_hz"], config.get("sideband", "both"))
         self.extra_stats = {"active": True, "locked": False}
 
     def process(self, samples, config):

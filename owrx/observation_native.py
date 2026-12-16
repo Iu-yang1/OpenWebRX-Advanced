@@ -65,6 +65,9 @@ def build_channel(request, input_rate, center, source_props=None):
         demod = (WFm if request.mode == "wfm" else BCFm)(audio_rate, tau, rds)
     elif request.mode == "am":
         demod = Am(profile)
+        demod.setSampleRate(rate)
+        if sam is not None:
+            demod.setCarrierTracking(sam)
     elif request.mode == "sam":
         demod = SAm(rate, profile)
         if sam is not None:
