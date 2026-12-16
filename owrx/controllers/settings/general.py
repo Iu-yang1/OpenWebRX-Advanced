@@ -173,16 +173,6 @@ class GeneralSettingsController(SettingsFormController):
                 ),
             ),
             Section(
-                "Receiver RF power references",
-                TextInput("sdrplay_rf_reference_file", "Vendor RF reference file",
-                          infotext="Optional server-side absolute path to trusted SDRplay reference JSON. "
-                          "All supported RSP models select a matching reference automatically; leave empty for original relative display. "
-                          "No calibration signal or user-side setting is required."),
-                TextInput("airspy_rf_reference_file", "Airspy R2/Mini reference file",
-                          infotext="Optional trusted, serial-bound fixed-gain reference JSON. "
-                          "HF+ and Discovery retain relative power until internal digital gain is verified."),
-            ),
-            Section(
                 "Station device and external control",
                 CheckboxInput("station_control_enabled", "Enable centrally configured receiver controls"),
                 PasswordInput("station_control_token", "External controller API token",

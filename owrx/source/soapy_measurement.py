@@ -1,12 +1,11 @@
-"""Optional hardware telemetry for Soapy receivers; no guessed RF calibration."""
+"""Hardware gain controls and telemetry for Airspy Soapy receivers."""
 import os
 import time
 
 from owrx.source.gain_query import GainQuery
 from owrx.source.soapy import SoapyConnectorSource
-from owrx.power_calibration import airspy_gain_status, load_airspy_reference, encode_airspy_runtime_gain
+from owrx.hardware_gain import airspy_gain_status, encode_airspy_runtime_gain
 from owrx.property import PropertyLayer
-from owrx.soapy import SoapySettings
 
 
 class AirspyMeasurementSource(SoapyConnectorSource):
@@ -18,7 +17,6 @@ class AirspyMeasurementSource(SoapyConnectorSource):
         self.gainQuery = GainQuery()
         self.gainStatus = {}
         self.gainStatusTime = 0.
-        self.gainEpoch = 0
         super().__init__(id, props)
         self.deviceGainDefaults = props
         self.runtimeGains = PropertyLayer()
@@ -35,16 +33,13 @@ class AirspyMeasurementSource(SoapyConnectorSource):
         self.gainQuery = GainQuery()
         self.gainStatus = {}
         self.gainStatusTime = 0.
-        self.gainEpoch += 1
 
     def onPropertyChange(self, changes):
         with self.modificationLock:
             if getattr(self, "_runtimeGainDispatch", False):
                 changes = {k: v for k, v in changes.items() if k != "rf_gain"}
             if changes:
-                self.gainEpoch += 1
                 self.gainStatusTime = 0.
-            if changes:
                 super().onPropertyChange(changes)
 
     def setRuntimeGain(self, name, value):
@@ -54,7 +49,6 @@ class AirspyMeasurementSource(SoapyConnectorSource):
             state = self.getRuntimeGainStatus(fresh=True)
             command = encode_airspy_runtime_gain(state, value)
             self.sendControlMessage({"rf_gain": command})
-            self.gainEpoch += 1
             self.gainStatusTime = 0.
             self._runtimeGainDispatch = True
             try:
@@ -87,20 +81,3 @@ class AirspyMeasurementSource(SoapyConnectorSource):
             self.gainStatus = state
             self.gainStatusTime = time.monotonic()
             return state
-
-    def getRfPowerReference(self, profile, rate):
-        from owrx.config import Config
-        # HF+ internal digital AGC is not reported by the stock Soapy driver.
-        if self.getDriver() != "airspy":
-            return None
-        path = Config.get()["airspy_rf_reference_file"] or os.environ.get("OWRX_AIRSPY_RF_REFERENCE_FILE", "")
-        if not path:
-            return None
-        # Stock SoapyAirspy only reliably initializes its serial member when
-        # a serial is supplied at device opening. Do not infer the model.
-        params = SoapySettings.parse((self.props["device"] if "device" in self.props else "") or "")
-        serials = [part["serial"] for part in params if isinstance(part, dict) and "serial" in part]
-        if len(serials) != 1:
-            return None
-        state = self.getRuntimeGainStatus(fresh=True)
-        return load_airspy_reference(path, self.getId(), profile, rate, state, serials[0])

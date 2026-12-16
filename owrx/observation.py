@@ -12,7 +12,6 @@ import math
 import shutil
 import logging
 from owrx.signal_stream import AF_MODES, DIGITAL_VOICE_IF_RATES, RecordingWriter, pack_frame, utc_now
-from owrx.gain_metadata import MeasuredIQBlock
 
 logger = logging.getLogger(__name__)
 
@@ -150,21 +149,17 @@ class CaptureJob:
             seq, index = 0, 0
             while not self.done.is_set() or not self.queue.empty():
                 try:
-                    block = self.queue.get(timeout=0.1)
+                    payload = self.queue.get(timeout=0.1)
                 except Empty:
                     continue
-                measured = isinstance(block, MeasuredIQBlock)
-                payload = block.payload if measured else block
                 if writer is not None:
                     if shutil.disk_usage(self.directory).free < self.reserve_bytes + len(payload):
                         raise OSError("Recording disk reserve reached")
-                    writer.write(block, index)
+                    writer.write(payload, index)
                 if analyzer is not None and self.send:
-                    for frame in analyzer.push(payload, block.spans if measured else ()):
+                    for frame in analyzer.push(payload):
                         self.send(frame)
                 if self.send and self.request.stream_samples:
-                    if measured:
-                        self.send(block.metadata())
                     self.send(pack_frame(descriptor, seq, index, payload))
                 index += len(payload) // descriptor.frame_bytes
                 seq += 1
@@ -186,8 +181,6 @@ class CaptureJob:
         if self.request.duration:
             limit = min(limit, max(1, int(self.request.duration * descriptor.sample_rate)))
         total = 0
-        epoch = None
-        measured_stream = None
         while not self.halt.is_set() and total < limit:
             data = self.adapter.read()
             if self.halt.is_set():
@@ -195,23 +188,10 @@ class CaptureJob:
             if not data:
                 self.stop("source_eof")
                 break
-            measured = isinstance(data, MeasuredIQBlock)
-            if measured_stream is not None and measured_stream != measured:
-                raise ValueError("Observation sample metadata contract changed")
-            measured_stream = measured
-            if measured:
-                if descriptor.kind != "iq" or data.sample_start != total:
-                    raise ValueError("Discontinuous measured IQ capture")
-                if epoch is not None and data.epoch != epoch:
-                    raise ValueError("Measured IQ hardware epoch changed")
-                epoch = data.epoch
-                data = data.prefix(min(data.count, limit-total))
-                count = data.count
-            else:
-                if len(data) % descriptor.frame_bytes:
-                    raise ValueError("Native buffer returned partial sample")
-                data = data[:(limit-total)*descriptor.frame_bytes]
-                count = len(data) // descriptor.frame_bytes
+            if len(data) % descriptor.frame_bytes:
+                raise ValueError("Native buffer returned partial sample")
+            data = data[:(limit-total)*descriptor.frame_bytes]
+            count = len(data) // descriptor.frame_bytes
             try:
                 self.queue.put_nowait(data)
             except Full:
@@ -249,8 +229,8 @@ class CaptureJob:
             if self.send:
                 try:
                     self.send({"type": "ended", **self.status()})
-                except (OSError, RuntimeError):
-                    logger.debug("Observation client already disconnected")
+                except (OSError, RuntimeError) as exc:
+                    logger.debug("Observation client already disconnected: %s", exc)
 
 
 class ObservationManager:

@@ -5,7 +5,7 @@ from owrx.form.input.validator import Range, RangeValidator
 from typing import List
 from owrx.property import PropertyLayer
 from owrx.source.gain_query import GainQuery
-from owrx.power_calibration import rsp1_gain_reduction, sdrplay_model, load_sdrplay_reference
+from owrx.hardware_gain import rsp1_gain_reduction
 import os
 import time
 import math
@@ -20,7 +20,6 @@ class SdrplaySource(SoapyConnectorSource):
         self.gainQuery = GainQuery()
         self.gainStatus = {}
         self.gainStatusTime = 0.
-        self.gainEpoch = 0
         super().__init__(id, props)
         self.deviceGainDefaults = props
         self.runtimeGains = PropertyLayer()
@@ -37,7 +36,6 @@ class SdrplaySource(SoapyConnectorSource):
         self.gainQuery = GainQuery()
         self.gainStatus = {}
         self.gainStatusTime = 0.
-        self.gainEpoch += 1
 
     def getRuntimeGainStatus(self, fresh=False):
         if not getattr(self, "advancedConnector", False):
@@ -52,7 +50,9 @@ class SdrplaySource(SoapyConnectorSource):
                 state = self.gainQuery.read(self.controlSocket)
             except (OSError, ValueError) as exc:
                 state = {"supported": False, "reason": str(exc)}
-            current = state.get("gains", {}).get("CURRENT", {}).get("value")
+            gains = state.get("gains") or {}
+            current_state = gains.get("CURRENT") or {}
+            current = current_state.get("value")
             if state.get("supported") and isinstance(current, (int, float)) and math.isfinite(current):
                 state["driver_current_gain_db"] = current
             if state.get("supported") and str(state.get("hardware", "")).upper() == "RSP1":
@@ -65,16 +65,6 @@ class SdrplaySource(SoapyConnectorSource):
             self.gainStatus = state
             self.gainStatusTime = time.monotonic()
             return state
-
-    def getRfPowerReference(self, profile, rate):
-        from owrx.config import Config
-        path = Config.get()["sdrplay_rf_reference_file"] or os.environ.get("OWRX_RF_REFERENCE_FILE", "")
-        if not path:
-            return None
-        state = self.getRuntimeGainStatus(fresh=True)
-        if sdrplay_model(state.get("hardware")) is None:
-            return None
-        return load_sdrplay_reference(path,self.getId(),profile,rate,state)
 
     def setRuntimeGain(self, name, value):
         # RFGR is a state index; IFGR is a named gain reduction in dB.
@@ -101,7 +91,6 @@ class SdrplaySource(SoapyConnectorSource):
             if sent:
                 self.sendControlMessage(command)
             self.gainStatusTime = 0.
-            self.gainEpoch += 1
             self._runtimeGainDispatch = name
             try:
                 self.runtimeGains[name] = value
@@ -115,7 +104,6 @@ class SdrplaySource(SoapyConnectorSource):
         # The explicit runtime request already dispatched its own command.
         changes = {k: v for k, v in changes.items() if k != getattr(self, "_runtimeGainDispatch", None)}
         if changes:
-            self.gainEpoch += 1
             self.gainStatusTime = 0.
             super().onPropertyChange(changes)
 

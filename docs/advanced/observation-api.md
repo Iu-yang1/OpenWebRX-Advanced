@@ -47,22 +47,13 @@ Server-connected physical devices can alternatively be configured in General Set
 Hidraw device opens additionally verify the actual Linux HID vendor/product identity against the configured values; a different device receiving the same numbered node is not bound to the old mapping.
 
 
-### Optional sample-aligned gain metadata
+### Relative measurement scope (2026-12-16)
 
-For a measured IQ adapter, a JSON event with type=gain_metadata precedes each
-OWS1 binary frame when stream_samples is enabled. It contains sample_start,
-sample_count, epoch, and spans (each sample_start, sample_count, gain_db,
-settled). All indices are relative to the observation's first sample. An empty
-spans array denotes unavailable gain, not zero gain. A stream epoch change
-terminates the capture. Existing byte-only adapters send no such event and
-the binary protocol remains version 1. Analysis-only sessions receive
-spectrum frames with optional corrected peak_rf_hz, psd_dbm_hz_estimate,
-rf_estimate_valid and rf_estimate_reason. An absolute reference is required
-for dBm; a gain event alone is insufficient. Raw recordings remain unmodified.
-Server and browser SigMF metadata retain the supplied RF reference and
-capture-relative gain intervals using the optional owrx extension version
-1.0.0. Adjacent equal gain/validity/epoch intervals are merged. Unavailable
-gain has no owrx:gain_db field and owrx:gain_settled=false. An interval
-with a gain value but settled=false is not eligible for RF compensation.
-Metadata covers only recorded samples, including the truncated final block.
-The extension describes reference provenance, not proof of calibration.
+The absolute RF reference experiment has been removed. Spectrum analysis
+reports normalized complex-sample dBFS/dBFS/Hz only; the legacy receiver
+S-meter and waterfall retain their original OpenWebRX scale and behavior.
+IQ/IF recordings retain standard SigMF metadata and unchanged sample bytes.
+No new gain_metadata events or RF reference fields are emitted. The OWS1
+binary framing and AF WAV contract are unchanged. Hardware gain controls
+and readback remain independent; changing gain naturally changes digital
+level. Existing recordings and external reference JSON files are not deleted.

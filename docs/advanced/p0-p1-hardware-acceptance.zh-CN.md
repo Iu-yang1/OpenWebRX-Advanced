@@ -1,39 +1,26 @@
-# P0/P1 跨硬件测量验收台账
+# P0/P1 验收台账（范围调整 2026-12-16）
 
-基线：4518e6f8dfc6df202e927ad9ecb3382b55da8342。
-本台账将自动化验收与真实硬件测量依据分离。无可信参考时继续接收并显示 dBFS；
-不需要用户增加人工测试。
+用户决定移除 SDRplay/Airspy 多设备绝对 RF 功率测量，保留 OpenWebRX 原有 S-meter、
+瀑布图数值及独立相对分析。原厂免校准、手工参考 JSON、逐采样绝对功率增益补偿、
+RF 专用 SigMF 扩展、绝对 S-meter 联动不再属于 P0/P1。不是将未实现功能改记通过。
+已有录制、外部 JSON 文件和旧发行版不删除。新版本忽略旧参考配置。
 
-| 项目 | 验收依据 | 状态 |
+## 已有证据
+
+| 优先级 | 项目 | 基线证据及状态 |
 | --- | --- | --- |
-| P0 SDRplay 固定参考匹配 | test_power_calibration | 基线回归通过 |
-| P0 Airspy R2/Mini 参考匹配、HF+ 回退 | test_airspy_reference | 基线回归通过 |
-| P0 频率响应与线性功率积分 | test_spectrum_measurement | 基线 PR 原生集成通过 |
-| P0 原厂绝对参考 | 各型号已验证的 IQ 标度及 RF 输入功率对应关系 | 未闭合 |
-| P1 增益跨度、FFT 前补偿、独立 VBW、回退恢复 | test_spectrum_measurement | 基线 PR 原生集成通过 |
-| P1 观测队列、协议及硬件 epoch | test_observation | 基线回归通过 |
-| P1 SigMF 元数据保存、浏览器关联、原始 IQ 不变 | test_observation / receiver-rendering | 新增，待 CI |
-| P1 实时观测任务至补偿频谱端到端回放 | test_spectrum_measurement | 新增，待 CI |
-| P1 SDRplay 原生事件到 IQ 样本关联 | API 3.x 驱动端及元数据传输验证 | 未闭合 |
-| P1 Airspy 原生实际增益和 HF+ 数字 AGC | 原厂接口或可复现实测证据 | 未闭合 |
-| P1 主接收机 S-meter/硬件控制 UI 联动 | 原生驱动数据、浏览器回归 | 未闭合 |
+| P0 | OpenWebRX 原始 S-meter/瀑布标度 | 保持原路径，不做 RF 换算；用户已确认瀑布/频谱流畅 |
+| P0 | 数字 FFT、ENBW、PSD、积分、VBW、标记 | 基线原生/浏览器通过；范围调整后复测 |
+| P0 | SDRplay Hardware AGC、RFGR/IFGR、原厂状态读取 | 原生模拟命令通过；RSP1 实机控制此前未确认 |
+| P0 | Airspy R2/Mini/HF+ 命名增益与 AGC | 基线 native-dsp / browser-webgl 通过；依驱动能力，未连接物理设备 |
+| P1 | DFN3/RNNoise、IF NB、Audio ANF、Digital AGC、SAM、AFC、DRM | 用户此前实机验收通过；保留回归 |
+| P1 | IQ/IF/PCM、标准 SigMF/WAV、后台录制 | 基线原生观测/120s TCP soak 通过；实机录制此前未确认 |
+| P1 | 多客户端稳定性 | 用户实机通过，基线原生 soak 通过；最新版本复测 |
+| P1 | 后台集中配置、外部控制 | 基线浏览器/原生 TCP 通过；后台自动启用实机未确认 |
+| P1 | Debian 构建 | 基线 49789413821 通过；范围调整后复测 |
+| P0/P1 | 差分质量门禁 | 基线 49789414117 / 49789423143 失败，新增测试 UI 未定义变量修复；最新 CI 决定最终结果 |
+| P0/P1 | 原厂绝对功率参考及增益补偿 | 移出范围，不计入完成率 |
 
-基线 CI：Receiver PR 49785219334（回归、差分质量、WebGL、原生集成、
-原生观测、DSP 对照、Decoder Soak 已通过；核对时 TCP Soak 仍在运行），
-Debian station test package 49785210902 通过。
-本轮新增测试尚未执行完成；以最新提交 GitHub Actions 为准。
-
-SigMF owrx 扩展为本项目定义的可选元数据约定，见 observation-api.md，
-不是已注册的官方 SigMF 扩展。不得将合成参考写入实际生产校准库。
-
-
-## 验收补丁 2
-
-2efd7f3 基线：两套 Receiver regression 的 regression、quality、native-dsp 通过，
-Chromium / WebGL 均在 integration/webgl-waterfall.cjs:270 的普通 IF 录制完成断言失败。
-根因：该浏览器初始化路径没有 gainEpoch，undefined !== null 被误判为已有增益元数据流。
-在 started 描述符接收时初始化记录状态，保留原始浏览器回归。
-新增 Airspy R2/Mini 与 HF+ 按驱动公布档位进行整组手动增益/AGC 控制，复用现有权限与
-私有 Connector 命名增益契约；不将控制档位或 HF+ 数字补偿视作真实逐采样 RF 增益。
-新增纯 Python、原生属性接线及 Chromium 用例，待最新 CI。
-原厂绝对参考、真实采样级增益关联以及主 S-meter 绝对参考仍未闭合。
+基线 cb53e38 两套 Receiver 的 regression、native-dsp、browser-webgl 均通过，
+quality 未通过。新提交的 CI 未完成前不宣称最终验收通过，不合并或发布。
+未覆盖的真实设备和解码信号不冒充实机通过。无需用户进行绝对功率校准。

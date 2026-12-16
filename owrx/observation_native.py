@@ -1,7 +1,6 @@
 """Independent receive-only native observation channel (no physical retune)."""
 from threading import Event, Lock
 import sys
-import logging
 from array import array
 from owrx.source import SdrSourceEventClient, SdrSourceState, SdrClientClass
 from owrx.signal_stream import SignalDescriptor, DIGITAL_VOICE_IF_RATES
@@ -127,7 +126,6 @@ class NativeObservation(SdrSourceEventClient):
         self.attached = False
         self.snapshot = None
         self.active = False
-        self.reference_epoch = None
 
     def getClientClass(self):
         return SdrClientClass.BACKGROUND
@@ -159,17 +157,6 @@ class NativeObservation(SdrSourceEventClient):
         self.snapshot = self.source_config()
         rate, center, _ = self.snapshot
         request = self.request
-        reference = None
-        if request.kind == "iq" and hasattr(self.source,"getRfPowerReference"):
-            epoch = self.source.gainEpoch
-            try:
-                reference = self.source.getRfPowerReference(self.snapshot[2],rate)
-            except (OSError,ValueError,KeyError,TypeError) as exc:
-                logging.getLogger(__name__).warning("RF reference unavailable: %s",exc)
-            if reference is not None and epoch == self.source.gainEpoch:
-                self.reference_epoch = epoch
-            else:
-                reference = None
         self.chain = build_channel(request, rate, center, self.source.getProps())
         with self.lock:
             if self.cancelled.is_set():
@@ -186,11 +173,10 @@ class NativeObservation(SdrSourceEventClient):
                                 rate if request.kind == "iq" else request.sample_rate,
                                 center if request.kind == "iq" else request.frequency,
                                 request.source_id, request.mode if request.kind == "af" else "",
-                                2 if request.kind == "af" and request.mode == "bcfm" else 1, reference)
+                                2 if request.kind == "af" and request.mode == "bcfm" else 1)
 
     def configuration_changed(self):
-        return (self.cancelled.is_set() or self.source_config() != self.snapshot or
-                (self.reference_epoch is not None and self.source.gainEpoch != self.reference_epoch))
+        return self.cancelled.is_set() or self.source_config() != self.snapshot
 
     def read(self):
         if self.configuration_changed():

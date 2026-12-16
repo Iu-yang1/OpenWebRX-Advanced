@@ -224,26 +224,3 @@ test('current PCM capture interleaves stereo and writes correct WAV header', () 
     assert.equal(result.channels,2);
     assert.equal(result.blockAlign,4);
 });
-
-
-test('measured IQ gain metadata validates intervals and merges only identical states', () => {
-    const context=load('htdocs/lib/Observation.js',{});
-    const observation=vm.runInContext('Observation',context);
-    const capture={samples:0,gainEpoch:null,gainAnnotations:[],pendingGain:null};
-    for (const start of [0,100]) {
-        capture.pendingGain={epoch:2,sample_start:start,sample_count:100,
-            spans:[{sample_start:start,sample_count:100,gain_db:30,settled:true}]};
-        observation.acceptGainMetadata(capture,100);
-        capture.samples+=100;
-    }
-    assert.equal(capture.gainAnnotations.length,1);
-    assert.equal(capture.gainAnnotations[0]['core:sample_count'],200);
-    capture.pendingGain={epoch:2,sample_start:200,sample_count:50,spans:[]};
-    observation.acceptGainMetadata(capture,50);
-    capture.samples+=50;
-    assert.equal(capture.gainAnnotations[1]['owrx:gain_settled'],false);
-    assert.equal(capture.gainAnnotations[1]['owrx:gain_db'],undefined);
-    assert.throws(()=>observation.acceptGainMetadata(capture,50),/Missing gain metadata/);
-    capture.pendingGain={epoch:3,sample_start:250,sample_count:50,spans:[]};
-    assert.throws(()=>observation.acceptGainMetadata(capture,50),/epoch/);
-});

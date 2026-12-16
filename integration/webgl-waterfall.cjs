@@ -132,6 +132,7 @@ const path = require('node:path');
         ]);
         assert.ok(controls.sent.some(x=>x.type==='connectionproperties'&&x.params.agc_profile==='slow'));
         const airspy=await page.evaluate(()=>{
+            const UI=window.UI;
             const sent=[];
             window.ws={readyState:WebSocket.OPEN,send:value=>sent.push(JSON.parse(value))};
             UI.configureHardwareGain({runtime_gain_supported:true,runtime_gain_family:"airspy",allow_hardware_gain_changes:true});
@@ -292,7 +293,8 @@ const path = require('node:path');
         assert.equal(observationUi.bytes,8);
         assert.equal(observationUi.metaEnabled,true);
         assert.match(observationUi.readout,/RBW 4.39 Hz/);
-        assert.match(observationUi.calibrated,/Power -49.0 dBm/);
+        assert.match(observationUi.calibrated,/Power -19.0 dBFS/);
+        assert.equal(observationUi.calibrated,observationUi.readout);
         assert.equal(observationUi.fallback,observationUi.readout);
         await page.evaluate(()=>{
             window.LS={save:()=>{}};

@@ -706,7 +706,6 @@ class TestNativeReceiver(unittest.TestCase):
         # Real property wiring and connector serialization; only hardware I/O is mocked.
         source = SdrplaySource.__new__(SdrplaySource)
         source.commandMapper = None
-        source.gainEpoch = 0
         source.modificationLock = threading.RLock()
         source.monitor = object()
         source.controlSocket = Mock()
@@ -750,7 +749,6 @@ class TestNativeReceiver(unittest.TestCase):
         source = AirspySource.__new__(AirspySource)
         source.commandMapper = None
         source.advancedConnector = True
-        source.gainEpoch = 0
         source.modificationLock = threading.RLock()
         source.monitor = object()
         source.controlSocket = Mock()
@@ -768,7 +766,6 @@ class TestNativeReceiver(unittest.TestCase):
         self.assertEqual(source.setRuntimeGain("rf_gain", {"LNA": 8, "MIX": 5, "VGA": 10}), "sent")
         source.controlSocket.sendall.assert_called_once_with(b"rf_gain:LNA=8,MIX=5,VGA=10\n")
         self.assertEqual(source.props["rf_gain"], "LNA=8,MIX=5,VGA=10")
-        self.assertEqual(source.gainEpoch, 1)
         source.setRuntimeGain("rf_gain", "auto")
         source.controlSocket.sendall.assert_called_with(b"rf_gain:auto\n")
         self.assertEqual(source.deviceGainDefaults["rf_gain"], "auto")

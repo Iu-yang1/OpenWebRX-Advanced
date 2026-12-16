@@ -5,8 +5,6 @@ PSD integrates to the window-weighted mean squared magnitude (Parseval).
 """
 import math
 import numpy as np
-from owrx.gain_metadata import GainSpan, slice_gain_spans, sample_aligned_reference_gain
-from owrx.power_calibration import frequency_correction
 
 
 def fft_window(size, name):
@@ -57,43 +55,6 @@ class SpectrumEstimator:
         power = np.abs(spectrum) ** 2
         return power * self.tone_scale, power * self.psd_scale
 
-    def estimate_gain_corrected(self, samples, first_sample, spans, reference_gain_db):
-        """Estimate at a common gain using verified, sample-associated gain spans.
-
-        Each GainSpan must belong to the same contiguous stream epoch and cover
-        exactly its intersection with this frame. Gain is actual gain in dB,
-        not attenuation or RFGR index. A transition/overload span is unusable.
-        The outputs are referenced to reference_gain_db, NOT absolute dBm;
-        a separately established RF full-scale reference is still required.
-        """
-        samples = np.asarray(samples)
-        if samples.shape != (self.size,) or not np.iscomplexobj(samples):
-            raise ValueError("Expected one complex IQ FFT frame")
-        if not np.all(np.isfinite(samples)) or not math.isfinite(reference_gain_db):
-            raise ValueError("Nonfinite IQ or reference gain")
-        if np.any(np.abs(samples.real) >= .999) or np.any(np.abs(samples.imag) >= .999):
-            raise ValueError("ADC clipping invalidates gain compensation")
-        if type(first_sample) is not int or first_sample < 0:
-            raise ValueError("Invalid extended sample index")
-        corrected = np.empty(self.size, dtype=np.complex128)
-        cursor = first_sample
-        end = first_sample + self.size
-        for span in spans:
-            if (type(span.first_sample) is not int or type(span.count) is not int
-                    or span.first_sample != cursor or span.count <= 0
-                    or cursor + span.count > end):
-                raise ValueError("Gain spans must cover the frame without gaps or overlaps")
-            if span.settled is not True or not math.isfinite(span.gain_db):
-                raise ValueError("Unverified gain, transition, or overload")
-            start = cursor - first_sample
-            cursor += span.count
-            # Voltage/amplitude scaling uses 20 log10, before window and FFT.
-            scale = 10.0 ** ((reference_gain_db - span.gain_db) / 20.0)
-            corrected[start:cursor-first_sample] = samples[start:cursor-first_sample] * scale
-        if cursor != end:
-            raise ValueError("Incomplete gain metadata")
-        return self.estimate(corrected)
-
     def channel_power(self, psd, low, high):
         psd = np.asarray(psd)
         if psd.shape != (self.size,) or low >= high:
@@ -132,17 +93,6 @@ class StreamingSpectrum:
     def __init__(self, descriptor, config):
         self.estimator = SpectrumEstimator(descriptor.sample_rate, config["fft_size"], config["window"])
         self.center = descriptor.frequency
-        self.rf_reference = descriptor.rf_reference
-        self.reference_gain_db = sample_aligned_reference_gain(self.rf_reference)
-        self.rf_bin_scale = None
-        if self.rf_reference is not None:
-            points = frequency_correction(self.rf_reference, self.center, descriptor.sample_rate)
-            if points is not None:
-                hz, corrections = np.asarray(points, dtype=np.float64).T
-                self.rf_bin_scale = 10**(np.interp(self.center+self.estimator.frequencies, hz, corrections)/10)
-        self.pending_gain_spans = []
-        self.rf_psd = None
-        self.rf_tone = None
         self.hop = max(self.estimator.size, round(descriptor.sample_rate / config["fps"]))
         self.frame_rate = descriptor.sample_rate / self.hop
         vbw = config["vbw_hz"]
@@ -167,9 +117,8 @@ class StreamingSpectrum:
         self.sample_index = 0
         self.tone = None
         self.psd = None
-        self.reference_clipped = False
 
-    def push(self, payload, gain_spans=()):
+    def push(self, payload):
         samples = np.frombuffer(payload, dtype="<c8")
         frames = []
         index = 0
@@ -182,15 +131,12 @@ class StreamingSpectrum:
                 continue
             count = min(self.estimator.size-self.filled, len(samples)-index)
             self.pending[self.filled:self.filled+count] = samples[index:index+count]
-            if self.reference_gain_db is not None and gain_spans:
-                self.pending_gain_spans.extend(slice_gain_spans(gain_spans, self.sample_index, count))
             self.filled += count
             index += count
             self.sample_index += count
             if self.filled == self.estimator.size:
                 frames.append(self._frame())
                 self.filled = 0
-                self.pending_gain_spans.clear()
                 self.skip = self.hop-self.estimator.size
         return frames
 
@@ -215,45 +161,4 @@ class StreamingSpectrum:
                   "reference": "normalized_complex_sample_power_not_rf_calibrated"}
         if self.include_bins:
             result["psd_dbfs_hz"] = db(self.psd).tolist()
-        if self.rf_reference is not None:
-            result["rf_reference"] = self.rf_reference
-            if self.reference_gain_db is not None:
-                # Independent absolute-domain VBW; never mix an unsettled
-                # frame or uncorrected samples into the calibrated history.
-                try:
-                    rf_tone, rf_psd = est.estimate_gain_corrected(
-                        self.pending, self.sample_index-est.size,
-                        self.pending_gain_spans, self.reference_gain_db)
-                except (ValueError, OverflowError) as exc:
-                    self.rf_psd = self.rf_tone = None
-                    result["rf_estimate_valid"] = False
-                    result["rf_estimate_reason"] = str(exc)
-                else:
-                    if self.rf_psd is None:
-                        self.rf_psd, self.rf_tone = rf_psd, rf_tone
-                    else:
-                        self.rf_psd += self.alpha*(rf_psd-self.rf_psd)
-                        self.rf_tone += self.alpha*(rf_tone-self.rf_tone)
-                    self._absolute_result(result, self.rf_tone, self.rf_psd)
-            else:
-                self.reference_clipped |= bool(np.any(np.abs(self.pending.real)>=.999) or np.any(np.abs(self.pending.imag)>=.999))
-                result["rf_estimate_valid"] = not self.reference_clipped
-                if not self.reference_clipped:
-                    self._absolute_result(result, self.tone, self.psd)
-                else:
-                    result["rf_estimate_reason"] = "ADC clipping"
         return result
-
-    def _absolute_result(self, result, tone, psd):
-        offset = self.rf_reference["offset_db"]
-        if self.rf_bin_scale is not None:
-            tone = tone*self.rf_bin_scale
-            psd = psd*self.rf_bin_scale
-        i = int(np.argmax(tone))
-        result["rf_estimate_valid"] = True
-        result["peak_rf_hz"] = self.center + float(self.estimator.frequencies[i])
-        result["peak_dbm_estimate"] = float(db(tone[i])) + offset
-        result["channel_power_dbm_estimate"] = float(db(np.sum(psd*self.channel_weights))) + offset
-        result["median_psd_dbm_hz_estimate"] = float(db(np.median(psd))) + offset
-        if self.include_bins:
-            result["psd_dbm_hz_estimate"] = (db(psd) + offset).tolist()
