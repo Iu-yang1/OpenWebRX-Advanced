@@ -37,7 +37,12 @@ quilt refresh
 cp debian/patches/openwebrx-file-drain.patch "$out/"
 g++ -std=c++17 -pthread -I src-core "$root/ci/native-decoders/satdump_stream_test.cpp" $(pkg-config --cflags --libs volk) -o /tmp/satdump-stream-test
 timeout 15 /tmp/satdump-stream-test
-dch --newversion "$version+owrx3" --distribution resolute "Drain finite APT/PSK file graphs without discarding buffered samples."
+quilt new openwebrx-meteor-legacy-resync.patch
+quilt add plugins/meteor_support/meteor/module_meteor_lrpt_decoder.cpp
+python3 "$root/ci/native-decoders/satdump_meteor_legacy.py" "$PWD"
+quilt refresh
+cp debian/patches/openwebrx-meteor-legacy-resync.patch "$out/"
+dch --newversion "$version+owrx4" --distribution resolute "Recover legacy LRPT after rejected synchronization candidates and reject partial frames."
 dpkg-buildpackage -b -us -uc -j2
 cd "$work"
 cp satdump_*_amd64.deb satdump-data_*_all.deb "$out/"

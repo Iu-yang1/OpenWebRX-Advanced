@@ -90,7 +90,7 @@ jobs:
           python3 - <<'PY'
           import json, pathlib, subprocess
           root = pathlib.Path('native-dist')
-          expected = '1.2.2+gb79af48-2+owrx3'
+          expected = '1.2.2+gb79af48-2+owrx4'
           names = {}
           for path in root.glob('*.deb'):
               name, version = (subprocess.check_output(['dpkg-deb','-f',str(path),field],text=True).strip() for field in ('Package','Version'))
@@ -186,6 +186,6 @@ jobs:
           test "$(dpkg-query -W -f='${Version}' openwebrx)" = '1.2.133+advanced.v1.0.0'
           test "$(dpkg-query -W -f='${Version}' libcsdr0)" = '0.18.45+advanced.resolute3'
           test "$(dpkg-query -W -f='${Version}' python3-csdr)" = '0.18.45+advanced.resolute4'
-          test "$(dpkg-query -W -f='${Version}' satdump)" = '1.2.2+gb79af48-2+owrx3'
+          test "$(dpkg-query -W -f='${Version}' satdump)" = '1.2.2+gb79af48-2+owrx4'
           test "$(dpkg-query -W -f='${Version}' openwebrx-deepfilternet)" = '0.5.6+advanced.resolute1'
           /usr/bin/python3 -c 'import numpy as np; from csdr.module.deepfilter_nr import DeepFilterNR; nr=DeepFilterNR(12000); nr.process(np.full(1200,.01,np.float32),1); assert nr.active and nr.frames == 10, nr.error'

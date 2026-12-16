@@ -70,7 +70,7 @@ test -z "$(dpkg --audit)"
 # Reproduce the station's exact file-ownership failure with a minimal synthetic
 # monolithic DEB, not a claim of testing the actual 2.0 Alpha binary.
 satdump_candidate_version=$(dpkg-query -W -f='${Version}' satdump)
-if [[ $satdump_candidate_version == *+owrx2 || $satdump_candidate_version == *+owrx3 ]]; then
+if [[ $satdump_candidate_version == *+owrx2 || $satdump_candidate_version == *+owrx3 || $satdump_candidate_version == *+owrx4 ]]; then
     header=usr/include/satdump/common/audio/audio_sink.h
     dpkg-deb -x "$new"/packages/satdump-data_*.deb "$work/data-payload"
     test -f "$work/data-payload/$header"

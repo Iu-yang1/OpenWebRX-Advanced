@@ -111,3 +111,7 @@
 ### v1.1 候选分支：SatDump 离线 EOF 修复
 
 旧包 `owrx2` 的失败日志显示 APT IQ 恢复 5/6 行，Meteor legacy 恢复 1626/1628 CADU（ASM 错误为 0）。固定源码 b79af48 的文件读取与 APT/PSK 解调结束条件存在 EOF 先于异步缓冲排空的问题。候选 `owrx3` 新增显式 graceful EOF、CF32 实际读取长度、APT 音频 feeder 的实际样本数及末级输出排空判定；实时匿名管道逻辑保留原有修复，不以静默等待时长作为离线结束条件。原 CADU 下限保持 1628，APT IQ 和音频行数下限分别仍为 6、1525；只有实际录音时长允许且三幅图像高度一致时才允许更多恢复行。新增 C++ 流契约测试，候选包仍需完整卫星录音和实时管道专项 CI 验证。历史包迁移支持原 owrx2 与候选 owrx3，不修改旧版本的发行文件。
+
+### Legacy LRPT intermittent replay follow-up
+
+Run 49740404971 recovered 1626 CADUs with all three expected image dimensions and zero ASM errors, versus 1628 and identical CADU hash in runs 49731969554, 49740083474 and 49740697172 using owrx3. This does not prove an EOF race or a particular CPU kernel caused the discrepancy. Candidate owrx4 addresses two inspected defects in the legacy file decoder: short reads could reuse stale symbols, and a Reed-Solomon-rejected marker consumed a full frame-sized interval before searching again. Offline recovery resumes one QPSK symbol after the rejected candidate, with RS acceptance unchanged; live and M2-x paths are unchanged. Replay now records CPU/package/NumPy/SciPy metadata, input IQ hash, soft-symbol hashes and VCDU sequence counters and repeats the same prepared IQ; both outputs must agree and the original 1628-frame floor remains. This correction requires a new real-recording CI result before claiming closure.

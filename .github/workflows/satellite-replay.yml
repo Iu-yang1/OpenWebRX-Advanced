@@ -10,6 +10,7 @@ on:
       - 'ci/native-decoders/satdump_cli.py'
       - 'ci/native-decoders/satdump_pipe.py'
       - 'ci/native-decoders/satdump_drain.py'
+      - 'ci/native-decoders/satdump_meteor_legacy.py'
       - 'ci/native-decoders/satdump_stream_test.cpp'
       - 'csdr/satdump.py'
       - 'csdr/module/satellite.py'

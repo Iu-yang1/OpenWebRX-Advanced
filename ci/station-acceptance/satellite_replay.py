@@ -1,5 +1,8 @@
 """Replay public weather-satellite captures with the packaged SatDump CLI."""
 import hashlib
+import os
+import platform
+import scipy
 import json
 from pathlib import Path
 import subprocess
@@ -29,6 +32,18 @@ SHA256 = {
     "apt-audio": "959d345850c3b573611ad9cfd4750a0cbdb3b0e26bf80fb924326ba412afc6bc",
     "meteor-legacy": "527682376b52f54cbb7fc120842a5c1e9d700863e0bd7eae610dc72f057bc211",
 }
+
+
+def digest(path):
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream,'sha256').hexdigest()
+
+
+def runtime_metadata():
+    cpu = Path('/proc/cpuinfo').read_text(errors='replace').split('\n\n')[0]
+    return {'platform':platform.platform(),'numpy':np.__version__,'scipy':scipy.__version__,
+            'cpu':cpu,'volk_generic':os.environ.get('VOLK_GENERIC'),
+            'packages':subprocess.check_output(['dpkg-query','-W','satdump','satdump-data','libvolk3.3'],text=True)}
 
 
 def download(url, path):
@@ -187,6 +202,8 @@ def decode(root, mode, info):
         with target.open("ab") as stream:
             stream.write(bytes(guard_samples*8))
         info["iq"]["zero_postroll_samples"] = guard_samples
+        info["iq"]["sha256"] = digest(target)
+        info["runtime"] = runtime_metadata()
         args=["satdump","meteor_m2_lrpt","baseband",str(target),str(output),"--samplerate","150000",
               "--baseband_format","cf32","--dc_block","--disable_multi_modules"]
     if info["fixture"]["sha256"] != SHA256[mode]:
@@ -222,6 +239,10 @@ def decode(root, mode, info):
             raise AssertionError(f"Expected one Meteor CADU file, got {cadus}")
         data = cadus[0].read_bytes()
         info["cadu_sha256"] = hashlib.sha256(data).hexdigest()
+        soft = sorted(output.rglob("*.soft"))
+        info["soft_symbols"] = [{"bytes":p.stat().st_size,"sha256":digest(p)} for p in soft]
+        # Record VCID and 24-bit VCDU sequence counters for failure comparison.
+        info["vcdu_sequence"] = [[data[i+5]&63,int.from_bytes(data[i+6:i+9],"big")] for i in range(0,len(data)-1023,1024)]
         info["cadu_frames"] = len(data)//1024
         info["cadu_asm_errors"] = sum(data[i:i+4] != bytes.fromhex("1acffc1d")
                                       for i in range(0,len(data),1024))
@@ -229,6 +250,23 @@ def decode(root, mode, info):
         raise AssertionError("SatDump timed out; recovered product inventory retained in report")
     if info["exit_code"]:
         raise AssertionError(f"SatDump exited {info['exit_code']}; recovered products retained in report")
+    if mode == "meteor-legacy":
+        # Repeat with the same prepared IQ and packaged executable. Both runs
+        # must pass independently and agree; never select the better result.
+        repeat_output = root/"repeat-output"
+        repeat_output.mkdir()
+        repeat_args = list(args)
+        repeat_args[4] = str(repeat_output)
+        repeat_log = root/"repeat-satdump.log"
+        with repeat_log.open("w") as f:
+            repeat = subprocess.run(repeat_args,cwd=root,stdout=f,stderr=subprocess.STDOUT,timeout=480,check=False)
+        repeated = sorted(repeat_output.rglob("*.cadu"))
+        repeated_soft = sorted(repeat_output.rglob("*.soft"))
+        info["repeat"] = {"exit_code":repeat.returncode,"cadu":[{"bytes":p.stat().st_size,"sha256":digest(p)} for p in repeated],
+                          "soft_symbols":[{"bytes":p.stat().st_size,"sha256":digest(p)} for p in repeated_soft]}
+        if (repeat.returncode or len(repeated)!=1 or digest(repeated[0])!=info["cadu_sha256"] or
+                info["repeat"]["soft_symbols"]!=info["soft_symbols"]):
+            raise AssertionError("Meteor repeated replay differed; IQ, soft-symbol and CADU hashes retained")
     verify_products(mode, info)
     info["boundary"]="Offline raw signal and image decoding; georeferencing and current Meteor M2-x/live pipe excluded"
     if mode == "apt-iq":
