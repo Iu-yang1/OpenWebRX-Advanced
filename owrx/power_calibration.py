@@ -146,8 +146,9 @@ def load_sdrplay_reference(path, source, profile, rate, state):
     if not path or model is None or state.get("supported") is not True or state.get("agc") is not False:
         return None
     gain,frequency = state.get("driver_current_gain_db"),state.get("frequency")
-    if not all(type(v) in (int,float) and math.isfinite(v) for v in (gain,frequency)):
+    if type(frequency) not in (int,float) or not math.isfinite(frequency):
         return None
+    current_gain_available = type(gain) in (int,float) and math.isfinite(gain)
     if state.get("sample_rate_hz") != rate:
         return None
     if any(state.get(k) is None for k in FRONTEND_FIELDS):
@@ -176,16 +177,36 @@ def load_sdrplay_reference(path, source, profile, rate, state):
         # The whole IQ passband must be covered, not merely its center.
         if not lo <= frequency-rate/2 <= frequency+rate/2 <= hi:
             continue
-        scale,ref_gain = record["full_scale_reference_dbm"],record["reference_gain_db"]
+        scale = record["full_scale_reference_dbm"]
         external,uncertainty = record.get("external_gain_db",0),record["uncertainty_db"]
         provenance = record["provenance"]
-        if not all(type(v) in (int,float) and math.isfinite(v) for v in (scale,ref_gain,external,uncertainty)) or uncertainty<0:
+        if not all(type(v) in (int,float) and math.isfinite(v) for v in (scale,external,uncertainty)) or uncertainty<0:
             raise ValueError("Invalid RF reference values")
+        if "fixed_gain_state" in record:
+            # Direct reference at a documented hardware gain state also works
+            # with stock drivers that do not expose CURRENT. No gain extrapolation.
+            fixed = record["fixed_gain_state"]
+            gains = state.get("gains",{})
+            if not isinstance(fixed,dict) or set(fixed)!={"RFGR","IFGR"}:
+                raise ValueError("Fixed RF reference requires RFGR and IFGR")
+            if any(type(v) not in (int,float) or not math.isfinite(v) for v in fixed.values()):
+                raise ValueError("Invalid fixed gain reference")
+            if any(gains.get(k,{}).get("value")!=v for k,v in fixed.items()):
+                continue
+            offset = scale-external
+            method = "supplied_reference_exact_gain_state"
+        else:
+            if not current_gain_available:
+                continue
+            ref_gain = record["reference_gain_db"]
+            if type(ref_gain) not in (int,float) or not math.isfinite(ref_gain):
+                raise ValueError("Invalid reference gain")
+            offset = input_referred_dbm(0,scale,ref_gain,gain,external)
+            method = "supplied_reference_fixed_gain_estimate"
         if not isinstance(provenance,str) or not provenance.strip():
             raise ValueError("RF reference provenance is required")
-        matches.append({"method":"supplied_reference_fixed_gain_estimate",
-                        "hardware":model,"offset_db":input_referred_dbm(0,scale,ref_gain,gain,external),
-                        "gain_db":gain,"uncertainty_db":uncertainty,"provenance":provenance,
-                        "frequency_hz":frequency})
+        matches.append({"method":method,"hardware":model,"offset_db":offset,
+                        "gain_db":gain if current_gain_available else None,
+                        "uncertainty_db":uncertainty,"provenance":provenance,"frequency_hz":frequency})
     # Ambiguous overlapping reference records are not silently selected.
     return matches[0] if len(matches)==1 else None

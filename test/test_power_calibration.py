@@ -78,3 +78,25 @@ class CalibrationTest(unittest.TestCase):
                     self.assertIsNone(load_sdrplay_reference(path,"rsp","hf",2000000,{**current,**change}))
                 path.write_text(json.dumps([record,record]),encoding="utf-8")
                 self.assertIsNone(load_sdrplay_reference(path,"rsp","hf",2000000,current))
+
+
+    def test_stock_driver_exact_gain_reference(self):
+        from owrx.power_calibration import load_sdrplay_reference
+        state = {"supported":True,"hardware":"RSPdx-R2","agc":False,"frequency":14074000,
+                 "sample_rate_hz":2000000,"antenna":"Antenna A","channel":0,"bandwidth_hz":1536000,
+                 "frontend_settings":{"hdr_ctrl":"false"},"gains":{"RFGR":{"value":3},"IFGR":{"value":40}}}
+        record = {"hardware":"RSPdx-R2","source_id":"rsp","profile_id":"hf","sample_rate":2000000,
+                  "frequency_min_hz":12000000,"frequency_max_hz":16000000,"full_scale_reference_dbm":-25,
+                  "fixed_gain_state":{"RFGR":3,"IFGR":40},"external_gain_db":2,"uncertainty_db":1,
+                  "normalization":"connector_cf32_complex_magnitude","provenance":"synthetic fixture",
+                  "frontend":{"antenna":"Antenna A","channel":0,"bandwidth_hz":1536000,"settings":{"hdr_ctrl":"false"}}}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)/"reference.json"
+            path.write_text(json.dumps([record]),encoding="utf-8")
+            ref = load_sdrplay_reference(path,"rsp","hf",2000000,state)
+            self.assertEqual(ref["offset_db"],-27)
+            self.assertEqual(ref["method"],"supplied_reference_exact_gain_state")
+            self.assertIsNone(ref["gain_db"])
+            self.assertIsNone(load_sdrplay_reference(path,"rsp","hf",2000000,{**state,"gains":{"RFGR":{"value":4},"IFGR":{"value":40}}}))
+            self.assertIsNone(load_sdrplay_reference(path,"rsp","hf",2000000,{**state,"agc":True}))
+            self.assertIsNone(load_sdrplay_reference(path,"rsp","hf",2000000,{**state,"frontend_settings":{"hdr_ctrl":None}}))

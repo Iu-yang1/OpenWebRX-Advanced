@@ -1,5 +1,7 @@
 """Linux station-host serial and hidraw inputs using the existing action relay."""
 import json
+import fcntl
+import struct
 import logging
 import os
 import re
@@ -88,6 +90,13 @@ def open_device(spec):
             attrs[6][termios.VMIN] = 0
             attrs[6][termios.VTIME] = 0
             termios.tcsetattr(fd,termios.TCSANOW,attrs)
+        else:
+            # Linux HIDIOCGRAWINFO: u32 bustype, u16 vendor, u16 product.
+            # Reject a different device if /dev/hidrawN was renumbered.
+            identity = fcntl.ioctl(fd,0x80084803,bytes(8))
+            _,vendor,product = struct.unpack("=IHH",identity)
+            if (vendor,product)!=(spec["vendor_id"],spec["product_id"]):
+                raise ValueError("HID device identity does not match configuration")
         return fd
     except Exception:
         os.close(fd)
