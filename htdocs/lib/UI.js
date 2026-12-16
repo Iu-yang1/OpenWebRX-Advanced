@@ -54,6 +54,7 @@ UI.loadSettings = function() {
 
     this.loadInterference();
     this.loadEnhancements();
+    this.initDspFunctions();
 
     // Toggle UI sections
     for (section in this.sections) {
@@ -352,6 +353,7 @@ UI.toggleNR = function(on) {
 
 // Send changed noise reduction parameters to the server.
 UI.updateNR = function() {
+    if (this.dspFunctionsInitialized) this.describeDspFunction("legacy_nr");
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
     ws.send(JSON.stringify({
         'type': 'connectionproperties',
@@ -920,6 +922,200 @@ UI.resetEnhancement = function(group) {
     this.populateEnhancement(group, this.enhancementDefaults[group]);
     this.applyEnhancement(group);
 };
+
+/* Independent preset scopes: retain the current protocol's complete object
+ * contracts, but replace only the fields owned by the selected function. */
+UI.dspFunctions = {
+    channel_nb: {"group":"interference","fields":{"nb":"openwebrx-nb","threshold_db":"openwebrx-nb-threshold"},"recipes":{"off":["Off",false,20],"light":["Light",true,24],"normal":["Moderate",true,20],"strong":["Strong",true,16]}},
+    wide_nb: {"group":"if","fields":{"wide_nb":"dsp-if-wide_nb","nb_threshold":"dsp-if-nb_threshold"},"recipes":{"off":["Off",false,20],"light":["Light",true,24],"normal":["Moderate",true,20],"strong":["Strong",true,16]}},
+    dc: {"group":"if","fields":{"dc":"dsp-if-dc"},"recipes":{"off":["Off",false],"on":["Remove DC spike",true]}},
+    iq: {"group":"if","fields":{"iq_auto":"dsp-if-iq_auto","iq_gain_db":"dsp-if-iq_gain_db","iq_phase_deg":"dsp-if-iq_phase_deg"},"recipes":{"off":["Off / uncorrected",false,0,0],"manual":["Manual calibration",false,null,null],"auto":["Automatic (circular noise)",true,0,0]}},
+    if_notch: {"group":"if","fields":{"notch":"dsp-if-notch","notch_hz":"dsp-if-notch_hz","notch_width":"dsp-if-notch_width"},"recipes":{"off":["Off",false,null,100],"narrow":["Narrow · 50 Hz",true,null,50],"normal":["Standard · 100 Hz",true,null,100],"wide":["Wide · 250 Hz",true,null,250]}},
+    sam: {"group":"sam","fields":{"enabled":"dsp-sam-enabled","bandwidth_hz":"dsp-sam-bandwidth_hz"},"recipes":{"off":["Native AFC",false,100],"slow":["Slow · 40 Hz",true,40],"normal":["Normal · 100 Hz",true,100],"fast":["Fast · 200 Hz",true,200]}},
+    legacy_nr: {"group":"nr","fields":{"nr_enabled":"openwebrx-nr-enabled","nr_threshold":"openwebrx-panel-nr"},"recipes":{"off":["Off",false,0],"standard":["Standard · 0 dB",true,0]}},
+    nr: {"group":"audio","fields":{"nr":"dsp-audio-nr","strength":"dsp-audio-strength"},"recipes":{"off":["Off","off",0.6],"spectral_light":["Spectral · light","spectral",0.35],"spectral_normal":["Spectral · moderate","spectral",0.6],"spectral_strong":["Spectral · strong","spectral",0.85],"adaptive_light":["Adaptive NLMS · light","adaptive",0.35],"adaptive_normal":["Adaptive NLMS · moderate","adaptive",0.6],"adaptive_strong":["Adaptive NLMS · strong","adaptive",0.85],"rnnoise_light":["RNNoise · light","rnnoise",0.4],"rnnoise":["RNNoise · moderate","rnnoise",0.7],"rnnoise_strong":["RNNoise · strong","rnnoise",0.9],"dfn_light":["DeepFilterNet3 · light","deepfilternet",0.4],"dfn":["DeepFilterNet3 · moderate","deepfilternet",0.75],"dfn_strong":["DeepFilterNet3 · strong","deepfilternet",0.95]}},
+    notch: {"group":"interference","fields":{"auto":"openwebrx-anf","frequencies":"openwebrx-notch-frequencies","width":"openwebrx-notch-width"},"recipes":{"off":["Off",false,[],50],"auto_narrow":["Auto · 25 Hz",true,[],25],"auto_normal":["Auto · 50 Hz",true,[],50],"auto_wide":["Auto · 100 Hz",true,[],100],"manual_narrow":["Manual · 25 Hz",false,null,25],"manual_normal":["Manual · 50 Hz",false,null,50],"manual_wide":["Manual · 100 Hz",false,null,100]}},
+    anf: {"group":"audio","fields":{"adaptive_anf":"dsp-audio-adaptive_anf","anf_strength":"dsp-audio-anf_strength"},"recipes":{"off":["Off",false,0.8],"light":["Light",true,0.35],"normal":["Moderate",true,0.6],"strong":["Strong",true,0.85]}},
+    filter: {"group":"audio","fields":{"highpass":"dsp-audio-highpass","lowpass":"dsp-audio-lowpass"},"recipes":{"off":["Off / original",0,0],"speech_wide":["Wide speech · 200–3500 Hz",200,3500],"speech":["Speech · 250–3000 Hz",250,3000],"speech_narrow":["Narrow speech · 300–2400 Hz",300,2400],"rumble":["Rumble cut · 200 Hz HP",200,0],"hiss":["Hiss cut · 3000 Hz LP",0,3000]}},
+    apf: {"group":"audio","fields":{"apf":"dsp-audio-apf","apf_width":"dsp-audio-apf_width"},"recipes":{"off":["Off",0,100],"wide":["CW · 250 Hz width",600,250],"normal":["CW · 100 Hz width",600,100],"narrow":["CW · 50 Hz width",600,50]}},
+    eq: {"group":"audio","fields":{"eq_low":"dsp-audio-eq_low","eq_mid":"dsp-audio-eq_mid","eq_high":"dsp-audio-eq_high"},"recipes":{"flat":["Flat / off",0,0,0],"clarity":["Speech clarity",-3,2,3],"dx":["DX / weak speech",-5,4,2],"warm":["Warm voice",3,1,-3],"hiss":["Hiss reduction",0,2,-6],"broadcast":["Broadcast listening",2,-1,2],"bright":["Bright / presence",-2,1,4],"focus":["Midrange focus",-5,3,-5]}},
+    leveler: {"group":"audio","fields":{"leveler":"dsp-audio-leveler","target_db":"dsp-audio-target_db","attack_ms":"dsp-audio-attack_ms","release_ms":"dsp-audio-release_ms","hang_ms":"dsp-audio-hang_ms","max_gain_db":"dsp-audio-max_gain_db"},"recipes":{"off":["Off",false,-18,10,500,100,24],"gentle":["Gentle leveling",true,-20,30,1200,200,12],"normal":["Normal speech",true,-18,10,500,100,24],"fast":["Fast response",true,-18,5,250,50,18],"slow":["Slow / stable",true,-20,40,2000,250,18]}}
+};
+UI.dspFunctionDefaults = function(group) {
+    if (group === "interference") return {nb:false,threshold_db:20,auto:false,frequencies:[],width:50};
+    if (group === "nr") return {nr_enabled:false,nr_threshold:0};
+    return this.enhancementDefaults[group];
+};
+UI.dspFunctionStorage = function(key) {
+    if (!LS.has(key)) return null;
+    try { return JSON.parse(LS.loadStr(key)); }
+    catch (error) { console.warn("Invalid DSP preference",key,error.message); return null; }
+};
+UI.dspFunctionGroup = function(group) {
+    const defaults = this.dspFunctionDefaults(group);
+    if (group === "nr") return {nr_enabled:this.nrEnabled,nr_threshold:this.nrThreshold};
+    const saved = this.dspFunctionStorage(group === "interference" ? group : "dsp_" + group);
+    return Object.fromEntries(Object.entries(defaults).map(([key,value]) => [key,saved?.[key] ?? value]));
+};
+UI.dspFunctionElement = function(id,suffix="") {
+    return document.getElementById("dsp-function-" + id + suffix);
+};
+UI.dspFunctionCurrent = function(id) {
+    const spec = this.dspFunctions[id];
+    const config = this.dspFunctionGroup(spec.group);
+    return Object.keys(spec.fields).map(key => config[key]);
+};
+UI.readDspFunction = function(id) {
+    const spec = this.dspFunctions[id];
+    const defaults = this.dspFunctionDefaults(spec.group);
+    const values = [];
+    for (const [key,fieldId] of Object.entries(spec.fields)) {
+        const field = document.getElementById(fieldId);
+        if (!field.checkValidity()) return null;
+        let value = field.value;
+        if (Array.isArray(defaults[key])) {
+            value = value.trim() ? value.split(",").map(part => Number(part.trim())) : [];
+            if (value.length > 8 || value.some(f => !Number.isFinite(f) || f < 20 || f > 24000)) return null;
+        } else if (typeof defaults[key] === "boolean") value = field.checked;
+        else if (typeof defaults[key] === "number") {
+            if (value === "" || !Number.isFinite(Number(value))) return null;
+            value = Number(value);
+        }
+        values.push(value);
+    }
+    if (id === "filter" && values[1] && values[0] >= values[1]) return null;
+    return values;
+};
+UI.populateDspFunction = function(id,values) {
+    Object.values(this.dspFunctions[id].fields).forEach((fieldId,i) => {
+        const field = document.getElementById(fieldId);
+        const value = values[i];
+        if (typeof value === "boolean") field.checked = value;
+        else field.value = Array.isArray(value) ? value.join(", ") : value;
+    });
+    if (id === "legacy_nr") {
+        document.getElementById("openwebrx-panel-nr").disabled = !values[0];
+        document.getElementById("openwebrx-nr-value").textContent = values[1] + " dB";
+    }
+};
+UI.savedDspFunction = function(id) {
+    const saved = this.dspFunctionStorage("dsp_function_user_" + id);
+    return Array.isArray(saved) && saved.length === Object.keys(this.dspFunctions[id].fields).length ? saved : null;
+};
+UI.dspFunctionRecipe = function(id,preset,context=this.dspFunctionCurrent(id)) {
+    if (preset === "current") return this.dspFunctionCurrent(id);
+    if (preset === "user") return this.savedDspFunction(id);
+    const recipe = this.dspFunctions[id].recipes[preset];
+    return recipe ? recipe.slice(1).map((value,i) => value === null ? context[i] : value) : null;
+};
+UI.describeDspFunction = function(id) {
+    const select = this.dspFunctionElement(id);
+    if (!select) return;
+    const active = this.dspFunctionCurrent(id);
+    const draft = this.readDspFunction(id);
+    const recipe = this.dspFunctionRecipe(id,select.value,active);
+    const equal = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+    const status = this.dspFunctionElement(id,"-status");
+    status.textContent = !draft ? "Check parameters" :
+        !equal(draft,active) ? "Edited — Apply to use" :
+        !equal(active,recipe) ? "Applied · modified from preset" : "";
+};
+UI.initDspFunctions = function() {
+    this.dspFunctionsInitialized = false;
+    const equal = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+    for (const [id,spec] of Object.entries(this.dspFunctions)) {
+        const select = this.dspFunctionElement(id);
+        if (!select) continue;
+        const option = (label,value) => {
+            const node = document.createElement("option");
+            node.value = value;
+            node.textContent = label;
+            return node;
+        };
+        const current = this.dspFunctionCurrent(id);
+        const saved = this.savedDspFunction(id);
+        this.populateDspFunction(id,current);
+        select.replaceChildren(option("Current / custom","current"),
+            ...Object.entries(spec.recipes).map(([key,recipe]) => option(recipe[0],key)),
+            option("My saved preset","user"));
+        select.options[select.options.length-1].disabled = !saved;
+        const key = "dsp_function_active_" + id;
+        const stored = LS.has(key) ? LS.loadStr(key) : "";
+        const match = Object.keys(spec.recipes).find(name => equal(current,this.dspFunctionRecipe(id,name,current)));
+        select.value = (Object.hasOwn(spec.recipes,stored) || stored === "current" || (stored === "user" && saved)) ?
+            stored : (match || (equal(saved,current) ? "user" : "current"));
+        const details = this.dspFunctionElement(id,"-parameters");
+        details.oninput = details.onchange = () => {
+            if (id === "legacy_nr") {
+                const on = document.getElementById("openwebrx-nr-enabled").checked;
+                const slider = document.getElementById("openwebrx-panel-nr");
+                slider.disabled = !on;
+                document.getElementById("openwebrx-nr-value").textContent = slider.value + " dB";
+            }
+            this.describeDspFunction(id);
+        };
+        this.describeDspFunction(id);
+    }
+    this.dspFunctionsInitialized = Boolean(this.dspFunctionElement("legacy_nr"));
+};
+UI.commitDspFunction = function(id,values) {
+    const spec = this.dspFunctions[id];
+    const group = spec.group;
+    const config = this.dspFunctionGroup(group);
+    Object.keys(spec.fields).forEach((key,i) => { config[key] = values[i]; });
+    let params;
+    if (group === "nr") {
+        this.nrEnabled = config.nr_enabled;
+        this.nrThreshold = config.nr_threshold;
+        LS.save("nr_enabled",this.nrEnabled);
+        LS.save("nr_threshold",this.nrThreshold);
+        params = config;
+    } else {
+        LS.save(group === "interference" ? group : "dsp_" + group,JSON.stringify(config));
+        const wire = {interference:"interference",if:"if_enhancement",audio:"audio_enhancement",sam:"sam_tracking"};
+        params = {[wire[group]]:config};
+    }
+    LS.save("dsp_function_active_" + id,this.dspFunctionElement(id).value);
+    if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({type:"connectionproperties",params}));
+    }
+    this.describeDspFunction(id);
+};
+UI.applyDspFunction = function(id) {
+    const values = this.readDspFunction(id);
+    if (!values) {
+        this.dspFunctionElement(id,"-status").textContent = "Check parameter ranges";
+        return false;
+    }
+    this.commitDspFunction(id,values);
+    return true;
+};
+UI.selectDspFunction = function(id,preset) {
+    const values = this.dspFunctionRecipe(id,preset,this.readDspFunction(id) || this.dspFunctionCurrent(id));
+    if (!values) return;
+    this.populateDspFunction(id,values);
+    this.applyDspFunction(id);
+};
+UI.saveDspFunction = function(id) {
+    const values = this.readDspFunction(id);
+    if (!values) {
+        this.dspFunctionElement(id,"-status").textContent = "Check parameter ranges";
+        return;
+    }
+    LS.save("dsp_function_user_" + id,JSON.stringify(values));
+    const select = this.dspFunctionElement(id);
+    select.options[select.options.length-1].disabled = false;
+    select.value = "user";
+    this.commitDspFunction(id,values);
+};
+UI.resetDspFunction = function(id) {
+    const select = this.dspFunctionElement(id);
+    const values = this.dspFunctionRecipe(id,select.value,this.dspFunctionCurrent(id));
+    if (!values) return;
+    this.populateDspFunction(id,values);
+    this.applyDspFunction(id);
+};
+
 UI.readDspPassband = function() {
     const demod = this.getDemodulator();
     if (!demod) return;

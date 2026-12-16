@@ -2391,3 +2391,9 @@ img.openwebrx-mirror-img
     width: 48%;
     box-sizing: border-box;
 }
+
+/* Preset-first independent DSP functions. */
+.dsp-function-parameters > summary { cursor: pointer; font-size: 11px; padding: 4px 0; }
+.dsp-function .dsp-actions { gap: 4px; }
+.dsp-function .dsp-actions button { flex: 1 1 auto; font-size: 11px; white-space: nowrap; }
+.dsp-function .advanced-control-status:empty { display: none; }

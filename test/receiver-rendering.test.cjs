@@ -87,6 +87,8 @@ test('DSP controls send NR parameters and shared hardware key without storing it
         ws: {readyState: 1, send: message => sent.push(JSON.parse(message))},
         WebSocket: {OPEN: 1}
     });
+    // Legacy shortcuts can run before the new preset controls are mounted.
+    c.UI.describeDspFunction = () => assert.fail('Preset UI is not initialized');
     c.UI.setNR(-5);
     c.UI.toggleNR(true);
     assert.equal(fields.get('#openwebrx-nr-enabledchecked'), true);

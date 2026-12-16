@@ -31,12 +31,34 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
       - name: aislop report
         continue-on-error: true
         run: npx --yes aislop@0.22.1 ci
+      - name: Preset changes against v1.0.0 quality baseline
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 5
+        shell: bash
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/preset-baseline" 83875b74082cc83d445f0e98faa01fe87be70622
+          mkdir -p "$RUNNER_TEMP/preset-quality"
+          scan() {
+            local target=$1 out=$2 rc=0
+            (cd "$target" && npx --yes aislop@0.22.1 ci) > "$out" || rc=$?
+            if [ "$rc" -gt 1 ]; then return "$rc"; fi
+            python3 -m json.tool "$out" >/dev/null
+          }
+          scan "$RUNNER_TEMP/preset-baseline" "$RUNNER_TEMP/preset-quality/base.json"
+          scan "$GITHUB_WORKSPACE" "$RUNNER_TEMP/preset-quality/head.json"
+          python3 ci/quality/aislop_delta.py "$RUNNER_TEMP/preset-quality/base.json" "$RUNNER_TEMP/preset-quality/head.json" "$RUNNER_TEMP/preset-quality/delta.json"
+      - uses: actions/upload-artifact@v4
+        if: always() && github.event_name == 'pull_request' && github.event.pull_request.number == 5
+        with:
+          name: preset-quality-delta
+          path: ${{ runner.temp }}/preset-quality/
   native-dsp:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -87,3 +109,30 @@ jobs:
           npm install --no-save --no-package-lock playwright@1.56.1
           npx playwright install --with-deps chromium
           node integration/webgl-waterfall.cjs
+
+  merge-verified-presets:
+    # One-time transition from the maintenance PR to v1.1 development.
+    if: github.event_name == 'pull_request' && github.event.pull_request.number == 5 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/dsp-preset-workflow'
+    needs: [regression, quality, native-dsp, browser-webgl]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Merge the tested head and create the v1.1 development branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: '83875b74082cc83d445f0e98faa01fe87be70622'
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          gh api "repos/$repo/pulls/5" > pr.json
+          jq -e --arg h "$EXPECTED_HEAD" --arg b "$EXPECTED_BASE" '.state=="open" and .draft==false and .head.sha==$h and .base.sha==$b and .head.repo.full_name==.base.repo.full_name' pr.json
+          gh api --method PUT "repos/$repo/pulls/5/merge" -f sha="$EXPECTED_HEAD" -f merge_method=merge -f commit_title="Merge independent DSP presets (PR #5)" > merge.json
+          jq -e '.merged == true' merge.json
+          merged="$(jq -r .sha merge.json)"
+          test "$(gh api "repos/$repo/branches/master" --jq .commit.sha)" = "$merged"
+          test "$(gh api "repos/$repo/git/commits/$merged" --jq .tree.sha)" = "$(gh api "repos/$repo/git/commits/$EXPECTED_HEAD" --jq .tree.sha)"
+          gh api --method POST "repos/$repo/git/refs" -f ref=refs/heads/feature/v1.1-spectrum-dsp -f sha="$merged"
+          echo "Merged PR #5 and created feature/v1.1-spectrum-dsp from $merged"

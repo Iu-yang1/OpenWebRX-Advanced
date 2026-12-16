@@ -1,0 +1,8 @@
+# DSP interaction contract (v1.0.x)
+
+The operator clarified that presets belong to **individual functions**, not the entire IF or AF panel. Each independent configurable algorithm exposes a preset selector first, followed by collapsible parameters, Apply, Save my preset and Reset. Selecting a recipe applies only its own parameters immediately. Fine-tuning remains a draft until Apply or Save. Saved user recipes are per-function/browser slots; reload/reconnect restores applied values using existing storage and wire contracts. Built-in recipes are immutable engineering starting points, not measured universal optima.
+
+IF: channel NB, wideband NB, DC removal, IQ correction, complex IF notch, SAM. Existing current-channel passband/shift stays explicit and independent (mode-dependent signed cutoffs).
+AF: legacy NR, advanced NR, audio notch/persistent-tone ANF (shared width), adaptive predictor ANF, audio passband, CW APF, three-band EQ, AF leveler. No whole-panel recipe resets unrelated functions. IF notch width presets preserve the selected offset; manual AF notch presets preserve entered frequencies; automatic IQ estimation must use suitable calibration input. All expert controls and existing backend capability feedback remain available. No neural speech processing is automatically enabled by changing other functions.
+
+Test real DOM and full-object wire payloads, cross-function isolation including unapplied drafts, saved/reset, reconnect, original preference migration, range validation and panel layout. Do not claim RF improvements without field evidence. No server-side preset account synchronization in this version.
