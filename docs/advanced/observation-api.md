@@ -58,5 +58,11 @@ terminates the capture. Existing byte-only adapters send no such event and
 the binary protocol remains version 1. Analysis-only sessions receive
 spectrum frames with optional corrected peak_rf_hz, psd_dbm_hz_estimate,
 rf_estimate_valid and rf_estimate_reason. An absolute reference is required
-for dBm; a gain event alone is insufficient. Raw recordings are unchanged;
-the optional events are not yet persisted in SigMF.
+for dBm; a gain event alone is insufficient. Raw recordings remain unmodified.
+Server and browser SigMF metadata retain the supplied RF reference and
+capture-relative gain intervals using the optional owrx extension version
+1.0.0. Adjacent equal gain/validity/epoch intervals are merged. Unavailable
+gain has no owrx:gain_db field and owrx:gain_settled=false. An interval
+with a gain value but settled=false is not eligible for RF compensation.
+Metadata covers only recorded samples, including the truncated final block.
+The extension describes reference provenance, not proof of calibration.

@@ -212,3 +212,42 @@ class SpectrumMeasurementTest(unittest.TestCase):
         expected = -50.+10*np.log10(10**.3+10**(-.3))
         self.assertAlmostEqual(frame["channel_power_dbm_estimate"], expected, places=5)
         self.assertAlmostEqual(frame["channel_power_dbfs"], 10*np.log10(.02), places=5)
+
+
+    def test_end_to_end_measured_observation_replay(self):
+        from owrx.gain_metadata import MeasuredIQBlock
+        from owrx.signal_stream import SignalDescriptor
+        from owrx.observation import CaptureRequest, ObservationManager
+        from owrx.spectrum_measurement import GainSpan
+        reference = {"method": "sample_aligned_gain_reference", "reference_gain_db": 30.,
+                     "offset_db": -25., "uncertainty_db": 1., "provenance": "synthetic"}
+        n, rate = 256, 1024
+        tone = (.01*np.exp(2j*np.pi*8*np.arange(n)/n)).astype("<c8")
+        class Adapter:
+            index = 0
+            def open(self, halt):
+                return SignalDescriptor("iq", "cf32_le", rate, 145000000, "fixture", rf_reference=reference)
+            def read(self):
+                i = self.index
+                self.index += 1
+                raw = tone*(10 if i == 1 else 1)
+                spans = (GainSpan(i*n, n, 50. if i == 1 else 30., True),) if i != 2 else ()
+                return MeasuredIQBlock(raw.astype("<c8").tobytes(), i*n, 1, spans)
+            def cancel(self):
+                pass
+            def close(self):
+                pass
+        request = CaptureRequest.parse({"source_id":"fixture","kind":"iq","duration":1,
+            "max_bytes":8192,"analysis":{"fft_size":n,"fps":4,"vbw_hz":1,"include_bins":True},
+            "stream_samples":False},8192)
+        messages = []
+        job = ObservationManager().start(request, Adapter(), send=messages.append)
+        job.thread.join(5)
+        self.assertFalse(job.thread.is_alive())
+        self.assertEqual(job.status()["state"],"finished")
+        frames = [m for m in messages if isinstance(m,dict) and m["type"]=="spectrum"]
+        self.assertEqual([f["sample_start"] for f in frames],[0,256,512,768])
+        self.assertEqual([f["rf_estimate_valid"] for f in frames],[True,True,False,True])
+        for i in (0,1,3):
+            self.assertAlmostEqual(frames[i]["channel_power_dbm_estimate"],-65.,places=5)
+        self.assertNotIn("psd_dbm_hz_estimate",frames[2])

@@ -158,9 +158,9 @@ without an explicit sample-level ordering guarantee. Airspy stock Soapy
 readback is cached; HF+ internal digital IF gain is not exposed. A native
 producer must establish actual sample association and validity before enabling
 this contract. P0 absolute reference evidence is still missing for the
-supported hardware families. Server and browser recordings still preserve raw
-IQ, but do not yet persist per-block gain metadata in SigMF; a recording must
-not be treated as an absolutely calibrated dataset on that basis.
+supported hardware families. Server and browser recordings preserve raw IQ. See the observation API
+for the optional SigMF reference and gain interval extension; its presence
+does not establish factory calibration.
 
 
 ## P0 further public measurement evidence and frequency response

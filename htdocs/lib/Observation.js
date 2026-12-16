@@ -113,7 +113,7 @@ var Observation = {
             const socket = new WebSocket(url);
             this.socket=socket;
             this.capture={chunks:[],bytes:0,samples:0,sequence:0,descriptor:null,complete:false,
-                limit:request.max_bytes,reason:"disconnected",analysisOnly};
+                limit:request.max_bytes,reason:"disconnected",analysisOnly,gainAnnotations:[],pendingGain:null,gainEpoch:null};
             this.get("download-data").disabled=true;
             this.get("download-meta").disabled=true;
             socket.binaryType="arraybuffer";
@@ -139,9 +139,12 @@ var Observation = {
                     capture.timestamp=message.host_datetime;
                     capture.id=message.id;
                     this.status((capture.analysisOnly?"Analyzing ":"Recording ")+capture.descriptor.kind.toUpperCase());
+                } else if (message.type==="gain_metadata" && !capture.analysisOnly) {
+                    if (!capture.descriptor || capture.descriptor.kind!=="iq" || capture.pendingGain) throw new Error("Unexpected gain metadata");
+                    capture.pendingGain=message;
                 } else if (message.type==="ended") {
                     capture.reason=message.reason;
-                    capture.complete=message.state==="finished" && (capture.analysisOnly || message.samples===capture.samples);
+                    capture.complete=message.state==="finished" && !capture.pendingGain && (capture.analysisOnly || message.samples===capture.samples);
                     if (capture.analysisOnly) capture.samples=message.samples;
                     socket.close();
                 } else if (message.type==="spectrum" && capture.analysisOnly) this.drawAnalysis(message);
@@ -151,6 +154,7 @@ var Observation = {
             if (!capture.descriptor) throw new Error("Missing descriptor");
             const frame=this.decodeFrame(data,capture.descriptor,capture.sequence,capture.samples);
             if (capture.bytes+frame.payload.byteLength>capture.limit) throw new Error("Local memory limit exceeded");
+            this.acceptGainMetadata(capture,frame.count);
             capture.chunks.push(frame.payload);
             capture.bytes+=frame.payload.byteLength;
             capture.samples+=frame.count;
@@ -160,6 +164,40 @@ var Observation = {
             capture.reason=error.message;
             socket.close();
         }
+    },
+    acceptGainMetadata(capture,count) {
+        const m=capture.pendingGain;
+        if (!m) {
+            if (capture.gainEpoch!==null) throw new Error("Missing gain metadata event");
+            return;
+        }
+        if (m.sample_start!==capture.samples || m.sample_count!==count ||
+            !Number.isSafeInteger(m.epoch) || m.epoch<0 || !Array.isArray(m.spans) ||
+            (capture.gainEpoch!==null && m.epoch!==capture.gainEpoch) ||
+            (capture.gainEpoch===null && capture.samples!==0))
+            throw new Error("Invalid gain metadata interval or epoch");
+        let cursor=capture.samples;
+        for (const span of m.spans) {
+            if (span.sample_start!==cursor || !Number.isSafeInteger(span.sample_count) || span.sample_count<=0 ||
+                !Number.isFinite(span.gain_db) || typeof span.settled!=="boolean")
+                throw new Error("Invalid gain span");
+            cursor+=span.sample_count;
+        }
+        if (m.spans.length && cursor!==capture.samples+count) throw new Error("Incomplete gain coverage");
+        const intervals=m.spans.length?m.spans:[{sample_start:m.sample_start,sample_count:count,settled:false}];
+        for (const span of intervals) {
+            const annotation={"core:sample_start":span.sample_start,"core:sample_count":span.sample_count,
+                "owrx:gain_epoch":m.epoch,"owrx:gain_settled":span.settled};
+            if (Number.isFinite(span.gain_db)) annotation["owrx:gain_db"]=span.gain_db;
+            const last=capture.gainAnnotations.at(-1);
+            if (last && last["core:sample_start"]+last["core:sample_count"]===span.sample_start &&
+                last["owrx:gain_epoch"]===m.epoch && last["owrx:gain_settled"]===span.settled &&
+                last["owrx:gain_db"]===annotation["owrx:gain_db"])
+                last["core:sample_count"]+=span.sample_count;
+            else capture.gainAnnotations.push(annotation);
+        }
+        capture.gainEpoch=m.epoch;
+        capture.pendingGain=null;
     },
     stopLocal() {
         if (this.listening) { this.stopListening("stopped"); return; }
@@ -318,7 +356,9 @@ var Observation = {
         if (meta) {
             const metadata={global:{"core:datatype":d.datatype,"core:sample_rate":d.sample_rate,"core:version":"1.2.5",
                 "core:description":"Independent "+d.kind+" capture; host time, end="+c.reason},
-                captures:[{"core:sample_start":0,"core:frequency":d.frequency,"core:datetime":c.timestamp}],annotations:[]};
+                captures:[{"core:sample_start":0,"core:frequency":d.frequency,"core:datetime":c.timestamp}],annotations:c.gainAnnotations||[]};
+            if (d.rf_reference) metadata.global["owrx:rf_reference"]=d.rf_reference;
+            if (d.rf_reference||metadata.annotations.length) metadata.global["core:extensions"]=[{name:"owrx",version:"1.0.0",optional:true}];
             this.download(new Blob([JSON.stringify(metadata,null,2)],{type:"application/json"}),name+".sigmf-meta");
         } else if (d.kind==="af") {
             this.download(new Blob([this.wavHeader(d.sample_rate,c.bytes,d.channels||1),...c.chunks],{type:"audio/wav"}),name+".wav");

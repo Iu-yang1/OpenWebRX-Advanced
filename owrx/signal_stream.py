@@ -6,6 +6,7 @@ import json
 import os
 import struct
 import wave
+from owrx.gain_metadata import MeasuredIQBlock
 
 
 FRAME = struct.Struct("!4sQQI")
@@ -47,7 +48,7 @@ class SignalDescriptor:
             result["rf_reference"] = self.rf_reference
         return result
 
-    def metadata(self, timestamp, reason):
+    def metadata(self, timestamp, reason, gain_annotations=()):
         global_info = {"core:datatype": self.datatype, "core:sample_rate": self.sample_rate,
                        "core:version": "1.2.5", "core:num_channels": self.channels,
                        "core:recorder": "OpenWebRX-Advanced observation",
@@ -55,7 +56,11 @@ class SignalDescriptor:
         capture = {"core:sample_start": 0, "core:datetime": timestamp}
         if self.kind != "af":
             capture["core:frequency"] = self.frequency
-        return {"global": global_info, "captures": [capture], "annotations": []}
+        if self.rf_reference is not None:
+            global_info["owrx:rf_reference"] = self.rf_reference
+        if self.rf_reference is not None or gain_annotations:
+            global_info["core:extensions"] = [{"name": "owrx", "version": "1.0.0", "optional": True}]
+        return {"global": global_info, "captures": [capture], "annotations": list(gain_annotations)}
 
 
 def utc_now():
@@ -95,6 +100,7 @@ class RecordingWriter:
         self.wav = None
         self.timestamp = None
         self.samples = 0
+        self.gain_annotations = []
         if container == "wav":
             self.wav = wave.open(self.raw, "wb")
             self.wav.setnchannels(descriptor.channels)
@@ -102,6 +108,11 @@ class RecordingWriter:
             self.wav.setframerate(descriptor.sample_rate)
 
     def write(self, data, sample_start):
+        measured = data if isinstance(data, MeasuredIQBlock) else None
+        if measured is not None:
+            if self.descriptor.kind != "iq" or measured.sample_start != sample_start:
+                raise ValueError("Invalid recording gain metadata interval")
+            data = measured.payload
         if sample_start != self.samples or len(data) % self.descriptor.frame_bytes:
             raise ValueError("Discontinuous or incomplete samples")
         if self.timestamp is None:
@@ -111,6 +122,25 @@ class RecordingWriter:
         else:
             self.wav.writeframesraw(data)
         self.samples += len(data) // self.descriptor.frame_bytes
+        if measured is not None:
+            self._record_gain(measured)
+
+    def _record_gain(self, block):
+        # Merge adjacent identical states, including unknown intervals, to
+        # avoid a metadata entry for each USB/TCP chunk at fixed gain.
+        intervals = [(s.first_sample, s.count, s.gain_db, s.settled) for s in block.spans]
+        if not intervals:
+            intervals = [(block.sample_start, block.count, None, False)]
+        for start, count, gain, settled in intervals:
+            fields = {"owrx:gain_epoch": block.epoch, "owrx:gain_settled": settled}
+            if gain is not None:
+                fields["owrx:gain_db"] = gain
+            last = self.gain_annotations[-1] if self.gain_annotations else None
+            if (last is not None and last["core:sample_start"]+last["core:sample_count"] == start
+                    and {k: v for k, v in last.items() if k.startswith("owrx:")} == fields):
+                last["core:sample_count"] += count
+            else:
+                self.gain_annotations.append({"core:sample_start": start, "core:sample_count": count, **fields})
 
     def close(self, reason):
         try:
@@ -128,7 +158,7 @@ class RecordingWriter:
         if self.container == "sigmf":
             meta = self.path.with_suffix(".sigmf-meta")
             partial = meta.with_suffix(".sigmf-meta.part")
-            partial.write_text(json.dumps(self.descriptor.metadata(self.timestamp, reason), indent=2) + "\n",
+            partial.write_text(json.dumps(self.descriptor.metadata(self.timestamp, reason, self.gain_annotations), indent=2) + "\n",
                                encoding="utf-8")
             partial.replace(meta)
             files.append(meta.name)

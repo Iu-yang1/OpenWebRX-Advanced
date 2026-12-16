@@ -158,7 +158,7 @@ class CaptureJob:
                 if writer is not None:
                     if shutil.disk_usage(self.directory).free < self.reserve_bytes + len(payload):
                         raise OSError("Recording disk reserve reached")
-                    writer.write(payload, index)
+                    writer.write(block, index)
                 if analyzer is not None and self.send:
                     for frame in analyzer.push(payload, block.spans if measured else ()):
                         self.send(frame)
