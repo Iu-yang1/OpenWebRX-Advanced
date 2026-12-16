@@ -1,4 +1,4 @@
-/* global UI */
+/* global UI, Observation, ReceiverControls */
 /*
 
 	This file is part of OpenWebRX,
