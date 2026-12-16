@@ -1186,7 +1186,7 @@ function on_ws_recv(evt) {
                 // Feed waterfall display with data
                 waterfall_add(waterfall_f32);
                 // Feed spectrum display with data
-                spectrum.update(waterfall_f32);
+                spectrum.update(waterfall_f32, center_freq, bandwidth);
                 // Feed scanner with data
                 scanner.update(waterfall_f32);
                 // Monitor waterfall levels for squelch-based tuning

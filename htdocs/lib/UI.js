@@ -30,6 +30,7 @@ UI.sections = {
     'interference': false,
     'if_dsp': false,
     'dsp_diagnostics': false,
+    'spectrum_measurement': false,
     'settings': false,
     'display' : true
 };
@@ -55,6 +56,14 @@ UI.loadSettings = function() {
     this.loadInterference();
     this.loadEnhancements();
     this.initDspFunctions();
+    const trace = document.getElementById("openwebrx-spectrum-trace");
+    if (trace && LS.has("spectrum_trace")) {
+        const savedTrace = LS.loadStr("spectrum_trace");
+        if (["live","max","min","average"].includes(savedTrace)) {
+            trace.value = savedTrace;
+            spectrum.setTraceMode(savedTrace);
+        }
+    }
 
     // Toggle UI sections
     for (section in this.sections) {
@@ -940,6 +949,22 @@ UI.dspFunctions = {
     apf: {"group":"audio","fields":{"apf":"dsp-audio-apf","apf_width":"dsp-audio-apf_width"},"recipes":{"off":["Off",0,100],"wide":["CW · 250 Hz width",600,250],"normal":["CW · 100 Hz width",600,100],"narrow":["CW · 50 Hz width",600,50]}},
     eq: {"group":"audio","fields":{"eq_low":"dsp-audio-eq_low","eq_mid":"dsp-audio-eq_mid","eq_high":"dsp-audio-eq_high"},"recipes":{"flat":["Flat / off",0,0,0],"clarity":["Speech clarity",-3,2,3],"dx":["DX / weak speech",-5,4,2],"warm":["Warm voice",3,1,-3],"hiss":["Hiss reduction",0,2,-6],"broadcast":["Broadcast listening",2,-1,2],"bright":["Bright / presence",-2,1,4],"focus":["Midrange focus",-5,3,-5]}},
     leveler: {"group":"audio","fields":{"leveler":"dsp-audio-leveler","target_db":"dsp-audio-target_db","attack_ms":"dsp-audio-attack_ms","release_ms":"dsp-audio-release_ms","hang_ms":"dsp-audio-hang_ms","max_gain_db":"dsp-audio-max_gain_db"},"recipes":{"off":["Off",false,-18,10,500,100,24],"gentle":["Gentle leveling",true,-20,30,1200,200,12],"normal":["Normal speech",true,-18,10,500,100,24],"fast":["Fast response",true,-18,5,250,50,18],"slow":["Slow / stable",true,-20,40,2000,250,18]}}
+};
+UI.setSpectrumTrace = function(mode) {
+    this.toggleSpectrum(true);
+    spectrum.setTraceMode(mode);
+    LS.save("spectrum_trace",mode);
+};
+UI.spectrumPeak = function() {
+    this.toggleSpectrum(true);
+    spectrum.searchPeak();
+};
+UI.spectrumReference = function() {
+    spectrum.setReference();
+};
+UI.resetSpectrumTrace = function() {
+    spectrum.resetAnalysis();
+    spectrum.updateMarkerReadout();
 };
 UI.dspFunctionDefaults = function(group) {
     if (group === "interference") return {nb:false,threshold_db:20,auto:false,frequencies:[],width:50};

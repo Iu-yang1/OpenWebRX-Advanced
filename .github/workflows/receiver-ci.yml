@@ -1,7 +1,7 @@
 name: Receiver regression
 on:
   push:
-    branches: [master, feature/p0-p2-receiver, release/v1.0.0]
+    branches: [master, feature/p0-p2-receiver, release/v1.0.0, feature/v1.1-spectrum-dsp]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -95,7 +95,13 @@ jobs:
         run: |
           python -m unittest discover -s test/aprs -v
           python -m unittest discover -s integration -p 'test_native_receiver.py' -v
+          python -m unittest discover -s integration -p 'test_spectrum_measurement.py' -v
+          python -m ci.benchmark_dsp --output dsp-performance.json
           OWRX_SOAK_SECONDS=120 python -m unittest discover -s integration -p 'test_decoder_soak.py' -v
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dsp-performance-baseline
+          path: dsp-performance.json
   browser-webgl:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

@@ -615,6 +615,12 @@
                             </label>
                         </div>
                     </div>
+                    <div id="openwebrx-section-spectrum_measurement" title="Relative FFT measurements; bin spacing is not calibrated RBW." class="openwebrx-section-divider" onclick="UI.toggleSection(this);">&blacktriangle;&nbsp;Spectrum measurements</div>
+                    <div class="openwebrx-section advanced-receiver-section closed dsp-workspace">
+                        <label class="dsp-field"><span>Trace preset</span><select onchange="UI.setSpectrumTrace(this.value)" id="openwebrx-spectrum-trace"><option value="live">Live</option><option value="max">Max hold</option><option value="min">Min hold</option><option value="average">Power average</option></select></label>
+                        <div class="dsp-actions"><button type="button" onclick="UI.spectrumPeak()">Peak search</button><button type="button" onclick="UI.spectrumReference()">Set Δ ref</button><button type="button" onclick="UI.resetSpectrumTrace()">Reset</button></div>
+                        <div id="openwebrx-spectrum-measurement" class="advanced-control-status" aria-live="polite">Waiting for FFT</div>
+                    </div>
                     <div id="openwebrx-section-display" class="openwebrx-section-divider" onclick="UI.toggleSection(this);">&blacktriangledown;&nbsp;Display</div>
                     <div class="openwebrx-section">
                         <div class="openwebrx-panel-line">

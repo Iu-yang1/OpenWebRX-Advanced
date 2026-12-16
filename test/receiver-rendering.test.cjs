@@ -129,3 +129,25 @@ test('advanced DSP defaults, IF and audio commands stay per client', () => {
     c.UI.resetEnhancement('audio');
     assert.equal(sent.at(-1).params.audio_enhancement.nr, 'off');
 });
+
+test('measurement traces keep linear power, reset on tuning and locate raw bins', () => {
+    const c = load('htdocs/lib/Spectrum.js', {});
+    const s = new c.Spectrum({style:{},parentElement:{classList:{remove(){}}}},16);
+    s.setTraceMode('average');
+    s.updateAnalysis([-20,-10,-30,-40],1000,400);
+    s.updateAnalysis([-20,-20,-30,-40],1000,400);
+    assert.ok(Math.abs(s.findPeak(800,1100).level - 10*Math.log10(0.055)) < 1e-9);
+    assert.equal(s.findPeak(800,1100).frequency,900);
+    s.setTraceMode('max');
+    s.updateAnalysis([-20,-10,-30,-40],1000,400);
+    s.updateAnalysis([-5,-20,-30,-40],1000,400);
+    assert.equal(s.findPeak(800,1100).level,-5);
+    s.setTraceMode('min');
+    s.updateAnalysis([-20,-10,-30,-40],1000,400);
+    s.updateAnalysis([-5,-20,-30,-40],1000,400);
+    assert.equal(s.markerAt(800).level,-20);
+    s.markerReference={frequency:900,level:-20};
+    s.updateAnalysis([-40,-30,-40,-50],2000,400);
+    assert.equal(s.markerReference,null);
+    assert.equal(s.findPeak(1800,2100).frequency,1900);
+});
