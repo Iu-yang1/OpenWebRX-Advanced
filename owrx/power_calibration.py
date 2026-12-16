@@ -129,6 +129,36 @@ SDRPLAY_MODELS = frozenset(("RSP1","RSP1A","RSP1B","RSP2","RSP2PRO","RSPDUO","RS
 FRONTEND_FIELDS = ("antenna","channel","bandwidth_hz")
 
 
+def frequency_correction(reference, center, rate):
+    """Validated optional RF correction knots (Hz, dB) covering the whole IQ span.
+
+    The provider establishes that interpolation is valid within each segment.
+    No extrapolation or implicit transfer between receiver configurations.
+    """
+    points = reference.get("frequency_correction_db")
+    if points is None:
+        return None
+    if not isinstance(points, (list, tuple)) or len(points) < 2:
+        raise ValueError("RF frequency correction needs at least two knots")
+    previous = -math.inf
+    for point in points:
+        if (not isinstance(point, (list, tuple)) or len(point) != 2
+                or not all(type(v) in (int, float) and math.isfinite(v) for v in point)
+                or point[0] <= previous):
+            raise ValueError("Invalid RF frequency correction knots")
+        previous = point[0]
+    if points[0][0] > center-rate/2 or points[-1][0] < center+rate/2:
+        raise ValueError("RF frequency correction does not cover sampled band")
+    return points
+
+
+def _with_frequency_correction(result, record, center, rate):
+    points = frequency_correction(record, center, rate)
+    if points is not None:
+        result["frequency_correction_db"] = points
+    return result
+
+
 def sdrplay_model(value):
     model = str(value).upper().replace("-","").replace(" ","").replace("_","")
     return model if model in SDRPLAY_MODELS else None
@@ -205,9 +235,11 @@ def load_sdrplay_reference(path, source, profile, rate, state):
             method = "supplied_reference_fixed_gain_estimate"
         if not isinstance(provenance,str) or not provenance.strip():
             raise ValueError("RF reference provenance is required")
-        matches.append({"method":method,"hardware":model,"offset_db":offset,
-                        "gain_db":gain if current_gain_available else None,
-                        "uncertainty_db":uncertainty,"provenance":provenance,"frequency_hz":frequency})
+        matches.append(_with_frequency_correction(
+            {"method":method,"hardware":model,"offset_db":offset,
+             "gain_db":gain if current_gain_available else None,
+             "uncertainty_db":uncertainty,"provenance":provenance,"frequency_hz":frequency},
+            record, frequency, rate))
     # Ambiguous overlapping reference records are not silently selected.
     return matches[0] if len(matches)==1 else None
 
@@ -289,7 +321,8 @@ def load_airspy_reference(path, source, profile, rate, state, configured_serial)
             raise ValueError("Invalid Airspy reference")
         if not lo <= frequency-rate/2 <= frequency+rate/2 <= hi:
             continue
-        matches.append({"method": "supplied_reference_exact_gain_state", "hardware": record["hardware"],
-                        "offset_db": scale-external, "gain_db": None, "uncertainty_db": uncertainty,
-                        "provenance": provenance, "frequency_hz": frequency})
+        matches.append(_with_frequency_correction(
+            {"method": "supplied_reference_exact_gain_state", "hardware": record["hardware"],
+             "offset_db": scale-external, "gain_db": None, "uncertainty_db": uncertainty,
+             "provenance": provenance, "frequency_hz": frequency}, record, frequency, rate))
     return matches[0] if len(matches) == 1 else None

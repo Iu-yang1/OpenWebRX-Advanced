@@ -65,3 +65,13 @@ class AirspyReferenceTest(unittest.TestCase):
         self.assertEqual(state["gain_semantics"], "nominal_hf_attenuation_lna")
         self.assertIsNone(self.select(state))
         self.assertFalse(airspy_gain_status("airspy", state)["supported"])
+
+
+    def test_frequency_dependent_reference_coverage(self):
+        knots = [[143000000, -2.], [145000000, 0.], [147000000, 2.]]
+        self.write([{**self.record, "frequency_correction_db": knots}])
+        self.assertEqual(self.select()["frequency_correction_db"], knots)
+        for bad in (knots[:2], knots[::-1], [knots[0], knots[0], knots[2]]):
+            self.write([{**self.record, "frequency_correction_db": bad}])
+            with self.assertRaises(ValueError):
+                self.select()

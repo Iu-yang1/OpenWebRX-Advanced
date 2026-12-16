@@ -6,6 +6,7 @@ PSD integrates to the window-weighted mean squared magnitude (Parseval).
 import math
 import numpy as np
 from owrx.gain_metadata import GainSpan, slice_gain_spans, sample_aligned_reference_gain
+from owrx.power_calibration import frequency_correction
 
 
 def fft_window(size, name):
@@ -133,6 +134,12 @@ class StreamingSpectrum:
         self.center = descriptor.frequency
         self.rf_reference = descriptor.rf_reference
         self.reference_gain_db = sample_aligned_reference_gain(self.rf_reference)
+        self.rf_bin_scale = None
+        if self.rf_reference is not None:
+            points = frequency_correction(self.rf_reference, self.center, descriptor.sample_rate)
+            if points is not None:
+                hz, corrections = np.asarray(points, dtype=np.float64).T
+                self.rf_bin_scale = 10**(np.interp(self.center+self.estimator.frequencies, hz, corrections)/10)
         self.pending_gain_spans = []
         self.rf_psd = None
         self.rf_tone = None
@@ -239,6 +246,9 @@ class StreamingSpectrum:
 
     def _absolute_result(self, result, tone, psd):
         offset = self.rf_reference["offset_db"]
+        if self.rf_bin_scale is not None:
+            tone = tone*self.rf_bin_scale
+            psd = psd*self.rf_bin_scale
         i = int(np.argmax(tone))
         result["rf_estimate_valid"] = True
         result["peak_rf_hz"] = self.center + float(self.estimator.frequencies[i])

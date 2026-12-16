@@ -161,3 +161,32 @@ this contract. P0 absolute reference evidence is still missing for the
 supported hardware families. Server and browser recordings still preserve raw
 IQ, but do not yet persist per-block gain metadata in SigMF; a recording must
 not be treated as an absolutely calibrated dataset on that basis.
+
+
+## P0 further public measurement evidence and frequency response
+
+[Airspy R2, measured (October 2026)](https://github.com/musithang/sdrtop/blob/main/user_docs/airspy-r2-measured.md)
+reports relative stage changes on one R2, with an LNA table valid only in
+88–170 MHz and analog IF compression preceding ADC saturation. It explicitly
+does not measure absolute levels, Mini, or other firmware. No measured gain
+table or fixed overload threshold from this individual radio is enabled
+by default. ADC clipping alone is not proof of an analog linear regime.
+
+[Uppsala University thesis UPTEC F 18035, section 6.1](https://www.diva-portal.org/smash/get/diva2%3A1229027/FULLTEXT01.pdf)
+reports signal-generator-based Airspy R2 calibration and frequency-dependent
+correction models over 30–300 MHz for its specific DSP measurement path.
+The available text does not establish a transferable normalized-IQ
+full-scale reference for our supported devices. No thesis coefficients are
+bundled. Original PDF page-image verification was unavailable.
+
+The optional trusted reference record now supports frequency_correction_db:
+an ordered array of [RF frequency Hz, correction dB] knots. A reference
+provider must establish the base offset and the validity of linear
+interpolation throughout each segment (including filter changes). The whole
+sampled RF span must be covered. Both SDRplay and Airspy R2/Mini selectors
+carry the optional correction to the normalized analyzer; the latter
+applies power factors to tone and PSD bins before peak selection and
+channel integration. A common scalar is not used for the whole channel
+when a frequency response is supplied. Synthetic two-tone tests verify
+absolute peak frequency and integrated channel power. No guessed response
+or absolute reference is used for receivers without verified data.

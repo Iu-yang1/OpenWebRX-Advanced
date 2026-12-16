@@ -192,3 +192,23 @@ class SpectrumMeasurementTest(unittest.TestCase):
         self.assertAlmostEqual(frame["channel_power_dbm_estimate"], -65.+20*np.log10(2.), places=5)
         frame = analyzer.push(x.tobytes(), [GainSpan(1024, 256, 30., False)])[0]
         self.assertFalse(frame["rf_estimate_valid"])
+
+
+    def test_rf_frequency_response_applied_before_channel_integration(self):
+        from owrx.signal_stream import SignalDescriptor
+        from owrx.spectrum_measurement import StreamingSpectrum
+        from owrx.observation import parse_analysis
+        center, rate, n = 145000000, 1024, 256
+        reference = {"offset_db": -30., "uncertainty_db": 1.,
+                     "frequency_correction_db": [[center-512, -6.], [center+512, 6.]]}
+        desc = SignalDescriptor("iq", "cf32_le", rate, center, "fixture", rf_reference=reference)
+        cfg = parse_analysis({"fft_size": n, "fps": 4, "window": "rectangular", "include_bins": True})
+        analyzer = StreamingSpectrum(desc, cfg)
+        t = np.arange(n)
+        x = (.1*np.exp(2j*np.pi*64*t/n)+.1*np.exp(-2j*np.pi*64*t/n)).astype("<c8")
+        frame = analyzer.push(x.tobytes())[0]
+        self.assertAlmostEqual(frame["peak_rf_hz"], center+256)
+        self.assertAlmostEqual(frame["peak_dbm_estimate"], -47., places=5)
+        expected = -50.+10*np.log10(10**.3+10**(-.3))
+        self.assertAlmostEqual(frame["channel_power_dbm_estimate"], expected, places=5)
+        self.assertAlmostEqual(frame["channel_power_dbfs"], 10*np.log10(.02), places=5)
