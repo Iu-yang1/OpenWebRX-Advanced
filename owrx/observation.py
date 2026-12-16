@@ -87,9 +87,9 @@ class CaptureJob:
                     "background": self.directory is not None,
                     "descriptor": self.descriptor.as_dict() if self.descriptor else None}
 
-    def stop(self, reason="stopped"):
+    def stop(self, reason="stopped", failed=False):
         with self.lock:
-            if self.reason is None:
+            if self.reason is None or failed:
                 self.reason = reason
             self.halt.set()
         self.adapter.cancel()
@@ -119,7 +119,7 @@ class CaptureJob:
                 with self.lock:
                     self.samples = index
         except (OSError, ValueError, RuntimeError) as exc:
-            self.stop("sink_error: " + str(exc))
+            self.stop("sink_error: " + str(exc), failed=True)
         finally:
             if writer:
                 try:
@@ -127,7 +127,7 @@ class CaptureJob:
                     with self.lock:
                         self.files = files
                 except (OSError, ValueError) as exc:
-                    self.stop("finalize_error: " + str(exc))
+                    self.stop("finalize_error: " + str(exc), failed=True)
 
     def _produce(self, descriptor):
         limit = self.request.max_bytes // descriptor.frame_bytes
@@ -173,7 +173,7 @@ class CaptureJob:
                 self.adapter.close()
             except Exception:
                 logger.exception("Observation source cleanup failed")
-                self.stop("cleanup_error")
+                self.stop("cleanup_error", failed=True)
             if consumer:
                 consumer.join()
             with self.lock:

@@ -36,7 +36,7 @@ class NativeObservationTest(unittest.TestCase):
                 thread = threading.Thread(target=consume, daemon=True)
                 thread.start()
                 try:
-                    source.write(x)
+                    source.write(x.tobytes())
                     self.assertTrue(done.wait(8))
                 finally:
                     done.set()

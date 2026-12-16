@@ -141,6 +141,8 @@ class CompiledAssetsController(GzipMixin, ModificationAwareController):
             "lib/WaterfallWorker.js",
             "lib/GpuWaterfall.js",
             "lib/Shortcuts.js",
+            "lib/Observation.js",
+            "lib/ReceiverControls.js",
             "lib/Bandplan.js",
             "lib/Spectrum.js",
             "lib/WakeLock.js",

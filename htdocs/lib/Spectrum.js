@@ -1,3 +1,4 @@
+/* global get_visible_freq_range, center_freq, bandwidth, fft_size, Waterfall */
 function Spectrum(el, msec) {
     this.el    = el;
     this.msec  = msec;

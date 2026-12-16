@@ -1,0 +1,7 @@
+# Physical controller and external control contract (v1.1 development)
+
+The first adapter is keyboard-class USB HID. Many encoders or macro keypads send distinct keys (for example F13/F14 for clockwise/counterclockwise, F15 for a button). Open Controller mapping in the receiver sidebar, select an action, click Learn key / encoder, and turn/press once. Repeat for the other direction and buttons. Mappings are per browser; tuning and incremental actions support key repeat, toggles fire once. Normal text input and selector interaction are not intercepted. No physical device model or HID report format is assumed.
+
+The action registry ReceiverControls.listActions() / ReceiverControls.invoke(id) is callable within the receiver page, including authorized browser extensions or a local bridge. Registered actions include frequency step, AF volume, squelch, mute, legacy NR, spectrum, listening audio recording, local observation recording, and next EQ/NR preset. Direct WebHID/serial and arbitrary vendor protocols need device reports and separate adapters; they are not implemented yet.
+
+External receive-only integrations should use the documented /ws/observation/ and /api/v1/observation endpoints. Existing receiver /ws/ protocol remains unchanged (dspcontrol for channel parameters, connectionproperties for per-client DSP, authorized setfrequency/sethardwaregain for shared hardware). The observation API does not grant TX or shared hardware retune. It is not a remote browser-control relay.

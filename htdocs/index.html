@@ -615,6 +615,30 @@
                             </label>
                         </div>
                     </div>
+                    <div id="openwebrx-section-observation" title="Independent foreground and server recording on the active source profile." class="openwebrx-section-divider" onclick="UI.toggleSection(this);">&blacktriangle;&nbsp;Observation / recording</div>
+                    <div class="openwebrx-section advanced-receiver-section closed dsp-workspace">
+                        <label class="dsp-field"><span>Capture preset</span><select id="obs-kind"><option value="if">Channel IF · SigMF</option><option value="af">Audio AF · WAV</option><option value="iq">Wideband IQ · SigMF</option></select></label>
+                        <label class="dsp-field"><span>Channel rate Hz</span><input id="obs-rate" type="number" min="1000" step="1000" value="12000"></label>
+                        <label class="dsp-field"><span>Duration s (0 manual)</span><input id="obs-duration" type="number" min="0" value="60"></label>
+                        <label class="dsp-field"><span>Limit MiB</span><input id="obs-limit" type="number" min="1" value="128"></label>
+                        <label class="dsp-field"><span>Observation token</span><input id="obs-token" type="password" autocomplete="off"></label>
+                        <div class="dsp-actions"><button type="button" onclick="Observation.startLocal()">Local record</button><button type="button" onclick="Observation.stopLocal()">Stop local</button></div>
+                        <div class="dsp-actions"><button type="button" id="obs-download-data" disabled onclick="Observation.downloadLocal()">Download data</button><button type="button" id="obs-download-meta" disabled onclick="Observation.downloadLocal(true)">SigMF meta</button></div>
+                        <div class="dsp-actions"><button type="button" onclick="Observation.startBackground()">Background record</button><button type="button" onclick="Observation.refresh()">Refresh</button></div>
+                        <label class="dsp-field"><span>Server tasks</span><select id="obs-jobs"></select></label>
+                        <button type="button" onclick="Observation.stopBackground()">Stop task</button>
+                        <label class="dsp-field"><span>Recordings</span><select id="obs-files"></select></label>
+                        <button type="button" onclick="Observation.downloadServer()">Download file</button>
+                        <div id="obs-status" class="advanced-control-status" aria-live="polite">Uses current channel; IQ uses entire active SDR bandwidth.</div>
+                    </div>
+                    <div id="openwebrx-section-control_mapping" class="openwebrx-section-divider" onclick="UI.toggleSection(this);">&blacktriangle;&nbsp;Controller mapping</div>
+                    <div class="openwebrx-section advanced-receiver-section closed dsp-workspace">
+                        <label class="dsp-field"><span>Action</span><select id="receiver-control-action"></select></label>
+                        <button type="button" onclick="ReceiverControls.learn()">Learn key / encoder</button>
+                        <label class="dsp-field"><span>Mappings</span><select id="receiver-control-mapping"></select></label>
+                        <button type="button" onclick="ReceiverControls.remove()">Remove mapping</button>
+                        <div id="receiver-control-status" class="advanced-control-status" aria-live="polite"></div>
+                    </div>
                     <div id="openwebrx-section-spectrum_measurement" title="Relative FFT measurements; bin spacing is not calibrated RBW." class="openwebrx-section-divider" onclick="UI.toggleSection(this);">&blacktriangle;&nbsp;Spectrum measurements</div>
                     <div class="openwebrx-section advanced-receiver-section closed dsp-workspace">
                         <label class="dsp-field"><span>Trace preset</span><select onchange="UI.setSpectrumTrace(this.value)" id="openwebrx-spectrum-trace"><option value="live">Live</option><option value="max">Max hold</option><option value="min">Min hold</option><option value="average">Power average</option></select></label>

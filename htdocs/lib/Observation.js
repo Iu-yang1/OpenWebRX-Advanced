@@ -1,0 +1,187 @@
+/* global UI, currentprofile */
+const Observation = {
+    socket: null,
+    capture: null,
+    get(id) { return document.getElementById("obs-" + id); },
+    status(message) { this.get("status").textContent = message; },
+    url(path) { return new URL(path, window.location.href); },
+    token() { return this.get("token").value; },
+    request() {
+        const demod = UI.getDemodulator();
+        const cuts = demod ? demod.getBandpass() : {low_cut:-3000,high_cut:3000};
+        const kind = this.get("kind").value;
+        const mode = demod ? demod.get_modulation() : "usb";
+        return {source_id:currentprofile.sdr_id,kind,frequency:Math.round(UI.getFrequency()),
+            sample_rate:Number(this.get("rate").value),mode,
+            low_cut:Math.round(cuts.low_cut),high_cut:Math.round(cuts.high_cut),
+            duration:Number(this.get("duration").value),max_bytes:Number(this.get("limit").value)*1048576,
+            container:kind==="af"?"wav":"sigmf",
+            dsp:{if_enhancement:UI.dspFunctionGroup("if"),audio_enhancement:UI.dspFunctionGroup("audio"),
+                interference:UI.dspFunctionGroup("interference"),...UI.dspFunctionGroup("nr")}};
+    },
+    async api(path="", options={}) {
+        const response = await fetch(this.url("api/v1/observation"+path), {
+            ...options,headers:{"Authorization":"Bearer "+this.token(),"Content-Type":"application/json"}
+        });
+        if (!response.ok) {
+            const detail = await response.json();
+            throw new Error(detail.error || "Observation request failed");
+        }
+        return response;
+    },
+    fillSelect(id, values) {
+        const element = this.get(id);
+        const previous = element.value;
+        element.replaceChildren();
+        for (const [value,label] of values) {
+            const option = document.createElement("option");
+            option.value = value;
+            option.textContent = label;
+            element.append(option);
+        }
+        if (values.some(([value])=>value===previous)) element.value=previous;
+    },
+    async refresh() {
+        try {
+            const info = await (await this.api()).json();
+            this.fillSelect("jobs",info.jobs.map(j=>[j.id,j.id.slice(0,8)+" · "+j.state+" · "+j.samples+" samples"]));
+            this.fillSelect("files",info.recordings.map(f=>[f.name,f.name+" · "+(f.bytes/1048576).toFixed(2)+" MiB"]));
+            this.status("Server: "+info.jobs.filter(j=>j.state==="starting"||j.state==="running").length+" active tasks");
+        } catch (error) { this.status(error.message); }
+    },
+    async startBackground() {
+        try {
+            const result = await (await this.api("",{method:"POST",body:JSON.stringify(this.request())})).json();
+            await this.refresh();
+            this.get("jobs").value=result.id;
+            this.status("Background task "+result.id.slice(0,8)+" created");
+        } catch (error) { this.status(error.message); }
+    },
+    async stopBackground() {
+        const id = this.get("jobs").value;
+        if (!id) return;
+        try {
+            await this.api("/jobs/"+id,{method:"DELETE"});
+            await this.refresh();
+        } catch (error) { this.status(error.message); }
+    },
+    async downloadServer() {
+        const filename = this.get("files").value;
+        if (!filename) return;
+        try {
+            const response = await this.api("/files/"+filename);
+            this.download(await response.blob(),filename);
+        } catch (error) { this.status(error.message); }
+    },
+    decodeFrame(buffer,descriptor,sequence,sampleStart) {
+        if (buffer.byteLength<24) throw new Error("Truncated signal frame");
+        const view = new DataView(buffer);
+        if (view.getUint32(0)!==0x4f575331) throw new Error("Unknown signal protocol");
+        const seq = view.getBigUint64(4), start = view.getBigUint64(12), count = view.getUint32(20);
+        const bytes = descriptor.datatype==="cf32_le"?8:descriptor.datatype==="ri16_le"?2:0;
+        if (!bytes || !count || seq!==BigInt(sequence) || start!==BigInt(sampleStart) || buffer.byteLength!==24+count*bytes)
+            throw new Error("Invalid or discontinuous signal frame");
+        return {count,payload:buffer.slice(24)};
+    },
+    startLocal() {
+        if (this.socket) return;
+        try {
+            const request = this.request();
+            const url = this.url("ws/observation/");
+            url.protocol = url.protocol==="https:"?"wss:":"ws:";
+            const socket = new WebSocket(url);
+            this.socket=socket;
+            this.capture={chunks:[],bytes:0,samples:0,sequence:0,descriptor:null,complete:false,
+                limit:request.max_bytes,reason:"disconnected"};
+            this.get("download-data").disabled=true;
+            this.get("download-meta").disabled=true;
+            socket.binaryType="arraybuffer";
+            socket.onopen=()=>socket.send(JSON.stringify({type:"start",token:this.token(),request}));
+            socket.onmessage=event=>this.receive(event.data,socket);
+            socket.onerror=()=>this.status("Observation connection failed");
+            socket.onclose=()=>{
+                if (this.socket===socket) this.socket=null;
+                this.finishLocal();
+            };
+            this.status("Opening local capture…");
+        } catch (error) { this.status(error.message); }
+    },
+    receive(data,socket) {
+        if (socket!==this.socket) return;
+        const capture=this.capture;
+        try {
+            if (typeof data==="string") {
+                const message=JSON.parse(data);
+                if (message.type==="started") {
+                    if (message.descriptor.protocol!==1) throw new Error("Unsupported signal version");
+                    capture.descriptor=message.descriptor;
+                    capture.timestamp=message.host_datetime;
+                    capture.id=message.id;
+                    this.status("Recording "+capture.descriptor.kind.toUpperCase());
+                } else if (message.type==="ended") {
+                    capture.reason=message.reason;
+                    capture.complete=message.state==="finished" && message.samples===capture.samples;
+                    socket.close();
+                } else if (message.type==="error") throw new Error(message.error);
+                return;
+            }
+            if (!capture.descriptor) throw new Error("Missing descriptor");
+            const frame=this.decodeFrame(data,capture.descriptor,capture.sequence,capture.samples);
+            if (capture.bytes+frame.payload.byteLength>capture.limit) throw new Error("Local memory limit exceeded");
+            capture.chunks.push(frame.payload);
+            capture.bytes+=frame.payload.byteLength;
+            capture.samples+=frame.count;
+            capture.sequence++;
+            this.status("Recording "+(capture.bytes/1048576).toFixed(2)+" MiB");
+        } catch (error) {
+            capture.reason=error.message;
+            socket.close();
+        }
+    },
+    stopLocal() {
+        if (!this.socket) return;
+        if (this.socket.readyState===WebSocket.OPEN) this.socket.send(JSON.stringify({type:"stop"}));
+        else this.socket.close();
+    },
+    finishLocal() {
+        const capture=this.capture;
+        if (!capture || !capture.samples) {
+            this.status(capture?capture.reason:"No captured data");
+            return;
+        }
+        this.get("download-data").disabled=false;
+        this.get("download-meta").disabled=capture.descriptor.kind==="af";
+        this.status((capture.complete?"Finished":"Partial capture")+" · "+capture.samples+" samples · "+capture.reason);
+    },
+    wavHeader(rate,bytes) {
+        const buffer=new ArrayBuffer(44), view=new DataView(buffer);
+        const ascii=(offset,text)=>{for(let i=0;i<text.length;i++) view.setUint8(offset+i,text.charCodeAt(i));};
+        ascii(0,"RIFF");view.setUint32(4,36+bytes,true);ascii(8,"WAVE");ascii(12,"fmt ");
+        view.setUint32(16,16,true);view.setUint16(20,1,true);view.setUint16(22,1,true);
+        view.setUint32(24,rate,true);view.setUint32(28,rate*2,true);view.setUint16(32,2,true);view.setUint16(34,16,true);
+        ascii(36,"data");view.setUint32(40,bytes,true);
+        return buffer;
+    },
+    download(blob,filename) {
+        const url=URL.createObjectURL(blob);
+        const anchor=document.createElement("a");
+        anchor.href=url;anchor.download=filename;
+        document.body.append(anchor);anchor.click();anchor.remove();
+        setTimeout(()=>URL.revokeObjectURL(url),1000);
+    },
+    downloadLocal(meta=false) {
+        const c=this.capture;
+        if (!c || !c.samples || this.socket) return;
+        const d=c.descriptor, name="OBS-"+c.id;
+        if (meta) {
+            const metadata={global:{"core:datatype":d.datatype,"core:sample_rate":d.sample_rate,"core:version":"1.2.5",
+                "core:description":"Independent "+d.kind+" capture; host time, end="+c.reason},
+                captures:[{"core:sample_start":0,"core:frequency":d.frequency,"core:datetime":c.timestamp}],annotations:[]};
+            this.download(new Blob([JSON.stringify(metadata,null,2)],{type:"application/json"}),name+".sigmf-meta");
+        } else if (d.kind==="af") {
+            this.download(new Blob([this.wavHeader(d.sample_rate,c.bytes),...c.chunks],{type:"audio/wav"}),name+".wav");
+        } else {
+            this.download(new Blob(c.chunks,{type:"application/octet-stream"}),name+".sigmf-data");
+        }
+    }
+};

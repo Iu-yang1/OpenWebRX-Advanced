@@ -1,3 +1,4 @@
+/* global ReceiverControls */
 //
 // Handle keyboard shortcuts
 //
@@ -184,8 +185,9 @@ Shortcuts.moveSelector = function(selector, steps) {
 Shortcuts.handleKey = function(event) {
     // Do not handle shortcuts when focused on an input or list selector
     var tag = document.activeElement? document.activeElement.tagName : null;
-    if (tag && (tag === 'INPUT' || tag === 'TEXTAREA'))
+    if (tag && (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') || document.activeElement?.isContentEditable)
         return;
+    if (typeof ReceiverControls !== 'undefined' && ReceiverControls.dispatch(event)) return;
 
     // Leave CTRL+<LETTER> combinations to the browser
     if (event.ctrlKey && event.key.match(/^[a-z]$/i)) return;

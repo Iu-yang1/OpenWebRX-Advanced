@@ -151,3 +151,39 @@ test('measurement traces keep linear power, reset on tuning and locate raw bins'
     assert.equal(s.markerReference,null);
     assert.equal(s.findPeak(1800,2100).frequency,1900);
 });
+
+test('observation protocol validates the exact binary sample sequence and builds mono WAV', () => {
+    const c = load('htdocs/lib/Observation.js', {});
+    const observation=vm.runInContext('Observation',c);
+    const buf=new ArrayBuffer(32), view=new DataView(buf);
+    view.setUint32(0,0x4f575331); view.setBigUint64(4,3n); view.setBigUint64(12,20n);
+    view.setUint32(20,1);
+    const frame=observation.decodeFrame(buf,{datatype:'cf32_le'},3,20);
+    assert.equal(frame.count,1);
+    assert.equal(frame.payload.byteLength,8);
+    assert.throws(()=>observation.decodeFrame(buf,{datatype:'cf32_le'},4,20),/discontinuous/);
+    assert.throws(()=>observation.decodeFrame(buf,{datatype:'ri16_le'},3,20),/Invalid/);
+    const wav=new DataView(observation.wavHeader(12000,24000));
+    assert.equal(wav.getUint32(24,true),12000);
+    assert.equal(wav.getUint16(22,true),1);
+    assert.equal(wav.getUint32(40,true),24000);
+});
+test('rotary keyboard mapping supports repeats and button actions without eval', () => {
+    const actions=[];
+    const c=load('htdocs/lib/ReceiverControls.js',{
+        tuneBySteps:n=>actions.push(n),
+        UI:{toggleMute:()=>actions.push('mute')},
+        Shortcuts:{},Observation:{}
+    });
+    const controls=vm.runInContext('ReceiverControls',c);
+    controls.mappings={F13:'tune_up',F14:'tune_down',F15:'mute'};
+    const event=(code,repeat=false)=>({code,repeat,preventDefault(){}});
+    assert.equal(controls.dispatch(event('F13')),true);
+    assert.equal(controls.dispatch(event('F13',true)),true);
+    assert.equal(controls.dispatch(event('F14')),true);
+    assert.equal(controls.dispatch(event('F15')),true);
+    assert.equal(controls.dispatch(event('F15',true)),true);
+    assert.deepEqual(actions,[1,1,-1,'mute']);
+    assert.equal(controls.dispatch(event('F16')),false);
+    assert.equal(controls.invoke('constructor'),false);
+});
