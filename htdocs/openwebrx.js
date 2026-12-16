@@ -1289,6 +1289,8 @@ function onAudioStart(apiType){
 var reconnect_timeout = false;
 
 function on_ws_closed() {
+    if (typeof Observation !== "undefined" && Observation.listening) Observation.stopListening("receiver disconnected",false);
+    if (typeof ReceiverControls !== "undefined") ReceiverControls.disconnectRemote();
     if (dspStatusTimer !== null) clearInterval(dspStatusTimer);
     dspStatusTimer = null;
     var demodulatorPanel = UI.getDemodulatorPanel();

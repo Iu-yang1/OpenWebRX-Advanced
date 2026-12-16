@@ -655,6 +655,9 @@
                         <label class="dsp-field"><span>Serial baud</span><select id="receiver-control-baud"><option>9600</option><option>19200</option><option>38400</option><option>57600</option><option selected>115200</option></select></label>
                         <div class="dsp-actions"><button type="button" onclick="ReceiverControls.connectSerial()">Connect serial</button><button type="button" onclick="ReceiverControls.disconnectSerial()">Disconnect serial</button></div>
                         <div id="receiver-control-device-status" class="advanced-control-status" aria-live="polite">Optional direct devices · HTTPS required remotely</div>
+                        <label class="dsp-field"><span>Remote control token</span><input type="password" id="receiver-control-token" autocomplete="off"></label>
+                        <div class="dsp-actions"><button type="button" onclick="ReceiverControls.connectRemote()">Enable remote control</button><button type="button" onclick="ReceiverControls.disconnectRemote()">Disable</button></div>
+                        <div id="receiver-control-remote-status" class="advanced-control-status" aria-live="polite">Remote control disabled</div>
                     </div>
                     <div id="openwebrx-section-spectrum_measurement" title="Relative FFT measurements; bin spacing is not calibrated RBW." class="openwebrx-section-divider" onclick="UI.toggleSection(this);">&blacktriangle;&nbsp;Spectrum measurements</div>
                     <div class="openwebrx-section advanced-receiver-section closed dsp-workspace">

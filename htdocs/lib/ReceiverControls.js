@@ -11,12 +11,13 @@ var ReceiverControls = {
         legacy_nr:{label:"Toggle legacy NR",run:()=>UI.toggleNR()},
         spectrum:{label:"Toggle spectrum",run:()=>UI.toggleSpectrum()},
         audio_record:{label:"Toggle listening audio recording",run:()=>UI.toggleRecording()},
-        observation:{label:"Start / stop local observation",run:()=>Observation.socket?Observation.stopLocal():Observation.startLocal()},
+        observation:{label:"Start / stop local observation",run:()=>(Observation.socket||Observation.listening)?Observation.stopLocal():Observation.startLocal()},
         eq_next:{label:"Next EQ preset",run:()=>ReceiverControls.nextPreset("eq")},
         nr_next:{label:"Next advanced NR preset",run:()=>ReceiverControls.nextPreset("nr")}
     },
     mappings: {},
     learning: false,
+    remoteSocket: null,
     hidDevices: new Map(),
     serialPort: null,
     serialReader: null,
@@ -65,6 +66,35 @@ var ReceiverControls = {
         if (!Object.hasOwn(this.actions,action)) return false;
         if (!repeat || this.actions[action].repeat) this.invoke(action);
         return true;
+    },
+    remoteStatus(message) {
+        document.getElementById("receiver-control-remote-status").textContent=message;
+    },
+    connectRemote() {
+        if (this.remoteSocket) return;
+        const token=document.getElementById("receiver-control-token").value;
+        const url=new URL("ws/control/",window.location.href);
+        url.protocol=url.protocol==="https:"?"wss:":"ws:";
+        const socket=new WebSocket(url);
+        this.remoteSocket=socket;
+        socket.onopen=()=>socket.send(JSON.stringify({type:"register",token,actions:this.listActions().map(a=>a.id)}));
+        socket.onmessage=event=>{
+            if(this.remoteSocket!==socket) return;
+            const value=JSON.parse(event.data);
+            if(value.type==="registered") this.remoteStatus("Session "+value.session);
+            else if(value.type==="invoke") {
+                let invoked=false,error=null;
+                try { invoked=this.invoke(value.action); if(!invoked) error="Unknown action"; }
+                catch(e) { error=e.message; }
+                socket.send(JSON.stringify({type:"result",command:value.command,invoked,error}));
+            } else if(value.type==="error") this.remoteStatus(value.error);
+        };
+        socket.onerror=()=>this.remoteStatus("Remote control connection failed");
+        socket.onclose=()=>{if(this.remoteSocket===socket){this.remoteSocket=null;this.remoteStatus("Remote control disconnected");}};
+        this.remoteStatus("Connecting remote control…");
+    },
+    disconnectRemote() {
+        if(this.remoteSocket) this.remoteSocket.close();
     },
     deviceStatus(message) {
         document.getElementById("receiver-control-device-status").textContent=message;
