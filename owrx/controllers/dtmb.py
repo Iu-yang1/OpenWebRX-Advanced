@@ -28,6 +28,7 @@ class Multiplex:
         self.status = "Waiting for IQ"
         self.decoder = None
         self.plot = ""
+        self.metrics = []
 
     def pump(self):
         try:
@@ -46,6 +47,8 @@ class Multiplex:
             message = line.decode(errors="replace").strip()
             if message.startswith("plot "):
                 self.plot = message[5:]
+            elif message.startswith("metrics "):
+                self.metrics = json.loads(message[8:])
             elif message.startswith("Lock "):
                 self.status = message
 
@@ -136,7 +139,8 @@ class TelevisionController(ObservationController):
             with lock:
                 mux = active.get(key)
                 status = mux.status if mux else "Idle"
-            return self.reply({"status": status, "plot": mux.plot if mux else ""})
+            return self.reply({"status": status, "plot": mux.plot if mux else "",
+                               "metrics": mux.metrics if mux else []})
         if mode not in ("ts", "mp4", "scan", "record"):
             raise ValueError("Invalid DTMB source, width or output")
         if not shutil.which("openwebrx-dtmb") or (mode == "mp4" and not shutil.which("ffmpeg")):
@@ -164,7 +168,7 @@ class TelevisionController(ObservationController):
             except queue.Empty:
                 return self.reply({"error": mux.status}, 504)
             if mode == "scan":
-                return self.scan(subscriber, first)
+                return self.scan(subscriber, first, frequency)
             self.stream_headers("video/mp2t")
             try:
                 self.forward(mux, subscriber, first, self.handler.wfile)
@@ -179,7 +183,7 @@ class TelevisionController(ObservationController):
         self.handler.end_headers()
         self.handler.close_connection = True
 
-    def scan(self, subscriber, first):
+    def scan(self, subscriber, first, frequency):
         sample = bytearray(first)
         while len(sample) < 2 * 1024 * 1024:
             try:
@@ -203,7 +207,7 @@ class TelevisionController(ObservationController):
                           if stream.get("codec_type") == "audio"],
                 "codecs": [stream.get("codec_name", "?") for stream in item["streams"]]
             })
-        self.reply({"programs": programs})
+        self.reply({"programs": programs, "frequency": frequency})
 
     @staticmethod
     def forward(mux, subscriber, data, output):

@@ -633,7 +633,8 @@
                     <div id="openwebrx-section-observation" title="Independent foreground and server recording on the active source profile." class="openwebrx-section-divider" onclick="UI.toggleSection(this);">&blacktriangle;&nbsp;Observation / recording</div>
                     <div class="openwebrx-section advanced-receiver-section closed dsp-workspace">
                         <details>
-                            <summary>DTMB · Digital TV</summary>
+                            <summary onclick="DtmbPlayer.loadChannels()">DTMB · Digital TV</summary>
+                            <label class="dsp-field"><span>Saved multiplex</span><select id="obs-tv-channels" onchange="DtmbPlayer.recall(this.value)"><option value="">Manual</option></select></label>
                             <label class="dsp-field"><span>Center Hz · 0 = SDR</span><input id="obs-tv-frequency" type="number" min="0" value="0"></label>
                             <label class="dsp-field"><span>Channel</span><select id="obs-tv-width"><option value="8">8 MHz</option><option value="6">6 MHz</option></select></label>
                             <label class="dsp-field"><span>Program</span><select id="obs-tv-program"><option value="0">Auto</option></select></label>
@@ -651,6 +652,8 @@
                             <output id="obs-tv-guide"></output>
                             <video controls playsinline id="obs-tv" style="width:100%"></video>
                             <canvas id="obs-tv-plot" width="480" height="180" style="width:100%" hidden></canvas>
+                            <canvas id="obs-tv-history" width="480" height="100" style="width:100%" hidden></canvas>
+                            <output id="obs-tv-info"></output>
                             <output id="obs-tv-status" aria-live="polite"></output>
                         </details>
                         <label class="dsp-field"><span>Capture preset</span><select id="obs-kind"><option value="if">Channel IF · SigMF</option><option value="af">Audio AF · WAV</option><option value="iq">Wideband IQ · SigMF</option></select></label>

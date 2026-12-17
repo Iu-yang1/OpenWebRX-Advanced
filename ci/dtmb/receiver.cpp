@@ -6,6 +6,13 @@
 #include <vector>
 
 static void report(const dect2::DtmbTelemetry& t) {
+    if (std::isfinite(t.snrDb) && std::isfinite(t.merDb)) {
+        std::fprintf(stderr, "metrics [%.2f,%.2f,%llu,%llu,%llu,%llu,%d,%d,%d,%d,%d]\n",
+            t.snrDb, t.merDb, (unsigned long long)t.blocksOk,
+            (unsigned long long)t.blocksBad, (unsigned long long)t.cwDropped,
+            (unsigned long long)t.bchCorrected, t.header, t.carriers,
+            t.mapping, t.rate, t.interleaver);
+    }
     std::ostringstream line;
     line << "plot " << t.cirFirst << " ";
     for (const auto& cell : t.cells) {

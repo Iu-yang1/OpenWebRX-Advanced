@@ -324,6 +324,73 @@ var Observation = {
 };
 
 globalThis.DtmbPlayer = {
+    history: [],
+    loadChannels() {
+        if (typeof currentprofile === "undefined" || !currentprofile) return;
+        this.storageKey = "dtmb.channels." + currentprofile.sdr_id;
+        try {
+            this.channels = JSON.parse(localStorage.getItem(this.storageKey) || "{}");
+        } catch {
+            this.channels = {};
+        }
+        Observation.fillSelect("tv-channels", [["", "Manual"], ...Object.entries(this.channels)]);
+    },
+    recall(key) {
+        if (!key) return;
+        const [hz, width] = key.split("/");
+        Observation.get("tv-frequency").value = hz;
+        Observation.get("tv-width").value = width;
+        this.scan();
+    },
+    saveChannel(frequency, width, programs) {
+        this.loadChannels();
+        const key = frequency + "/" + width;
+        const names = programs.map(p => p.name || p.id).join(", ");
+        this.channels[key] = frequency / 1e6 + " MHz · " + names;
+        try {
+            localStorage.setItem(this.storageKey, JSON.stringify(this.channels));
+        } catch {
+            return;
+        }
+        this.loadChannels();
+        Observation.get("tv-channels").value = key;
+    },
+    drawHistory(metrics) {
+        const canvas = Observation.get("tv-history");
+        const label = Observation.get("tv-info");
+        canvas.hidden = !metrics?.length;
+        if (canvas.hidden) {
+            label.textContent = "";
+            this.history = [];
+            return;
+        }
+        const [cn, mer, good, bad, dropped, corrected, pn, carriers, mapping, rate, interleave] = metrics;
+        const format = [[420,595,945][pn], ["4QAM-NR","4QAM","16QAM","32QAM","64QAM"][mapping],
+            [0.4,0.6,0.8][rate]];
+        label.textContent = (format.every(Boolean) ? "PN" + format.join(" · ") +
+            " · C=" + carriers + " · IL " + interleave + " | " : "") +
+            "BCH corrected " + corrected + " · FEC dropped " + dropped;
+        this.history.push([cn, mer, good, bad]);
+        if (this.history.length > 120) this.history.shift();
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#10191e";
+        ctx.fillRect(0, 0, 480, 100);
+        ["C/N", "MER"].forEach((name, series) => {
+            ctx.strokeStyle = ctx.fillStyle = series ? "#ffbd66" : "#67e6ca";
+            ctx.fillText(name + " · dB", 6 + series * 80, 12);
+            ctx.beginPath();
+            this.history.forEach((sample, index) => {
+                const y = Math.max(17, Math.min(98, 98 - 2 * sample[series]));
+                ctx.lineTo(480 - (this.history.length - index) * 4, y);
+            });
+            ctx.stroke();
+        });
+        const first = this.history[0];
+        const errors = bad - first[3];
+        const total = good - first[2] + errors;
+        if (total > 0 && errors >= 0)
+            ctx.fillText("Failed codewords " + (100 * errors / total).toFixed(2) + "%", 200, 12);
+    },
     plot(data, width) {
         const canvas = Observation.get("tv-plot");
         canvas.hidden = !data;
@@ -404,7 +471,9 @@ globalThis.DtmbPlayer = {
         status.textContent = "Scanning " + (Number(params.get("frequency")) || "SDR center") + "…";
         try {
             const response = await Observation.api("/dtmb?mode=scan&" + params, {signal});
-            const {programs} = await response.json();
+            const {programs, frequency} = await response.json();
+            if (signal?.aborted) return false;
+            if (programs.length) this.saveChannel(frequency, params.get("width"), programs);
             const select = Observation.get("tv-program");
             select.length = 1;
             for (const program of programs) {
@@ -431,6 +500,7 @@ globalThis.DtmbPlayer = {
         if (this.abort) this.abort.abort();
         clearInterval(this.timer);
         this.plot("");
+        this.drawHistory([]);
         const video = Observation.get("tv");
         video.pause();
         video.removeAttribute("src");
@@ -462,15 +532,16 @@ globalThis.DtmbPlayer = {
                     if (!abort.signal.aborted) {
                         status.textContent = info.status;
                         this.plot(info.plot, params.get("width"));
+                        this.drawHistory(info.metrics);
                     }
                 } catch (error) {
                     if (!abort.signal.aborted) status.textContent = error.message;
                 }
             }, 1500);
             const stream = (await request(mode)).body.getReader();
-            let buffer;
+            let buffer, media;
             if (!file) {
-                const media = new MediaSource();
+                media = new MediaSource();
                 const opened = new Promise(resolve => media.addEventListener("sourceopen", resolve, {once:true}));
                 video.src = this.url = URL.createObjectURL(media);
                 await opened;
@@ -478,7 +549,9 @@ globalThis.DtmbPlayer = {
                 // A shared encoder can already be minutes into its timeline.
                 buffer.mode = "sequence";
                 video.muted = true;
-                video.play().catch(() => {});
+                video.play().catch(error => {
+                    if (!abort.signal.aborted) status.textContent = error.message;
+                });
             }
             const update = action => new Promise((resolve, reject) => {
                 buffer.onupdateend = resolve;
@@ -487,7 +560,10 @@ globalThis.DtmbPlayer = {
             });
             while (!abort.signal.aborted) {
                 const {value, done} = await stream.read();
-                if (done) break;
+                if (done) {
+                    if (media?.readyState === "open") media.endOfStream();
+                    break;
+                }
                 if (file) await file.write(value);
                 else {
                     if (buffer.buffered.length && video.currentTime - buffer.buffered.start(0) > 40)

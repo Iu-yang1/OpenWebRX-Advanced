@@ -25,6 +25,13 @@ const assert = require("node:assert/strict");
                 window.currentprofile = {sdr_id:"mock"};
                 Observation.configureAccess("test-ticket");
                 document.querySelector("details").open = true;
+                DtmbPlayer.saveChannel(554000000, 8, [{name:"Test", id:1}]);
+                DtmbPlayer.loadChannels();
+                if (Observation.get("tv-channels").value !== "554000000/8")
+                    throw new Error("Channel recall failed");
+                DtmbPlayer.drawHistory([30, 29, 100, 1, 0, 5, 2, 3780, 2, 2, 2]);
+                if (!Observation.get("tv-info").textContent.includes("PN945"))
+                    throw new Error("Missing DTMB modulation report");
                 DtmbPlayer.start("mp4");
             });
             await page.waitForFunction(() => {

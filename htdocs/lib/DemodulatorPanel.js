@@ -38,6 +38,7 @@ function DemodulatorPanel(el) {
             UI.toggleSection(section, true);
             const panel = document.getElementById('obs-tv').closest('details');
             panel.open = true;
+            globalThis.DtmbPlayer.loadChannels();
             panel.scrollIntoView({block: 'nearest'});
             $(this).val(self.mode && $(this).find('option').toArray().some(
                 option => option.value === self.mode.modulation) ? self.mode.modulation : 'none');
