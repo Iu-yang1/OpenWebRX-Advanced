@@ -1927,7 +1927,18 @@ function secondary_demod_waterfall_set_zoom(low_cut, high_cut) {
     secondary_demod_update_channel_freq_from_event();
 }
 
+let pendingTvChange;
 function sdr_profile_changed() {
+    clearTimeout(pendingTvChange);
+    const selected = $('#openwebrx-sdr-profiles-listbox').val();
+    if (selected && /\|dtmb-\d+$/.test(selected)) {
+        pendingTvChange = setTimeout(() => {
+            if ($('#openwebrx-sdr-profiles-listbox').val() === selected) sendProfileChange();
+        }, 300);
+    } else sendProfileChange();
+}
+
+function sendProfileChange() {
     var value = $('#openwebrx-sdr-profiles-listbox').val();
     var key = UI.getDemodulatorPanel().getMagicKey();
     ws.send(JSON.stringify({

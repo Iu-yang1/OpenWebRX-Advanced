@@ -164,6 +164,7 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
 
         # Get initial robot score based on the number of recent connections
         self.lastProfileChange = time.time()
+        self.nextTvChange = 0.0
         self.robotAlert = ClientRegistry.getSharedInstance().robotScore(self)
         # Ban the suspected robot
         if self.robotAlert >= 30 and Config.get()["bot_ban_enabled"]:
@@ -468,6 +469,8 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
         # Set new SDR source
         self.setSdr(sdr)
 
+        profiles = self.sdr.getProfiles()
+        target = profiles[profile] if profile in profiles else {}
         # Locked source's profile can only be changed with a key
         if self.sdr.isLocked(profile) and not allowed:
             # Tell client of locked profile
@@ -475,6 +478,15 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
             # Force update back to the current profile
             self.resetSdr()
 
+        elif "start_mod" in target and target["start_mod"] == "dtmb":
+            # A TV channel is a profile. Coalesce rapid retunes without banning the shared IP.
+            now = time.monotonic()
+            if now < self.nextTvChange and self.stack["bot_ban_enabled"]:
+                self.write_log_message("DTMB tuner busy. Try the channel again.")
+                self.resetSdr()
+                return
+            self.nextTvChange = now + 0.25
+            self.sdr.activateProfile(profile)
         else:
             # Keep track of frequent profile changes
             thisChange = time.time()

@@ -59,6 +59,9 @@ def assemble(inputs, dest, lock=None):
     if len(apps) != 1:
         raise ValueError("Expected one application DEB")
     add(apps[0], "application")
+    tv = inputs / "application" / "openwebrx-dtmb.deb"
+    if tv.exists():
+        add(tv, "dtmb")
     manifest = dict(target=lock["target"], packages=rows, features=lock["features"],
                     pending=lock["pending"], complete=not any(
                         "pending" in group.split("+") for group in lock["features"].values()),
