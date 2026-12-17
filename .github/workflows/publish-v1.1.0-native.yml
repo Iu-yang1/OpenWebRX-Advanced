@@ -1,0 +1,92 @@
+name: Attach v1.1.0 native installation packages
+on:
+  push:
+    branches: [release/v1.1.0]
+    paths: [.github/workflows/publish-v1.1.0-native.yml]
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: publish-openwebrx-v1.1.0
+  cancel-in-progress: false
+jobs:
+  attach:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_COMMIT: b0590f17cf8839188f76f584d738e83b8aebe195
+      TESTED_HEAD: cb4b9735d8230d82f334653e6629e95d437da7d2
+    steps:
+      - name: Verify complete native bundle and Debian application
+        run: |
+          set -euo pipefail
+          mkdir -p assets station bookworm
+          repo="$GITHUB_REPOSITORY"
+          fetch() {
+            local run="$1" id="$2" digest="$3" file="$4"
+            gh api "repos/$repo/actions/runs/$run" |
+              jq -e --arg head "$TESTED_HEAD" '.head_sha == $head and .conclusion == "success"'
+            gh api "repos/$repo/actions/artifacts/$id" |
+              jq -e --arg head "$TESTED_HEAD" --arg digest "sha256:$digest" --argjson run "$run" \
+                '.workflow_run.head_sha == $head and .workflow_run.id == $run and .digest == $digest and .expired == false'
+            gh api "repos/$repo/actions/artifacts/$id/zip" > "$file"
+            printf '%s  %s\n' "$digest" "$file" | sha256sum --strict -c
+          }
+          fetch 49804387818 17006646312 7e855005ce15214a2e726523485aa2cd3abbea0d281e73746db2d1a905722c31 full.zip
+          fetch 49804370286 17003661744 ccd7ed5c0a5bf5f8b4c14e2d5b84873b39f9f711c27cda48add01adcc8e63efe app.zip
+          bundle=openwebrx-advanced-v1.1.0-resolute-amd64.tar.gz
+          unzip -p full.zip "$bundle" > "assets/$bundle"
+          tar -xzf "assets/$bundle" -C station
+          (cd station && sha256sum --strict -c SHA256SUMS)
+          bash -n station/install.sh
+          jq -e '.complete and .target.distribution == "ubuntu" and .target.version == "26.04" and .target.architecture == "amd64" and .packages.openwebrx.version == "1.2.133+advanced.v1.1.0" and (.packages | has("satdump") and has("dxlaprs-tetra") and has("codecserver-driver-softmbe-neo") and has("openwebrx-deepfilternet"))' station/manifest.json
+          test "$(find station/packages -maxdepth 1 -name '*.deb' | wc -l)" = "$(jq '.packages | length' station/manifest.json)"
+          cp station/manifest.json assets/resolute-amd64-manifest.json
+          unzip -q app.zip -d bookworm
+          (cd bookworm && sha256sum --strict -c SHA256SUMS)
+          deb=bookworm/openwebrx_1.2.133+advanced.v1.1.0_all.deb
+          test "$(dpkg-deb -f "$deb" Package)" = openwebrx
+          test "$(dpkg-deb -f "$deb" Version)" = '1.2.133+advanced.v1.1.0'
+          test "$(dpkg-deb -f "$deb" Architecture)" = all
+          cp "$deb" assets/
+          (cd assets && sha256sum "$bundle" *.deb resolute-amd64-manifest.json > native-SHA256SUMS)
+      - name: Upload packages and update the existing release notes
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          tag=v1.1.0
+          test "$(gh api "repos/$repo/git/ref/tags/$tag" --jq .object.sha)" = "$RELEASE_COMMIT"
+          release="repos/$repo/releases/tags/$tag"
+          gh api "$release" | jq -e '.draft == false and .prerelease == false and .immutable == false'
+          gh release upload "$tag" --repo "$repo" --clobber assets/*
+          gh api "$release" > uploaded.json
+          for file in assets/*; do
+            digest=$(sha256sum "$file" | cut -d' ' -f1)
+            jq -e --arg name "${file##*/}" --arg digest "sha256:$digest" \
+              'any(.assets[]; .name == $name and .digest == $digest)' uploaded.json
+          done
+          jq -r .body uploaded.json > release-notes.md
+          if ! grep -Fx '### 本地 DEB 安装' release-notes.md; then
+            cat >> release-notes.md <<'EOF'
+
+          ### 本地 DEB 安装
+
+          - **完整台站升级包** `openwebrx-advanced-v1.1.0-resolute-amd64.tar.gz` 适用于 Ubuntu 26.04 (Resolute) amd64、系统 Python 3.14、已运行 CSDR/PyCSDR 0.18.45 的台站。包含应用、原生 DSP 与解码器 DEB、清单和升级脚本。普通系统依赖可通过配置的 APT 仓库获取；按上一节的组件说明使用 TetraRX 和本地 AMBE。
+          - **Debian 12 (Bookworm) 应用包** `openwebrx_1.2.133+advanced.v1.1.0_all.deb` 在 Debian 12 构建，依赖由现有软件源和台站提供。完整台站升级包的原生二进制面向 Ubuntu 26.04。
+          - `native-SHA256SUMS` 包含两个包和台站清单的校验值。只下载其中一个包时，可用 `sha256sum --ignore-missing -c native-SHA256SUMS` 验证已下载文件。
+
+          Ubuntu 台站核对校验值后，执行以下命令。升级前备份现有台站配置与数据。
+
+          ```sh
+          mkdir -p openwebrx-v1.1.0-station
+          tar -xzf openwebrx-advanced-v1.1.0-resolute-amd64.tar.gz -C openwebrx-v1.1.0-station
+          cd openwebrx-v1.1.0-station
+          sudo bash install.sh
+          ```
+
+          [完整台站包及 Test 5 / Test 7.4 迁移测试](https://github.com/Iu-yang1/OpenWebRX-Advanced/actions/runs/49804387818) · [Debian 12 应用包 CI](https://github.com/Iu-yang1/OpenWebRX-Advanced/actions/runs/49804370286)
+          EOF
+            gh release edit "$tag" --repo "$repo" --notes-file release-notes.md
+          fi
+          gh api "$release" --jq '{html_url, draft, prerelease, assets: [.assets[].name]}'
