@@ -23,3 +23,10 @@ not constitute a third-party copyright or patent grant. Public registry release
 must have the applicable permissions and corresponding source obligations satisfied.
 The candidate build and its acceptance artifacts are not a declaration that all
 redistribution requirements are satisfied.
+
+DTMB private FFmpeg 7.1.2 (GPL v2 or later, libx264 enabled) uses the
+[AVS+ and DRA patch](https://github.com/maliwen2015/ffmpeg_cavs_dra/tree/eb94ceb887b47b6ecfbda9da43273dd65246df1e)
+(MIT). Source archive, patch, license texts and build script are installed in
+`/usr/share/doc/openwebrx-dtmb/codecs`. libx264 is supplied by the distribution
+(GPL, see the installed package copyright). Software licenses do not grant
+separate patent rights.

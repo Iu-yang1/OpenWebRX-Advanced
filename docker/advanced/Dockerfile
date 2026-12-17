@@ -18,7 +18,7 @@ COPY ci/dtmb /tmp/tv/scripts
 RUN --mount=type=bind,from=station,target=/bundle \
     if ls /bundle/packages/openwebrx-dtmb_*.deb >/dev/null 2>&1; then \
         cp /bundle/packages/openwebrx-dtmb_*.deb openwebrx-dtmb.deb; \
-    else bash scripts/package.sh; fi
+    else apt-get update && apt-get install -y nasm libx264-dev patch && bash scripts/package.sh; fi
 
 FROM ubuntu:26.04
 ARG OWRX_VARIANT=full-local
@@ -34,7 +34,7 @@ RUN --mount=type=bind,from=station,target=/bundle \
     bash /usr/local/bin/owrx-install-bundle "$OWRX_VARIANT"
 RUN --mount=type=bind,from=dtmb,source=/tmp/tv,target=/tv \
     apt-get update && apt-get install -y --no-install-recommends /tv/openwebrx-dtmb.deb && \
-    openwebrx-dtmb 10000000 8 4 </dev/null && rm -rf /var/lib/apt/lists/*
+    /usr/lib/openwebrx/dtmb/ffmpeg -hide_banner -decoders | grep libdra && openwebrx-dtmb 10000000 8 4 </dev/null && rm -rf /var/lib/apt/lists/*
 COPY docker/advanced/collect-licenses.py /usr/local/bin/owrx-collect-licenses
 COPY docker/advanced/THIRD-PARTY.md /usr/share/openwebrx-advanced/THIRD-PARTY.md
 COPY ci/native-decoders/sources.json /usr/share/openwebrx-advanced/source-lock.json
