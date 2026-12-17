@@ -18,16 +18,6 @@ def encoder_options(name):
             "-pix_fmt", "yuv420p"]
 
 
-def command(program, audio, encoder):
-    selector = f"0:p:{program}" if program else "0"
-    video = encoder_options(encoder)
-    device = video[:2] if encoder == "h264_vaapi" else []
-    return ["ffmpeg", "-loglevel", "error", *device, "-f", "mpegts", "-i", "pipe:0",
-            "-map", selector + ":v:0", "-map", selector + f":a:{audio}?",
-            *video[len(device):], "-g", "25", "-c:a", "aac", "-f", "mp4",
-            "-movflags", "frag_keyframe+empty_moov+default_base_moof", "pipe:1"]
-
-
 def select_tracks(services, program, audio):
     available = [s for s in services if s["tracks"] and (not program or s["id"] == program)]
     if not available:
@@ -67,7 +57,7 @@ def track_command(video, sound, encoder):
     if video and options[0] == "-vaapi_device":
         args.extend(options[:2])
         options = options[2:]
-    args.extend(["-analyzeduration", "1000000", "-probesize", "1048576", "-f", "mpegts", "-i", "pipe:0"])
+    args.extend(["-analyzeduration", "1500000", "-probesize", "1572864", "-f", "mpegts", "-i", "pipe:0"])
     if video:
         args.extend(["-map", f"0:i:{video['pid']}", *options, "-g", "25"])
     if sound:

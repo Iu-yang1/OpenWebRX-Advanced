@@ -203,8 +203,10 @@ class TelevisionController(ObservationController):
 
     @staticmethod
     def forward(mux, subscriber, data, output):
-        while not mux.stop.is_set() and subscriber in mux.clients:
+        while data and subscriber in mux.clients:
             output.write(data)
+            if mux.stop.is_set() and subscriber.empty():
+                break
             data = subscriber.get(timeout=10)
 
     def play(self, key, program, audio):

@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 (async () => {
     const browser = await chromium.launch({channel:"chrome", headless:true});
     try {
-        for (const fixture of ["recovered.mp4", "shared.mp4", "audio.mp4", "video.mp4"]) {
+        for (const fixture of ["recovered.mp4", "shared.mp4", "audio.mp4", "video.mp4", "broadcast.mp4"]) {
             const page = await browser.newPage();
             const html = fs.readFileSync("htdocs/index.html", "utf8");
             const start = html.indexOf('<section id="openwebrx-panel-dtmb"');

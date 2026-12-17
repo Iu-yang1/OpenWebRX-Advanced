@@ -29,6 +29,7 @@ jobs:
           ffprobe -v error -show_entries stream=codec_name -of csv private.mp4 | grep -Fx stream,aac
           PYTHONPATH=. python3 integration/dtmb_shared.py
           PYTHONPATH=. python3 integration/dtmb_codecs.py
+          PYTHONPATH=. python3 integration/dtmb_broadcast.py
           bash ci/dtmb/multiplex.sh
           PYTHONPATH=. python3 integration/dtmb_multiplex.py
           ffprobe -v error -show_entries stream=codec_name -of csv shared.mp4 | grep -Fx stream,h264
@@ -71,6 +72,8 @@ jobs:
             shared.mp4
             audio.mp4
             video.mp4
+            broadcast.mp4
+            broadcast.ts
             services.json
             101-0.mp4
             101-1.mp4

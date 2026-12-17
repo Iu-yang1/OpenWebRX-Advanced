@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 
 from owrx.dtmb_guide import probe_programs
-from owrx.dtmb_video import command
+from owrx.dtmb_video import select_tracks, track_command
 
 source = Path("multi.ts").read_bytes()
 for width in (8, 6):
@@ -19,7 +19,8 @@ for width in (8, 6):
 
 Path("services.json").write_text(json.dumps({"programs": services, "frequency": 554000000}))
 for service, track, hz in [(101, 0, 440), (101, 1, 880), (202, 0, 660)]:
-    video = subprocess.run(command(service, track, "libx264"), input=recovered, stdout=subprocess.PIPE,
+    picture, audio, _ = select_tracks(services, service, track)
+    video = subprocess.run(track_command(picture, audio, "libx264"), input=recovered, stdout=subprocess.PIPE,
                            check=True, timeout=45).stdout
     Path(f"{service}-{track}.mp4").write_bytes(video)
     pcm = subprocess.run(["ffmpeg", "-v", "error", "-i", "pipe:0", "-vn", "-ac", "1", "-ar", "8000",
