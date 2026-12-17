@@ -1,7 +1,7 @@
 name: DTMB receiver
 on:
   push:
-    branches: [feature/v1.2-dtmb]
+    branches: [feature/v1.2-dtmb, test/dtmb-ui]
   workflow_dispatch:
 permissions:
   contents: read
@@ -38,11 +38,19 @@ jobs:
             apt-get install -y --no-install-recommends build-essential dpkg-dev debhelper dh-python python3-all python3-setuptools python3-distutils-extra
             dpkg-buildpackage -b -us -uc
             cp ../openwebrx_*_all.deb dist/
+            mkdir app
+            cp dist/openwebrx_*_all.deb app/
+            (cd app && sha256sum *.deb > SHA256SUMS)
             dpkg-deb -x dist/openwebrx_*_all.deb /tmp/app
             test -s /tmp/app/usr/lib/python3/dist-packages/owrx/controllers/dtmb.py
             test -s /tmp/app/usr/lib/python3/dist-packages/owrx/dtmb_video.py
           fi
           (cd dist && sha256sum *.deb > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        if: matrix.image == 'debian:12'
+        with:
+          name: openwebrx-dtmb-test2-app
+          path: app/
       - uses: actions/upload-artifact@v4
         with:
           name: openwebrx-dtmb-${{ env.DIST }}-amd64
@@ -64,8 +72,12 @@ jobs:
           name: dtmb-playback
       - run: npm install --no-save --no-package-lock playwright@1.56.1
       - run: node integration/dtmb-playback.cjs
+      - name: aislop report
+        continue-on-error: true
+        run: npx --yes aislop@0.22.1 ci
 
   test-images:
+    if: github.event_name == 'workflow_dispatch' && github.ref_name != 'test/dtmb-ui'
     needs: receiver
     runs-on: ubuntu-24.04
     steps:

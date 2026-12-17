@@ -33,17 +33,6 @@ function DemodulatorPanel(el) {
     });
     el.on('change', '.openwebrx-secondary-demod-listbox', function() {
         var value = $(this).val();
-        if (value === 'dtmb') {
-            const section = document.getElementById('openwebrx-section-observation');
-            UI.toggleSection(section, true);
-            const panel = document.getElementById('obs-tv').closest('details');
-            panel.open = true;
-            globalThis.DtmbPlayer.loadChannels();
-            panel.scrollIntoView({block: 'nearest'});
-            $(this).val(self.mode && $(this).find('option').toArray().some(
-                option => option.value === self.mode.modulation) ? self.mode.modulation : 'none');
-            return;
-        }
         if (value === 'none') {
             self.disableDigiMode();
         } else {
@@ -65,6 +54,7 @@ function DemodulatorPanel(el) {
 
 // Digital broadcasts are primary demodulators, not secondary audio decoders.
 DemodulatorPanel.broadcastModes = [
+    {modulation: 'dtmb', name: 'DTMB', dependency: 'OnAir'},
     {modulation: 'drm', name: 'DRM', dependency: 'Dream'},
     {modulation: 'dab', name: 'DAB / DAB+', dependency: 'ETI + Dablin'},
     {modulation: 'hdr', name: 'HD Radio', dependency: 'NRSC5'}
@@ -103,7 +93,6 @@ DemodulatorPanel.prototype.render = function() {
             '<select class="openwebrx-secondary-demod-listbox">' +
                 '<option value="none"></option>' +
                 '<optgroup label="Digital broadcast">' +
-                '<option value="dtmb">DTMB · TV panel</option>' +
                 DemodulatorPanel.broadcastModes.map(function(m) {
                     const available = Modes.findByModulation(m.modulation);
                     return '<option value="' + m.modulation + '"' +
@@ -230,6 +219,11 @@ DemodulatorPanel.prototype.updatePanels = function() {
     });
 
     modulation = this.getDemodulator().get_modulation();
+    const television = document.getElementById('openwebrx-panel-dtmb');
+    if (modulation === 'dtmb' && television.hidden) {
+        television.hidden = false;
+        DtmbPlayer.loadChannels();
+    }
     var showing = 'openwebrx-panel-metadata-' + modulation;
     var metaPanels = $(".openwebrx-meta-panel");
     metaPanels.each(function (_, p) {
@@ -266,6 +260,10 @@ DemodulatorPanel.prototype.startDemodulator = function() {
 DemodulatorPanel.prototype.stopDemodulator = function() {
     if (!this.demodulator) {
         return;
+    }
+    if (this.mode?.modulation === 'dtmb') {
+        DtmbPlayer.stop();
+        document.getElementById('openwebrx-panel-dtmb').hidden = true;
     }
     this.demodulator.stop();
     this.demodulator = null;

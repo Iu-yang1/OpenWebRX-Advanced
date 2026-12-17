@@ -8,9 +8,9 @@ const assert = require("node:assert/strict");
         for (const fixture of ["recovered.mp4", "shared.mp4"]) {
             const page = await browser.newPage();
             const html = fs.readFileSync("htdocs/index.html", "utf8");
-            const start = html.indexOf("<details>", html.indexOf('id="openwebrx-section-observation"'));
-            assert.ok(start >= 0);
-            const panel = html.slice(start, html.indexOf("</details>",start) + 10);
+            const start = html.indexOf('<section id="openwebrx-panel-dtmb"');
+            assert.ok(start >= 0 && start < html.indexOf('id="openwebrx-section-controls"'));
+            const panel = html.slice(start, html.indexOf("</section>", start) + 10);
             await page.route("http://station.test/**", async route => {
                 const url = new URL(route.request().url());
                 if (url.pathname === "/") return route.fulfill({contentType:"text/html", body:panel});
@@ -20,11 +20,32 @@ const assert = require("node:assert/strict");
                 return route.fulfill({contentType:"video/mp4", path:fixture});
             });
             await page.goto("http://station.test/");
-            await page.addScriptTag({path:"htdocs/lib/Observation.js"});
+            for (const file of ["jquery-3.7.1.min", "Modes", "Demodulator", "DemodulatorPanel", "Observation"])
+                await page.addScriptTag({path:"htdocs/lib/" + file + ".js"});
             await page.evaluate(() => {
                 window.currentprofile = {sdr_id:"mock"};
                 Observation.configureAccess("test-ticket");
-                document.querySelector("details").open = true;
+                const sent = [];
+                window.ws = {send: raw => sent.push(JSON.parse(raw))};
+                window.audioEngine = {getOutputRate: () => 12000};
+                window.bandwidth = 10000000;
+                window.UI = {loadBandpass: () => null};
+                window.getLogSmeterValue = v => v;
+                window.mkenvelopes = window.get_visible_freq_range = window.toggle_panel = () => {};
+                $.fn.metaPanel = $.fn.frequencyDisplay = function() { return this; };
+                $.fn.tuneableFrequencyDisplay = () => ({setFrequency() {}});
+                Modes.modes = ["drm", "dtmb", "nfm"].map(modulation => ({modulation, type:"analog"}));
+                $("body").prepend('<div class="openwebrx-modes"></div>');
+                const receiver = new DemodulatorPanel($("body"));
+                receiver.center_freq = 554000000;
+                receiver.render();
+                receiver.setMode("drm");
+                const select = $(".openwebrx-secondary-demod-listbox");
+                select.val("dtmb").trigger("change");
+                if (select.val() !== "dtmb" || document.querySelector("section").hidden ||
+                    !sent.some(m => m.params?.mod === "dtmb") || !location.hash.includes("mod=dtmb"))
+                    throw new Error("DTMB selection did not persist");
+                window.receiver = receiver;
                 DtmbPlayer.saveChannel(554000000, 8, [{name:"Test", id:1}]);
                 DtmbPlayer.loadChannels();
                 if (Observation.get("tv-channels").value !== "554000000/8")
@@ -44,7 +65,12 @@ const assert = require("node:assert/strict");
                     throw new Error(video.error?.message || status);
                 return !video.hidden && video.videoWidth > 0 && video.currentTime > 0.1;
             }, null, {timeout:15000});
-            await page.evaluate(() => DtmbPlayer.stop());
+            await page.evaluate(() => {
+                receiver.setMode("drm");
+                if (!document.querySelector("section").hidden || !Observation.get("tv").hidden ||
+                    $(".openwebrx-secondary-demod-listbox").val() !== "drm")
+                    throw new Error("Leaving DTMB did not restore DRM");
+            });
             await page.close();
             console.log("Decoded and played", fixture);
         }

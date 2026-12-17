@@ -1,6 +1,17 @@
 from owrx.property import PropertyLayer
 
 
+def dtmb_profiles():
+    return {
+        f"dtmb-{mhz}": PropertyLayer(
+            name=f"DTMB · {mhz} MHz · 8 MHz",
+            center_freq=mhz * 1000000, start_freq=mhz * 1000000,
+            samp_rate=10000000, start_mod="dtmb", tuning_step="1000",
+        )
+        for mhz in range(474, 563, 8)
+    }
+
+
 defaultConfig = PropertyLayer(
     version=8,
     max_clients=20,
@@ -346,6 +357,7 @@ defaultConfig = PropertyLayer(
                         start_mod="nfm",
                         tuning_step="25000",
                     ),
+                    **dtmb_profiles(),
                 }
             ),
         ),
@@ -368,7 +380,7 @@ defaultConfig = PropertyLayer(
     station_control_local_devices="[]",
     station_control_target="",
     station_observation_token="",
-    station_observation_browser=False,
+    station_observation_browser=True,
     allow_audio_recording=True,
     allow_remote_config=True,
     allow_chat=True,

@@ -954,6 +954,17 @@ function on_ws_recv(evt) {
                         bookmarks.loadLocalBookmarks();
 
                         if ('sdr_id' in config || 'profile_id' in config) {
+                            if (config.profile_id && currentprofile.profile_id &&
+                                    config.profile_id !== currentprofile.profile_id &&
+                                    (config.start_mod === 'dtmb' || demodulatorPanel.mode?.modulation === 'dtmb')) {
+                                // Previous tuning hash must not override the new TV channel or return profile.
+                                history.replaceState(null, '', location.pathname + location.search);
+                                Observation.get('tv-frequency').value = 0;
+                                Observation.get('tv-width').value = 8;
+                                Observation.get('tv-program').replaceChildren(new Option('Auto', 0));
+                                Observation.get('tv-audio').replaceChildren(new Option('Default', 0));
+                                Observation.get('tv-guide').textContent = '';
+                            }
                             currentprofile['sdr_id'] = config['sdr_id'] || currentprofile['sdr_id'];
                             currentprofile['profile_id'] = config['profile_id'] || currentprofile['profile_id'];
                             $('#openwebrx-sdr-profiles-listbox').val(currentprofile.toString());

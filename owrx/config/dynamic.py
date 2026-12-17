@@ -18,6 +18,22 @@ class DynamicConfig(PropertyLayer):
         except FileNotFoundError:
             pass
         Migrator.migrate(self)
+        if "sdrs" in self:
+            self.add_dtmb_profiles()
+
+    def add_dtmb_profiles(self):
+        from owrx.config.defaults import dtmb_profiles
+
+        for device in self["sdrs"].values():
+            if "type" not in device or device["type"] != "sdrplay" or "profiles" not in device:
+                continue
+            profiles = device["profiles"]
+            if "dtmb_presets_added" in device:
+                continue
+            for key, preset in dtmb_profiles().items():
+                if key not in profiles:
+                    profiles[key] = preset
+            device["dtmb_presets_added"] = True
 
     @staticmethod
     def _toLayer(dictionary: dict):

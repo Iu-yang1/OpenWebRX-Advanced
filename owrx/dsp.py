@@ -688,7 +688,8 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
         elif demod == "dab":
             from csdr.chain.dablin import Dablin
             return Dablin(self.props["dab_output_rate"])
-        elif demod == "empty":
+        elif demod in ("empty", "dtmb"):
+            # Television reads full-rate IQ in TelevisionController and delivers its own audio.
             from csdr.chain.analog import Empty
             return Empty()
         elif demod == "iq":

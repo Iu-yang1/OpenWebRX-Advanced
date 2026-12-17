@@ -11,6 +11,7 @@ var Observation = {
     token() { return this.browserToken || ""; },
     configureAccess(ticket) {
         this.browserToken=ticket || null;
+        DtmbPlayer.updateHint();
         for (const button of document.querySelectorAll("[data-observation-server]")) button.disabled=!this.browserToken;
     },
     request() {
@@ -333,7 +334,15 @@ globalThis.DtmbPlayer = {
     switchTrack() {
         if (this.playing && !this.abort.signal.aborted) this.start("mp4");
     },
+    updateHint() {
+        const hint = Observation.get("tv-hint");
+        if (!hint) return;
+        hint.textContent = !Observation.browserToken ? "Enable Observation access in General Settings" :
+            typeof bandwidth === "number" && bandwidth < Number(Observation.get("tv-width").value) * 1e6 ?
+            "Select a DTMB 10 MS/s SDR profile above" : "";
+    },
     loadChannels() {
+        this.updateHint();
         if (typeof currentprofile === "undefined" || !currentprofile) return;
         this.storageKey = "dtmb.channels." + currentprofile.sdr_id;
         try {
@@ -451,9 +460,11 @@ globalThis.DtmbPlayer = {
         }
     },
     async search() {
+        this.searchTask?.abort();
+        const task = this.searchTask = new AbortController();
         const status = Observation.get("tv-status");
         try {
-            const info = await (await Observation.api()).json();
+            const info = await (await Observation.api("", {signal: task.signal})).json();
             const radio = info.sources.find(item => item.id === currentprofile.sdr_id);
             if (!radio) throw new Error("SDR unavailable");
             const width = Number(Observation.get("tv-width").value) * 1e6;
@@ -463,17 +474,21 @@ globalThis.DtmbPlayer = {
             const candidates = new Set([center]);
             for (let hz = Math.ceil((center - span) / 1e6) * 1e6; hz <= center + span; hz += 1e6)
                 candidates.add(hz);
-            const task = this.searchTask = new AbortController();
             for (const hz of candidates) {
                 if (task.signal.aborted) break;
                 Observation.get("tv-frequency").value = hz;
                 if (await this.scan(task.signal)) break;
             }
         } catch (error) {
-            status.textContent = error.message;
+            if (!task.signal.aborted) status.textContent = error.message;
         }
     },
     async scan(signal) {
+        if (!signal) {
+            this.searchTask?.abort();
+            this.searchTask = new AbortController();
+            signal = this.searchTask.signal;
+        }
         const status = Observation.get("tv-status");
         const params = this.params();
         status.textContent = "Scanning " + (Number(params.get("frequency")) || "SDR center") + "…";
