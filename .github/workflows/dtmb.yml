@@ -1,0 +1,28 @@
+name: DTMB receiver
+on:
+  push:
+    branches: [feature/v1.2-dtmb]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  receiver:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['debian:12', 'ubuntu:26.04']
+    container: ${{ matrix.image }}
+    steps:
+      - run: apt-get update && apt-get install -y git ca-certificates g++ ffmpeg
+      - uses: actions/checkout@v4
+      - run: bash ci/dtmb/package.sh test
+      - run: |
+          dpkg -i openwebrx-dtmb.deb
+          openwebrx-dtmb 10000000 8 4 </dev/null
+          . /etc/os-release
+          echo "DIST=$VERSION_CODENAME" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openwebrx-dtmb-${{ env.DIST }}-amd64
+          path: openwebrx-dtmb.deb

@@ -632,6 +632,18 @@
                     </div>
                     <div id="openwebrx-section-observation" title="Independent foreground and server recording on the active source profile." class="openwebrx-section-divider" onclick="UI.toggleSection(this);">&blacktriangle;&nbsp;Observation / recording</div>
                     <div class="openwebrx-section advanced-receiver-section closed dsp-workspace">
+                        <details>
+                            <summary>DTMB · SDR center</summary>
+                            <label class="dsp-field"><span>Channel</span><select id="obs-tv-width"><option value="8">8 MHz</option><option value="6">6 MHz</option></select></label>
+                            <label class="dsp-field"><span>Program ID · 0 = auto</span><input id="obs-tv-program" type="number" min="0" max="65535" value="0"></label>
+                            <div class="dsp-actions">
+                                <button type="button" data-observation-server disabled onclick="DtmbPlayer.start('mp4')">Watch</button>
+                                <button type="button" data-observation-server disabled onclick="DtmbPlayer.start('ts')">Save TS</button>
+                                <button type="button" onclick="DtmbPlayer.stop()">Stop</button>
+                            </div>
+                            <video controls playsinline id="obs-tv" style="width:100%"></video>
+                            <output id="obs-tv-status" aria-live="polite"></output>
+                        </details>
                         <label class="dsp-field"><span>Capture preset</span><select id="obs-kind"><option value="if">Channel IF · SigMF</option><option value="af">Audio AF · WAV</option><option value="iq">Wideband IQ · SigMF</option></select></label>
                         <label class="dsp-field"><span>Channel rate Hz</span><input id="obs-rate" type="number" min="1000" step="1000" value="12000"></label>
                         <label class="dsp-field"><span>Duration s (0 manual)</span><input id="obs-duration" type="number" min="0" value="60"></label>

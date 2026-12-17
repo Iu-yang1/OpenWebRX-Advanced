@@ -322,3 +322,78 @@ var Observation = {
         }
     }
 };
+
+var DtmbPlayer = {
+    stop() {
+        if (this.abort) this.abort.abort();
+        clearInterval(this.timer);
+        const video = Observation.get("tv");
+        video.pause();
+        video.removeAttribute("src");
+        video.load();
+        if (this.url) URL.revokeObjectURL(this.url);
+        this.url = null;
+        Observation.get("tv-status").textContent = "";
+    },
+    async start(mode) {
+        this.stop();
+        const status = Observation.get("tv-status");
+        const video = Observation.get("tv");
+        const abort = this.abort = new AbortController();
+        const params = new URLSearchParams({
+            source: currentprofile.sdr_id,
+            width: Observation.get("tv-width").value,
+            program: Observation.get("tv-program").value
+        });
+        const request = type => Observation.api("/dtmb?" + params + "&mode=" + type, {signal: abort.signal});
+        let file;
+        try {
+            if (mode === "ts") {
+                const handle = await window.showSaveFilePicker({suggestedName: "dtmb.ts"});
+                file = await handle.createWritable();
+            }
+            if (abort.signal.aborted) return;
+            status.textContent = "Waiting for DTMB at SDR center…";
+            this.timer = setInterval(async () => {
+                try {
+                    const info = await (await request("status")).json();
+                    if (!abort.signal.aborted) status.textContent = info.status;
+                } catch (error) {
+                    if (!abort.signal.aborted) status.textContent = error.message;
+                }
+            }, 1500);
+            const stream = (await request(mode)).body.getReader();
+            let buffer;
+            if (!file) {
+                const media = new MediaSource();
+                const opened = new Promise(resolve => media.addEventListener("sourceopen", resolve, {once:true}));
+                video.src = this.url = URL.createObjectURL(media);
+                await opened;
+                buffer = media.addSourceBuffer('video/mp4; codecs="avc1.640028,mp4a.40.2"');
+                video.muted = true;
+                video.play().catch(() => {});
+            }
+            const update = action => new Promise((resolve, reject) => {
+                buffer.onupdateend = resolve;
+                buffer.onerror = () => reject(new Error("Video decode failed"));
+                action();
+            });
+            while (!abort.signal.aborted) {
+                const {value, done} = await stream.read();
+                if (done) break;
+                if (file) await file.write(value);
+                else {
+                    if (buffer.buffered.length && video.currentTime - buffer.buffered.start(0) > 40)
+                        await update(() => buffer.remove(0, video.currentTime - 15));
+                    await update(() => buffer.appendBuffer(value));
+                }
+            }
+        } catch (error) {
+            if (!abort.signal.aborted) status.textContent = error.message;
+        } finally {
+            if (this.abort === abort) clearInterval(this.timer);
+            abort.abort();
+            if (file) await file.close();
+        }
+    }
+};

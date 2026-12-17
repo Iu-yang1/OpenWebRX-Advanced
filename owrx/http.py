@@ -5,6 +5,7 @@ from owrx.controllers.assets import OwrxAssetsController, AprsSymbolsController,
 from owrx.controllers.websocket import WebSocketController
 from owrx.controllers.api import ApiController
 from owrx.controllers.observation import ObservationController, ObservationWebSocketController
+from owrx.controllers.dtmb import TelevisionController
 from owrx.controllers.control_relay import ControlWebSocketController
 from owrx.controllers.metrics import MetricsController
 from owrx.controllers.file import FilesController, FileController
@@ -137,6 +138,7 @@ class Router(object):
             StaticRoute("/ws/observation/", ObservationWebSocketController),
             StaticRoute("/ws/control/", ControlWebSocketController),
             StaticRoute("/api/v1/observation", ObservationController),
+            StaticRoute("/api/v1/observation/dtmb", TelevisionController),
             StaticRoute("/api/v1/observation", ObservationController, method="POST", options={"action":"startAction"}),
             RegexRoute("^/api/v1/observation/jobs/([a-f0-9]{32})$", ObservationController, method="DELETE", options={"action":"stopAction"}),
             RegexRoute(r"^/api/v1/observation/files/([a-f0-9]{32}\.(?:wav|sigmf-data|sigmf-meta))$", ObservationController, options={"action":"fileAction"}),

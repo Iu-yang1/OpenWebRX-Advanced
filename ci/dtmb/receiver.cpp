@@ -1,0 +1,30 @@
+#include "dect2/dtmb/dtmb_rx.h"
+#include <cstdio>
+#include <cstdlib>
+#include <vector>
+
+int main(int argc, char** argv) {
+    if (argc != 4) return 2;
+    dect2::DtmbReceiver rx;
+    rx.setDecoderThreads(std::atoi(argv[3]));
+    rx.configure(std::atof(argv[1]), std::atof(argv[2]));
+    if (!rx.ready()) return 3;
+    rx.setPacketCallback([](const uint8_t* data, size_t count, double) {
+        if (std::fwrite(data, 188, count, stdout) != count) std::exit(4);
+        std::fflush(stdout);
+    });
+    std::vector<dect2::cf32> block(32768);
+    dect2::DtmbTelemetry t;
+    uint64_t seq = 0;
+    while (auto n = std::fread(block.data(), sizeof(block[0]), block.size(), stdin)) {
+        rx.feed(block.data(), n);
+        if (rx.telemetry(t, seq)) {
+            seq = t.seq;
+            std::fprintf(stderr, "Lock %d | SNR %.1f dB | CFO %.0f Hz | clock %.1f ppm | FEC %llu good %llu bad\n",
+                t.state, t.snrDb, t.cfoHz, t.clockPpm,
+                (unsigned long long)t.blocksOk, (unsigned long long)t.blocksBad);
+        }
+    }
+    rx.flush();
+    return std::ferror(stdin) ? 1 : 0;
+}
