@@ -11,10 +11,10 @@ fetch() {
     git -C "$1" checkout -q --detach FETCH_HEAD
     test "$(git -C "$1" rev-parse HEAD)" = "$3"
 }
-fetch codecs maliwen2015/ffmpeg_cavs_dra eb94ceb887b47b6ecfbda9da43273dd65246df1e
+fetch codec-patch maliwen2015/ffmpeg_cavs_dra eb94ceb887b47b6ecfbda9da43273dd65246df1e
 fetch ffmpeg-src FFmpeg/FFmpeg f893221c8d89cb798b829bebe71d55e1a3f242fd
-cp codecs/LICENSE "$doc/MIT-cavs-dra"
-cp codecs/ffmpeg-7.1.2_cavs_dra.patch "$doc/"
+cp codec-patch/LICENSE "$doc/MIT-cavs-dra"
+cp codec-patch/ffmpeg-7.1.2_cavs_dra.patch "$doc/"
 cd ffmpeg-src
 git archive --format=tar.gz -o "$doc/ffmpeg-7.1.2.tar.gz" HEAD
 cp COPYING.GPLv2 LICENSE.md "$doc/"
