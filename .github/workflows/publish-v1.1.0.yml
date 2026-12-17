@@ -1,0 +1,90 @@
+name: Publish OpenWebRX-Advanced v1.1.0
+on:
+  push:
+    branches: [release/v1.1.0]
+    paths: [.github/workflows/publish-v1.1.0.yml]
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: publish-openwebrx-v1.1.0
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_COMMIT: b0590f17cf8839188f76f584d738e83b8aebe195
+      TESTED_HEAD: cb4b9735d8230d82f334653e6629e95d437da7d2
+      ARTIFACT_ID: '17007208148'
+      ARTIFACT_SHA256: e9c813ca38860b9e0e8f2f00975e829e0841af9e027d012ddbfa8ee121bd18c3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_COMMIT }}
+          persist-credentials: false
+      - name: Verify and load the exact CI export
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          test "$(git rev-parse HEAD^{tree})" = "$(gh api "repos/$repo/git/commits/$TESTED_HEAD" --jq .tree.sha)"
+          gh api "repos/$repo/actions/runs/49804387818" | jq -e --arg head "$TESTED_HEAD" '.head_sha == $head and .conclusion == "success"'
+          gh api "repos/$repo/actions/artifacts/$ARTIFACT_ID" | jq -e --arg head "$TESTED_HEAD" --arg digest "sha256:$ARTIFACT_SHA256" '.workflow_run.head_sha == $head and .workflow_run.id == 49804387818 and .digest == $digest and .expired == false'
+          archive=openwebrx-advanced-v1.1.0-docker-amd64-full-local.zip
+          gh api "repos/$repo/actions/artifacts/$ARTIFACT_ID/zip" > "$archive"
+          printf '%s  %s\n' "$ARTIFACT_SHA256" "$archive" > docker-archive-SHA256SUMS
+          sha256sum -c docker-archive-SHA256SUMS
+          unzip -q "$archive" -d verified-docker
+          (cd verified-docker && sha256sum -c SHA256SUMS)
+          gzip -t verified-docker/openwebrx-advanced-amd64.tar.gz
+          tar -tzf verified-docker/licenses.tar.gz > license-files.txt
+          grep -x 'licenses/packages.json' license-files.txt
+          docker load -i verified-docker/openwebrx-advanced-amd64.tar.gz
+          image=openwebrx-advanced:full-candidate
+          test "$(docker image inspect -f '{{.Os}}/{{.Architecture}}' "$image")" = linux/amd64
+          test "$(docker image inspect -f '{{index .Config.Labels "io.openwebrx.variant"}}' "$image")" = full-local
+          test "$(docker image inspect -f '{{.Id}}' "$image")" = "$(jq -r '.[0].Id' verified-docker/image-inspect.json)"
+          docker compose -f verified-docker/compose.yaml -f verified-docker/compose.usb.yaml config -q
+          bash docker/advanced/smoke.sh "$image"
+      - name: Publish verified Docker archive
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          tag=v1.1.0
+          archive=openwebrx-advanced-v1.1.0-docker-amd64-full-local.zip
+          cat > release-notes.md <<'EOF'
+          ## OpenWebRX-Advanced v1.1.0
+          
+          - Spectrum measurement and observation tools, including IQ/IF/audio recording with SigMF/WAV.
+          - Receiver DSP updates include DeepFilterNet3, RNNoise, AM sync demodulation and FM/SSB/CW AFC.
+          - The Linux amd64 Full-local Docker archive includes native decoders, TetraRX, and CodecServer with the local SoftMBE backend.
+          
+          ### Docker 快速启动（Linux amd64）
+          
+          校验 ZIP 的 SHA-256 后解压，在解压目录运行以下命令。
+          
+          ```sh
+          sha256sum -c SHA256SUMS
+          docker load -i openwebrx-advanced-amd64.tar.gz
+          docker compose -f compose.yaml up -d
+          docker compose -f compose.yaml exec openwebrx openwebrx admin adduser admin
+          ```
+          
+          默认端口为 `127.0.0.1:8073`。USB SDR 请参阅 ZIP 内的 README 和 Compose 覆盖文件。SDRplay 厂商 API 由使用者另行安装，Whisper 使用外部服务。
+          
+          ### 组件许可证与来源
+          
+          ZIP 附带 `THIRD-PARTY.md`、`licenses.tar.gz` 和 `source-lock.json`。SoftMBE 适配器为 GPL-3.0-or-later，mbelib-neo 为 GPL-2.0-or-later 并附原始 ISC 声明。TetraRX `1.0.20260612` 标明上游二进制与校验值，该精确版本的对应源码和许可证仍未核实。
+          
+          [合并记录](https://github.com/Iu-yang1/OpenWebRX-Advanced/pull/6) · [原始 Docker CI](https://github.com/Iu-yang1/OpenWebRX-Advanced/actions/runs/49804387818/job/153467962522)
+          EOF
+          if ! gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$repo" --target "$RELEASE_COMMIT" --draft --title "OpenWebRX-Advanced v1.1.0" --notes-file release-notes.md
+          fi
+          gh release view "$tag" --repo "$repo" --json isDraft,targetCommitish | jq -e --arg commit "$RELEASE_COMMIT" '.isDraft and .targetCommitish == $commit'
+          gh release upload "$tag" --repo "$repo" --clobber "$archive" docker-archive-SHA256SUMS verified-docker/THIRD-PARTY.md
+          gh release view "$tag" --repo "$repo" --json assets | jq -e --arg name "$archive" --arg digest "sha256:$ARTIFACT_SHA256" '.assets | length == 3 and any(.[]; .name == $name and .digest == $digest)'
+          gh release edit "$tag" --repo "$repo" --draft=false --latest
+          test "$(gh api "repos/$repo/git/ref/tags/$tag" --jq .object.sha)" = "$RELEASE_COMMIT"
+          gh release view "$tag" --repo "$repo" --json url,isDraft,isPrerelease,assets
