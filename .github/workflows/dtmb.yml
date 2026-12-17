@@ -38,7 +38,9 @@ jobs:
         if: matrix.image == 'debian:12'
         with:
           name: dtmb-playback
-          path: recovered.mp4
+          path: |
+            recovered.mp4
+            shared.mp4
   playback:
     needs: receiver
     runs-on: ubuntu-24.04

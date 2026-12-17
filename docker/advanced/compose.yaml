@@ -1,6 +1,9 @@
 services:
   openwebrx:
     image: ${OWRX_IMAGE:-openwebrx-advanced:full-candidate}
+    environment:
+      OWRX_PUBLISHED_HOST: "${OWRX_BIND:-127.0.0.1}"
+      OWRX_PUBLISHED_PORT: "${OWRX_PORT:-8073}"
     ports:
       - "${OWRX_BIND:-127.0.0.1}:${OWRX_PORT:-8073}:8073"
     volumes:

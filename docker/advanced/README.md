@@ -26,6 +26,21 @@ receiver permissions before exposing the receiver publicly. Existing data volume
 survives image replacement. Back it up before version upgrades; do not run two
 instances against the same writable volume.
 
+## Browser access from another computer
+
+On the Docker host, run `docker compose port openwebrx 8073`. A result
+of `127.0.0.1:8073` accepts connections from that host only. For a NAS or
+VM, set `OWRX_BIND=192.168.1.50` in the Compose project's .env file,
+substituting the actual LAN address of the Docker host. Run
+`docker compose up -d` in the same project and open
+`http://192.168.1.50:8073/` from the client. Use the published port when
+OWRX_PORT is customized. A plain restart does not change port mappings.
+
+Check the application independently with
+`docker compose exec openwebrx curl -fsS -o /dev/null -w '%{http_code}' http://127.0.0.1:8073/`.
+If the internal HTTP check works, verify the host port mapping, host firewall
+and VM networking. SDRplay support is a separate receiver configuration step.
+
 ## USB radios on a Linux Docker host
 
 ```sh

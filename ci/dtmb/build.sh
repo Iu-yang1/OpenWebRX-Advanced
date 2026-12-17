@@ -34,7 +34,7 @@ if [[ ${2:-} == test ]]; then
     grep '^Lock 2' telemetry.log
     ffprobe -v error -show_entries program=program_id -of csv recovered.ts | grep '^program,1'
     ffmpeg -v error -i recovered.ts -map 0:p:1:v:0 -map 0:p:1:a:0 -t 1 \
-        -c:v libx264 -pix_fmt yuv420p -c:a aac -movflags frag_keyframe+empty_moov recovered.mp4
+        -c:v libx264 -pix_fmt yuv420p -c:a aac -movflags frag_keyframe+empty_moov+default_base_moof recovered.mp4
     ffprobe -v error -show_entries stream=codec_name -of csv recovered.mp4 > codecs
     grep -Fx stream,h264 codecs
     grep -Fx stream,aac codecs
