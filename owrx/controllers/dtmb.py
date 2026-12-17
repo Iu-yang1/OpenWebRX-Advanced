@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 from owrx.controllers.observation import ObservationController, MANAGER, MAX_BYTES, RESERVE_BYTES, root
 from owrx.dtmb_guide import guide
+from owrx.dtmb_video import watch
 from owrx.dtmb_recording import TransportRecording
 from owrx.observation_native import NativeObservation
 from owrx.sdr import SdrService
@@ -56,6 +57,16 @@ class Multiplex:
                 except queue.Full:
                     self.clients.remove(subscriber)
 
+    def dispatch(self):
+        # read1() may split a packet. New subscribers must start on a sync byte.
+        pending = bytearray()
+        while data := self.decoder.stdout.read1(65536):
+            pending.extend(data)
+            size = len(pending) // 188 * 188
+            if size:
+                self.publish(bytes(pending[:size]))
+                del pending[:size]
+
     def run(self):
         try:
             self.channel.open(self.stop)
@@ -72,13 +83,7 @@ class Multiplex:
                 producer.start()
                 threading.Thread(target=self.report, daemon=True).start()
                 try:
-                    pending = bytearray()
-                    while data := self.decoder.stdout.read1(65536):
-                        pending.extend(data)
-                        size = len(pending) // 188 * 188
-                        if size:
-                            self.publish(bytes(pending[:size]))
-                            del pending[:size]
+                    self.dispatch()
                 finally:
                     self.channel.cancel()
                     self.decoder.terminate()
@@ -134,8 +139,6 @@ class TelevisionController(ObservationController):
             return self.reply({"status": status, "plot": mux.plot if mux else ""})
         if mode not in ("ts", "mp4", "scan", "record"):
             raise ValueError("Invalid DTMB source, width or output")
-        if radio.getProps()["samp_rate"] < width * 1000000:
-            raise ValueError("Select a wider SDR profile for DTMB")
         if not shutil.which("openwebrx-dtmb") or (mode == "mp4" and not shutil.which("ffmpeg")):
             raise ValueError("Missing openwebrx-dtmb or FFmpeg")
         if mode == "record":
@@ -153,6 +156,8 @@ class TelevisionController(ObservationController):
         audio = int(query.get("audio", ["0"])[0])
         if not 0 <= program <= 65535 or audio < 0:
             raise ValueError("Invalid program or audio index")
+        if mode == "mp4":
+            return self.play(key, program, audio)
         with subscribe(key) as (mux, subscriber):
             try:
                 first = subscriber.get(timeout=12)
@@ -160,19 +165,19 @@ class TelevisionController(ObservationController):
                 return self.reply({"error": mux.status}, 504)
             if mode == "scan":
                 return self.scan(subscriber, first)
-            self.handler.send_response(200)
-            self.handler.send_header("Content-Type", "video/mp4" if mode == "mp4" else "video/mp2t")
-            self.handler.send_header("Cache-Control", "no-store")
-            self.handler.send_header("Connection", "close")
-            self.handler.end_headers()
-            self.handler.close_connection = True
+            self.stream_headers("video/mp2t")
             try:
-                if mode == "ts":
-                    self.forward(mux, subscriber, first, self.handler.wfile)
-                else:
-                    self.play(mux, subscriber, first, program, audio)
+                self.forward(mux, subscriber, first, self.handler.wfile)
             except (OSError, queue.Empty):
                 return
+
+    def stream_headers(self, content_type):
+        self.handler.send_response(200)
+        self.handler.send_header("Content-Type", content_type)
+        self.handler.send_header("Cache-Control", "no-store")
+        self.handler.send_header("Connection", "close")
+        self.handler.end_headers()
+        self.handler.close_connection = True
 
     def scan(self, subscriber, first):
         sample = bytearray(first)
@@ -206,27 +211,15 @@ class TelevisionController(ObservationController):
             output.write(data)
             data = subscriber.get(timeout=10)
 
-    def play(self, mux, subscriber, first, program, audio):
-        selector = f"0:p:{program}" if program else "0"
-        args = ["ffmpeg", "-loglevel", "error", "-f", "mpegts", "-i", "pipe:0",
-                "-map", selector + ":v:0", "-map", selector + f":a:{audio}?",
-                "-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency",
-                "-pix_fmt", "yuv420p", "-g", "25", "-c:a", "aac", "-f", "mp4",
-                "-movflags", "frag_keyframe+empty_moov+default_base_moof", "pipe:1"]
-        with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as video:
-            def feed():
-                try:
-                    self.forward(mux, subscriber, first, video.stdin)
-                except (OSError, queue.Empty):
-                    pass
-                finally:
-                    video.stdin.close()
-
-            writer = threading.Thread(target=feed, daemon=True)
-            writer.start()
+    def play(self, key, program, audio):
+        with watch(key, program, audio, subscribe(key)) as (stream, client):
             try:
-                while block := video.stdout.read1(65536):
-                    self.handler.wfile.write(block)
-            finally:
-                video.terminate()
-                writer.join()
+                first = client.get(timeout=18)
+            except queue.Empty:
+                return self.reply({"error": "No decodable video for this service"}, 504)
+            self.stream_headers("video/mp4")
+            try:
+                self.handler.wfile.write(stream.init)
+                self.forward(stream, client, first, self.handler.wfile)
+            except (OSError, queue.Empty):
+                return

@@ -475,6 +475,8 @@ globalThis.DtmbPlayer = {
                 video.src = this.url = URL.createObjectURL(media);
                 await opened;
                 buffer = media.addSourceBuffer('video/mp4; codecs="avc1.640028,mp4a.40.2"');
+                // A shared encoder can already be minutes into its timeline.
+                buffer.mode = "sequence";
                 video.muted = true;
                 video.play().catch(() => {});
             }
