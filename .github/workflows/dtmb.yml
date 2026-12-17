@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ['debian:12', 'ubuntu:26.04']
+        image: ${{ fromJSON(github.ref_name == 'test/dtmb-ui' && '["debian:12"]' || '["debian:12","ubuntu:26.04"]') }}
     container: ${{ matrix.image }}
     steps:
       - run: apt-get update && apt-get install -y git ca-certificates g++ ffmpeg python3
