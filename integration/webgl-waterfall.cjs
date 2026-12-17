@@ -359,10 +359,11 @@ const path = require('node:path');
             window.toggle_panel=(id,on)=>{panels[id]=!!on;};
             $.fn.metaPanel=function(){return {each:()=>{}};};
             UI.loadBandpass=()=>null;
-            const primary=(modulation, name, bandpass, ifRate)=>new Mode({modulation,name,type:'analog',bandpass,ifRate,squelch:!['drm','dab','hdr'].includes(modulation)});
+            const primary=(modulation, name, bandpass, ifRate)=>new Mode({modulation,name,type:'analog',bandpass,ifRate,squelch:!['dtmb','drm','dab','hdr'].includes(modulation)});
             Modes.modes=[
                 primary('nfm','FM',{low_cut:-4000,high_cut:4000}),
                 primary('usb','USB',{low_cut:150,high_cut:2750}),
+                primary('dtmb','DTMB',null),
                 primary('drm','DRM',{low_cut:-5000,high_cut:5000}),
                 new Mode({modulation:'ft8',name:'FT8',type:'digimode',underlying:['usb'],secondaryFft:true,squelch:true})
             ];
