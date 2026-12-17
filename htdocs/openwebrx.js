@@ -960,10 +960,11 @@ function on_ws_recv(evt) {
                                 // Previous tuning hash must not override the new TV channel or return profile.
                                 history.replaceState(null, '', location.pathname + location.search);
                                 Observation.get('tv-frequency').value = 0;
-                                Observation.get('tv-width').value = 8;
-                                Observation.get('tv-program').replaceChildren(new Option('Auto', 0));
-                                Observation.get('tv-audio').replaceChildren(new Option('Default', 0));
-                                Observation.get('tv-guide').textContent = '';
+                                DtmbPlayer.clearPrograms();
+                            }
+                            if (config.profile_id && /^dtmb-\d+$/.test(config.profile_id)) {
+                                const mhz = Number(config.profile_id.slice(5));
+                                Observation.get('tv-width').value = mhz % 2 && mhz >= 473 ? 6 : 8;
                             }
                             currentprofile['sdr_id'] = config['sdr_id'] || currentprofile['sdr_id'];
                             currentprofile['profile_id'] = config['profile_id'] || currentprofile['profile_id'];
@@ -1097,6 +1098,7 @@ function on_ws_recv(evt) {
                             return '<option value="' + profile['id'] + '">' + profile['name'] + "</option>";
                         }).join(""));
                         $('#openwebrx-sdr-profiles-listbox').val(currentprofile.toString());
+                        DtmbPlayer.loadPlan();
                         // this is a bit hacky since it only makes sense if the error is actually "no sdr devices"
                         // the only other error condition for which the overlay is used right now is "too many users"
                         // so there shouldn't be a problem here

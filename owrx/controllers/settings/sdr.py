@@ -339,7 +339,7 @@ class NewSdrDeviceController(SettingsFormController):
         if self.data_layer["type"] == "sdrplay":
             from owrx.config.defaults import dtmb_profiles
             self.data_layer["profiles"] = PropertyLayer(**dtmb_profiles())
-            self.data_layer["dtmb_presets_added"] = True
+            self.data_layer["dtmb_presets_added"] = 2
         sdrs[self.device_id] = self.data_layer
         config["sdrs"] = sdrs
         super().store()

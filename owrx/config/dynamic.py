@@ -28,12 +28,13 @@ class DynamicConfig(PropertyLayer):
             if "type" not in device or device["type"] != "sdrplay" or "profiles" not in device:
                 continue
             profiles = device["profiles"]
-            if "dtmb_presets_added" in device:
+            previous = device["dtmb_presets_added"] if "dtmb_presets_added" in device else 0
+            if previous == 2:
                 continue
-            for key, preset in dtmb_profiles().items():
+            for key, preset in dtmb_profiles(extended_only=bool(previous)).items():
                 if key not in profiles:
                     profiles[key] = preset
-            device["dtmb_presets_added"] = True
+            device["dtmb_presets_added"] = 2
 
     @staticmethod
     def _toLayer(dictionary: dict):

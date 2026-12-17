@@ -12,6 +12,8 @@ var Observation = {
     configureAccess(ticket) {
         this.browserToken=ticket || null;
         DtmbPlayer.updateHint();
+        if (DtmbPlayer.active && !this.browserToken) DtmbPlayer.stop();
+        if (DtmbPlayer.waiting && this.browserToken) DtmbPlayer.enter();
         for (const button of document.querySelectorAll("[data-observation-server]")) button.disabled=!this.browserToken;
     },
     request() {
@@ -35,7 +37,9 @@ var Observation = {
         });
         if (!response.ok) {
             const detail = await response.json();
-            throw new Error(detail.error || "Observation request failed");
+            const error = new Error(detail.error || "Observation request failed");
+            error.status = response.status;
+            throw error;
         }
         return response;
     },
@@ -326,6 +330,46 @@ var Observation = {
 
 globalThis.DtmbPlayer = {
     history: [],
+    enter() {
+        this.active = true;
+        this.loadChannels();
+        Observation.get("tv-window").hidden = false;
+        this.waiting = !Observation.browserToken;
+        if (this.waiting) this.display("Waiting for observation access");
+        else if (typeof bandwidth === "number" && bandwidth < 6e6) this.display("Select a DTMB profile");
+        else this.start("mp4");
+    },
+    leave() {
+        this.active = this.waiting = false;
+        this.stop();
+        Observation.get("tv-window").hidden = true;
+    },
+    display(message) {
+        const label = Observation.get("tv-message");
+        label.textContent = message;
+        label.hidden = !message;
+        const hz = Number(Observation.get("tv-frequency").value) || Number(globalThis.center_freq);
+        Observation.get("tv-tuned").textContent = hz ? (hz / 1e6).toFixed(3) + " MHz" : "";
+    },
+    light(name, on, failed = false) {
+        const lamp = document.querySelector('[data-tv-light="' + name + '"]');
+        lamp.className = "drm-indicator " + (failed ? "drm-error" : on ? "drm-on" : "drm-off");
+        lamp.title = name + (failed ? " · error" : on ? " · active" : " · waiting");
+    },
+    report(info) {
+        const lock = /^Lock ([012])/.exec(info.status);
+        const state = lock ? Number(lock[1]) : -1;
+        const m = info.metrics || [];
+        this.light("IQ", !!lock);
+        this.light("PN", state >= 1);
+        this.light("FEC", state === 2 && m[2] > 0, state === 1 && m[3] > this.lastBad);
+        this.lastBad = m[3] || 0;
+        this.light("TS", state === 2 && !!m[14]);
+        Observation.get("tv-quality").textContent = state > 0 && m.length ?
+            "C/N " + m[0].toFixed(1) + " · MER " + m[1].toFixed(1) + " dB" : "";
+        if (!this.videoReady) this.display(["Searching · no signal lock", "PN sync · acquiring TS",
+            this.playing ? "Decoding · buffering" : "Transport stream"][state] || "Waiting for IQ");
+    },
     toggleAnalysis(button) {
         const panel = Observation.get("tv-analysis");
         panel.hidden = !panel.hidden;
@@ -334,27 +378,78 @@ globalThis.DtmbPlayer = {
     switchTrack() {
         if (this.playing && !this.abort.signal.aborted) this.start("mp4");
     },
+    restart() {
+        if (this.playing) this.start("mp4");
+        else this.stop();
+    },
+    retune() {
+        this.stop();
+        this.clearPrograms();
+        this.updateHint();
+    },
+    clearPrograms() {
+        const program = Observation.get("tv-program");
+        program.onchange = null;
+        program.replaceChildren(new Option("Auto · after lock", 0));
+        Observation.get("tv-audio").replaceChildren(new Option("Default", 0));
+        Observation.get("tv-guide").textContent = "";
+    },
+    loadPlan() {
+        const plan = Observation.get("tv-plan");
+        plan.replaceChildren(new Option("Manual · SDR center", ""));
+        const profiles = document.getElementById("openwebrx-sdr-profiles-listbox");
+        const ids = new Set(Array.from(profiles?.options || [], o => o.value));
+        for (const [label, low, high, width] of [
+            ["China UHF", 474, 858, 8], ["China VHF", 171, 219, 8], ["Cuba UHF", 473, 695, 6]
+        ]) {
+            const group = document.createElement("optgroup");
+            group.label = label + " · " + width + " MHz";
+            for (let mhz = low; mhz <= high; mhz += width) {
+                const id = "dtmb-" + mhz;
+                if (!ids.has(currentprofile.sdr_id + "|" + id)) continue;
+                group.append(new Option(label + " · " + mhz + " MHz", id));
+            }
+            if (group.children.length) plan.append(group);
+        }
+        plan.value = currentprofile.profile_id || "";
+        if (plan.selectedIndex < 0) plan.selectedIndex = 0;
+    },
+    tunePreset(id) {
+        this.retune();
+        Observation.get("tv-frequency").value = 0;
+        if (!id) return;
+        const profiles = document.getElementById("openwebrx-sdr-profiles-listbox");
+        profiles.value = currentprofile.sdr_id + "|" + id;
+        if (profiles.value && id !== currentprofile.profile_id) sdr_profile_changed();
+    },
     updateHint() {
         const hint = Observation.get("tv-hint");
         if (!hint) return;
         hint.textContent = !Observation.browserToken ? "Enable Observation access in General Settings" :
-            typeof bandwidth === "number" && bandwidth < Number(Observation.get("tv-width").value) * 1e6 ?
+            typeof bandwidth === "number" && bandwidth < (Number(Observation.get("tv-width").value) || 6) * 1e6 ?
             "Select a DTMB 10 MS/s SDR profile above" : "";
     },
     loadChannels() {
         this.updateHint();
         if (typeof currentprofile === "undefined" || !currentprofile) return;
+        this.loadPlan();
         this.storageKey = "dtmb.channels." + currentprofile.sdr_id;
         try {
             this.channels = JSON.parse(localStorage.getItem(this.storageKey) || "{}");
         } catch {
             this.channels = {};
         }
-        Observation.fillSelect("tv-channels", [["", "Manual"], ...Object.entries(this.channels)]);
+        Observation.fillSelect("tv-channels", [["", Object.keys(this.channels).length ? "Select saved…" : "No saved services"], ...Object.entries(this.channels)]);
     },
     recall(key) {
         if (!key) return;
         const [hz, width] = key.split("/");
+        const id = "dtmb-" + Number(hz) / 1e6;
+        if (id !== currentprofile.profile_id && Array.from(Observation.get("tv-plan").options).some(o => o.value === id)) {
+            this.tunePreset(id);
+            return;
+        }
+        this.retune();
         Observation.get("tv-frequency").value = hz;
         Observation.get("tv-width").value = width;
         this.scan();
@@ -387,6 +482,11 @@ globalThis.DtmbPlayer = {
         label.textContent = (format.every(Boolean) ? "PN" + format.join(" · ") +
             " · C=" + carriers + " · IL " + interleave + " | " : "") +
             "BCH corrected " + corrected + " · FEC dropped " + dropped;
+        if (metrics.length >= 16) {
+            const [, skipped, packets, sync, gpu] = metrics.slice(11);
+            label.textContent += " · skipped " + skipped + " · TS " + packets +
+                (sync ? " synced" : " searching") + (gpu ? " · GPU available" : " · CPU only");
+        }
         this.history.push([cn, mer, good, bad]);
         if (this.history.length > 120) this.history.shift();
         const ctx = canvas.getContext("2d");
@@ -442,6 +542,8 @@ globalThis.DtmbPlayer = {
         return new URLSearchParams({
             source: currentprofile.sdr_id,
             width: Observation.get("tv-width").value,
+            compute: Observation.get("tv-compute").value,
+            threads: Observation.get("tv-threads").value,
             frequency: Observation.get("tv-frequency").value || "0"
         });
     },
@@ -460,6 +562,7 @@ globalThis.DtmbPlayer = {
         }
     },
     async search() {
+        this.retune();
         this.searchTask?.abort();
         const task = this.searchTask = new AbortController();
         const status = Observation.get("tv-status");
@@ -467,7 +570,7 @@ globalThis.DtmbPlayer = {
             const info = await (await Observation.api("", {signal: task.signal})).json();
             const radio = info.sources.find(item => item.id === currentprofile.sdr_id);
             if (!radio) throw new Error("SDR unavailable");
-            const width = Number(Observation.get("tv-width").value) * 1e6;
+            const width = (Number(Observation.get("tv-width").value) || 8) * 1e6;
             const span = (radio.sample_rate - width) / 2;
             const center = Number(radio.center_freq);
             if (span < 0) throw new Error("Select a wider SDR profile");
@@ -485,12 +588,13 @@ globalThis.DtmbPlayer = {
     },
     async scan(signal) {
         if (!signal) {
-            this.searchTask?.abort();
+            this.retune();
             this.searchTask = new AbortController();
             signal = this.searchTask.signal;
         }
         const status = Observation.get("tv-status");
         const params = this.params();
+        if (!this.playing) this.display("Scanning channel");
         status.textContent = "Scanning " + (Number(params.get("frequency")) || "SDR center") + "…";
         try {
             const response = await Observation.api("/dtmb?mode=scan&" + params, {signal});
@@ -499,6 +603,7 @@ globalThis.DtmbPlayer = {
             if (programs.length) this.saveChannel(frequency, params.get("width"), programs);
             const select = Observation.get("tv-program");
             select.length = 1;
+            select.options[0].text = programs.length ? "Auto · first service" : "Auto · after lock";
             for (const program of programs) {
                 const title = program.name || "Program " + program.id;
                 select.add(new Option(title + " · " + program.codecs.join(", "), program.id));
@@ -515,13 +620,21 @@ globalThis.DtmbPlayer = {
             };
             select.onchange();
             status.textContent = programs.length + " programs";
+            if (!this.playing) this.display(programs.length ? "Select a program · Watch" : "No programs found");
             return programs.length > 0;
         } catch (error) {
-            if (!signal?.aborted) status.textContent = error.message;
+            if (!signal?.aborted && !this.playing) this.display("No lock · check frequency");
+            if (!signal?.aborted) status.textContent = error.message.replace(/^Lock 0/, "No signal lock · check frequency and bandwidth");
             return false;
         }
     },
     stop() {
+        clearTimeout(this.retry);
+        this.lastBad = 0;
+        this.videoReady = false;
+        for (const name of ["IQ", "PN", "FEC", "TS", "Video"]) this.light(name, false);
+        Observation.get("tv-quality").textContent = "";
+        this.display("Stopped");
         this.searchTask?.abort();
         if (this.abort) this.abort.abort();
         clearInterval(this.timer);
@@ -529,6 +642,7 @@ globalThis.DtmbPlayer = {
         this.drawHistory([]);
         const video = Observation.get("tv");
         this.playing = false;
+        video.onplaying = video.onwaiting = video.onended = video.onerror = null;
         video.hidden = true;
         video.pause();
         video.removeAttribute("src");
@@ -555,6 +669,7 @@ globalThis.DtmbPlayer = {
                 file = await handle.createWritable();
             }
             if (abort.signal.aborted) return;
+            this.display("Searching · waiting for DTMB lock");
             status.textContent = "Waiting for DTMB lock…";
             this.timer = setInterval(async () => {
                 try {
@@ -562,8 +677,12 @@ globalThis.DtmbPlayer = {
                     params.set("details", detailed ? "1" : "0");
                     const info = await (await request("status")).json();
                     if (!abort.signal.aborted) {
-                        status.textContent = info.status;
-                        if (detailed) this.plot(info.plot, params.get("width"));
+                        this.report(info);
+                        const detected = info.metrics?.[11];
+                        status.textContent = info.status.replace(/^Lock 0/, "Searching · no lock")
+                            .replace(/^Lock 1/, "Tracking").replace(/^Lock 2/, "Decoding") +
+                            (detected ? " · " + detected + " MHz" : "");
+                        if (detailed) this.plot(info.plot, String(detected || Number(params.get("width")) || 8));
                         this.drawHistory(info.metrics);
                     }
                 } catch (error) {
@@ -571,8 +690,20 @@ globalThis.DtmbPlayer = {
                 }
             }, 1500);
             const stream = (await request(mode)).body.getReader();
+            if (!file && Observation.get("tv-program").length === 1)
+                this.scan(abort.signal);
             let buffer, media;
             if (!file) {
+                video.onplaying = () => {
+                    this.videoReady = true;
+                    this.light("Video", true);
+                    this.display("");
+                };
+                video.onwaiting = video.onended = video.onerror = () => {
+                    this.videoReady = false;
+                    this.light("Video", false, !!video.error);
+                    this.display(video.error ? "Video decode failed" : video.ended ? "Stream ended" : "Buffering");
+                };
                 video.hidden = false;
                 media = new MediaSource();
                 const opened = new Promise(resolve => media.addEventListener("sourceopen", resolve, {once:true}));
@@ -606,7 +737,12 @@ globalThis.DtmbPlayer = {
                 }
             }
         } catch (error) {
-            if (!abort.signal.aborted) status.textContent = error.message;
+            if (!abort.signal.aborted) {
+                status.textContent = error.message;
+                const retry = mode === "mp4" && error.status === 504 && this.active;
+                this.display(retry ? "No playable signal · retrying" : error.message);
+                if (retry) this.retry = setTimeout(() => this.start("mp4"), 3000);
+            }
         } finally {
             if (this.abort === abort) clearInterval(this.timer);
             abort.abort();

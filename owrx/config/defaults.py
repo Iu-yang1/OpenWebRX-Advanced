@@ -1,14 +1,17 @@
 from owrx.property import PropertyLayer
 
 
-def dtmb_profiles():
+def dtmb_profiles(extended_only=False):
+    # OnAir scan_outputs.cpp uses centre frequencies, inclusive endpoints.
+    plans = ((474, 858, 8), (171, 219, 8), (473, 695, 6))
     return {
         f"dtmb-{mhz}": PropertyLayer(
-            name=f"DTMB · {mhz} MHz · 8 MHz",
+            name=f"DTMB · {mhz} MHz · {width} MHz",
             center_freq=mhz * 1000000, start_freq=mhz * 1000000,
             samp_rate=10000000, start_mod="dtmb", tuning_step="1000",
         )
-        for mhz in range(474, 563, 8)
+        for lo, hi, width in plans for mhz in range(lo, hi + 1, width)
+        if not extended_only or not (width == 8 and 474 <= mhz <= 562)
     }
 
 
@@ -168,6 +171,7 @@ defaultConfig = PropertyLayer(
         ),
         sdrplay=PropertyLayer(
             name="SDRPlay",
+            dtmb_presets_added=2,
             type="sdrplay",
             antenna="Antenna A",
             rf_gain="auto",

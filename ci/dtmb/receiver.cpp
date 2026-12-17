@@ -7,11 +7,12 @@
 
 static void report(const dect2::DtmbTelemetry& t) {
     if (std::isfinite(t.snrDb) && std::isfinite(t.merDb)) {
-        std::fprintf(stderr, "metrics [%.2f,%.2f,%llu,%llu,%llu,%llu,%d,%d,%d,%d,%d]\n",
+        std::fprintf(stderr, "metrics [%.2f,%.2f,%llu,%llu,%llu,%llu,%d,%d,%d,%d,%d,%d,%llu,%llu,%d,%d]\n",
             t.snrDb, t.merDb, (unsigned long long)t.blocksOk,
             (unsigned long long)t.blocksBad, (unsigned long long)t.cwDropped,
             (unsigned long long)t.bchCorrected, t.header, t.carriers,
-            t.mapping, t.rate, t.interleaver);
+            t.mapping, t.rate, t.interleaver, int(t.autoWidthMhz),
+            (unsigned long long)t.cwSkipped, (unsigned long long)t.packets, int(t.tsLock), int(t.gpuAvailable));
     }
     std::ostringstream line;
     line << "plot " << t.cirFirst << " ";
@@ -26,15 +27,20 @@ static void report(const dect2::DtmbTelemetry& t) {
 }
 
 int main(int argc, char** argv) {
-    if (argc != 4 && argc != 5) return 2;
+    if (argc < 4 || argc > 6) return 2;
     const double rate = std::atof(argv[1]);
-    const double offset = argc == 5 ? std::atof(argv[4]) : 0;
-    if (rate <= 0 || std::abs(offset) * 2 + std::atof(argv[2]) * 1e6 > rate) return 2;
+    const double offset = argc >= 5 ? std::atof(argv[4]) : 0;
+    const int width = std::atoi(argv[2]);
+    if (width != 0 && width != 6 && width != 8) return 2;
+    const int initial = width ? width : (rate - std::abs(offset) * 2 >= 8e6 ? 8 : 6);
+    if (std::abs(offset) * 2 + initial * 1e6 > rate) return 2;
     const auto step = std::polar(1.0, -2 * std::acos(-1.0) * offset / rate);
     std::complex<double> phase(1, 0);
     dect2::DtmbReceiver rx;
     rx.setDecoderThreads(std::atoi(argv[3]));
-    rx.configure(std::atof(argv[1]), std::atof(argv[2]));
+    rx.setComputeMode(argc == 6 ? std::atoi(argv[5]) : 2);
+    rx.setAutoWidth(width == 0);
+    rx.configure(rate, initial);
     if (!rx.ready()) return 3;
     rx.setPacketCallback([](const uint8_t* data, size_t count, double) {
         if (std::fwrite(data, 188, count, stdout) != count) std::exit(4);

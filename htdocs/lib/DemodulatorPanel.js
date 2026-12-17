@@ -222,7 +222,7 @@ DemodulatorPanel.prototype.updatePanels = function() {
     const television = document.getElementById('openwebrx-panel-dtmb');
     if (modulation === 'dtmb' && television.hidden) {
         television.hidden = false;
-        DtmbPlayer.loadChannels();
+        DtmbPlayer.enter();
     }
     var showing = 'openwebrx-panel-metadata-' + modulation;
     var metaPanels = $(".openwebrx-meta-panel");
@@ -262,7 +262,7 @@ DemodulatorPanel.prototype.stopDemodulator = function() {
         return;
     }
     if (this.mode?.modulation === 'dtmb') {
-        DtmbPlayer.stop();
+        DtmbPlayer.leave();
         document.getElementById('openwebrx-panel-dtmb').hidden = true;
     }
     this.demodulator.stop();

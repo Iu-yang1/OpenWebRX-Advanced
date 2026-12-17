@@ -10,20 +10,31 @@ const assert = require("node:assert/strict");
             const html = fs.readFileSync("htdocs/index.html", "utf8");
             const start = html.indexOf('<section id="openwebrx-panel-dtmb"');
             assert.ok(start >= 0 && start < html.indexOf('id="openwebrx-section-controls"'));
-            const panel = html.slice(start, html.indexOf("</section>", start) + 10);
+            const tv = html.indexOf('<aside class="openwebrx-panel" id="obs-tv-window"');
+            assert.ok(tv >= 0);
+            const panel = html.slice(tv, html.indexOf("</aside>", tv) + 8) +
+                html.slice(start, html.indexOf("</section>", start) + 10);
+            let signal = false;
             await page.route("http://station.test/**", async route => {
                 const url = new URL(route.request().url());
                 if (url.pathname === "/") return route.fulfill({contentType:"text/html", body:panel});
+                if (!url.pathname.endsWith("/dtmb")) return route.abort();
                 assert.equal(route.request().headers().authorization, "Bearer test-ticket");
+                if (url.searchParams.get("mode") === "scan")
+                    return route.fulfill({contentType:"application/json", path:"services.json"});
+                if (!signal) return route.fulfill({status:504, json:{error:"No decodable video for this service"}});
                 if (url.searchParams.get("mode") === "status")
                     return route.fulfill({json:{status:"Lock 2",plot:""}});
                 return route.fulfill({contentType:"video/mp4", path:fixture});
             });
             await page.goto("http://station.test/");
+            await page.addStyleTag({path:"htdocs/css/openwebrx.css"});
             for (const file of ["jquery-3.7.1.min", "Modes", "Demodulator", "DemodulatorPanel", "Observation"])
                 await page.addScriptTag({path:"htdocs/lib/" + file + ".js"});
             await page.evaluate(() => {
-                window.currentprofile = {sdr_id:"mock"};
+                window.currentprofile = {sdr_id:"mock", profile_id:"dtmb-554"};
+                window.center_freq = 554000000;
+                $("body").append('<select id="openwebrx-sdr-profiles-listbox"><option value="mock|dtmb-554">TV</option></select>');
                 Observation.configureAccess("test-ticket");
                 const sent = [];
                 window.ws = {send: raw => sent.push(JSON.parse(raw))};
@@ -46,7 +57,28 @@ const assert = require("node:assert/strict");
                     !sent.some(m => m.params?.mod === "dtmb") || !location.hash.includes("mod=dtmb"))
                     throw new Error("DTMB selection did not persist");
                 window.receiver = receiver;
-                DtmbPlayer.saveChannel(554000000, 8, [{name:"Test", id:1}]);
+                DtmbPlayer.report({status:"Lock 0 | CPU",metrics:[]});
+                if (Observation.get("tv-window").hidden || !Observation.get("tv-message").textContent.includes("no signal") ||
+                    document.querySelector('[data-tv-light="PN"]').classList.contains("drm-on") ||
+                    Observation.get("tv-plan").value !== "dtmb-554") throw new Error("Wrong no-signal state");
+            });
+            await page.waitForFunction(() => Observation.get("tv-message").textContent.includes("retrying"));
+            assert.ok(await page.locator("#obs-tv-window").isVisible());
+            await page.locator("#obs-tv-window").screenshot({path:"no-signal.png"});
+            signal = true;
+            await page.evaluate(async () => {
+                if (!await DtmbPlayer.scan()) throw new Error("Scan failed");
+                const programs = Observation.get("tv-program"), audio = Observation.get("tv-audio");
+                if (programs.length !== 3 || audio.length !== 2 || !audio.options[1].text.includes("eng"))
+                    throw new Error("Missing dual audio");
+                programs.value = "202";
+                programs.dispatchEvent(new Event("change"));
+                if (audio.length !== 1 || !audio.options[0].text.includes("spa")) throw new Error("Wrong service");
+                programs.value = "101";
+                programs.dispatchEvent(new Event("change"));
+                DtmbPlayer.report({status:"Lock 2 | CPU", metrics:[30,29,50,0,0,0,2,3780,4,1,1,8,0,150,1,0]});
+                if (document.querySelectorAll(".dtmb-lamps .drm-on").length !== 4) throw new Error("Lamp state");
+
                 DtmbPlayer.loadChannels();
                 if (Observation.get("tv-channels").value !== "554000000/8")
                     throw new Error("Channel recall failed");
@@ -66,8 +98,10 @@ const assert = require("node:assert/strict");
                 return !video.hidden && video.videoWidth > 0 && video.currentTime > 0.1;
             }, null, {timeout:15000});
             await page.evaluate(() => {
+                if (!document.querySelector('[data-tv-light="Video"]').classList.contains("drm-on"))
+                    throw new Error("Missing video indicator");
                 receiver.setMode("drm");
-                if (!document.querySelector("section").hidden || !Observation.get("tv").hidden ||
+                if (!Observation.get("tv-window").hidden || !document.querySelector("section").hidden || !Observation.get("tv").hidden ||
                     $(".openwebrx-secondary-demod-listbox").val() !== "drm")
                     throw new Error("Leaving DTMB did not restore DRM");
             });

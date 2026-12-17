@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ${{ fromJSON(github.ref_name == 'test/dtmb-ui' && '["debian:12"]' || '["debian:12","ubuntu:26.04"]') }}
+        image: ['debian:12', 'ubuntu:26.04']
     container: ${{ matrix.image }}
     steps:
       - run: apt-get update && apt-get install -y git ca-certificates g++ ffmpeg python3
@@ -24,6 +24,8 @@ jobs:
           fi
           bash ci/dtmb/package.sh test
           PYTHONPATH=. python3 integration/dtmb_shared.py
+          bash ci/dtmb/multiplex.sh
+          PYTHONPATH=. python3 integration/dtmb_multiplex.py
           ffprobe -v error -show_entries stream=codec_name -of csv shared.mp4 | grep -Fx stream,h264
       - run: |
           dpkg -i openwebrx-dtmb.deb
@@ -33,7 +35,7 @@ jobs:
       - name: Package native test builds
         run: |
           mkdir dist
-          cp openwebrx-dtmb.deb dist/openwebrx-dtmb_1.2.0~test1-1_amd64.deb
+          cp openwebrx-dtmb.deb dist/openwebrx-dtmb_1.2.0~test3-1_amd64.deb
           if [ "$DIST" = bookworm ]; then
             apt-get install -y --no-install-recommends build-essential dpkg-dev debhelper dh-python python3-all python3-setuptools python3-distutils-extra
             dpkg-buildpackage -b -us -uc
@@ -49,7 +51,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: matrix.image == 'debian:12'
         with:
-          name: openwebrx-dtmb-test2-app
+          name: openwebrx-dtmb-test3-app
           path: app/
       - uses: actions/upload-artifact@v4
         with:
@@ -62,6 +64,10 @@ jobs:
           path: |
             recovered.mp4
             shared.mp4
+            services.json
+            101-0.mp4
+            101-1.mp4
+            202-0.mp4
   playback:
     needs: receiver
     runs-on: ubuntu-24.04
@@ -72,10 +78,37 @@ jobs:
           name: dtmb-playback
       - run: npm install --no-save --no-package-lock playwright@1.56.1
       - run: node integration/dtmb-playback.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dtmb-window
+          path: no-signal.png
       - name: aislop report
         continue-on-error: true
         run: npx --yes aislop@0.22.1 ci
 
+  station-test:
+    needs: receiver
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: openwebrx-dtmb-test3-app
+          path: app
+      - uses: actions/download-artifact@v4
+        with:
+          name: openwebrx-dtmb-resolute-amd64
+          path: native
+      - run: |
+          (cd app && sha256sum -c SHA256SUMS)
+          (cd native && sha256sum -c SHA256SUMS)
+          mkdir dist
+          cp app/*.deb native/*.deb dist/
+          cd dist
+          sha256sum *.deb > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openwebrx-test3-resolute-amd64
+          path: dist/
   test-images:
     if: github.event_name == 'workflow_dispatch' && github.ref_name != 'test/dtmb-ui'
     needs: receiver

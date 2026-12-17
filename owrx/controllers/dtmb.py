@@ -10,7 +10,7 @@ import threading
 from types import SimpleNamespace
 
 from owrx.controllers.observation import ObservationController, MANAGER, MAX_BYTES, RESERVE_BYTES, root
-from owrx.dtmb_guide import guide
+from owrx.dtmb_guide import probe_programs
 from owrx.dtmb_video import watch
 from owrx.dtmb_recording import TransportRecording
 from owrx.observation_native import NativeObservation
@@ -18,7 +18,9 @@ from owrx.sdr import SdrService
 
 
 class Multiplex:
-    def __init__(self, source, width, frequency):
+    def __init__(self, source, width, frequency, threads, compute):
+        self.threads = threads
+        self.compute = compute
         self.frequency = frequency
         request = SimpleNamespace(kind="iq", source_id=source, mode="dtmb")
         self.channel = NativeObservation(SdrService.getSource(source), request)
@@ -75,11 +77,11 @@ class Multiplex:
             self.channel.open(self.stop)
             rate, center, _ = self.channel.snapshot
             offset = self.frequency - center
-            if abs(offset) * 2 + self.width * 1000000 > rate:
+            if abs(offset) * 2 + (self.width or 6) * 1000000 > rate:
                 raise ValueError("Channel outside current profile")
             self.status = f"{self.frequency} Hz · searching"
             with subprocess.Popen(["openwebrx-dtmb", str(rate), str(self.width),
-                                   os.getenv("OWRX_DTMB_THREADS", "4"), str(offset)],
+                                   str(self.threads), str(offset), str(self.compute)],
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.PIPE) as self.decoder:
                 producer = threading.Thread(target=self.pump, daemon=True)
@@ -126,14 +128,18 @@ class TelevisionController(ObservationController):
         source = query["source"][0]
         width = int(query.get("width", ["8"])[0])
         radio = SdrService.getSource(source)
-        if not radio or width not in (6, 8):
+        if not radio or width not in (0, 6, 8):
             raise ValueError("Unknown radio or DTMB width")
         props = radio.getProps()
         center = int(props["center_freq"])
         frequency = int(query.get("frequency", ["0"])[0]) or center
-        if abs(frequency - center) * 2 + width * 1000000 > props["samp_rate"]:
+        if abs(frequency - center) * 2 + (width or 6) * 1000000 > props["samp_rate"]:
             raise ValueError("DTMB channel outside active SDR passband")
-        key = source, width, frequency
+        threads = int(query.get("threads", [""])[0] or os.getenv("OWRX_DTMB_THREADS", "4"))
+        compute = int(query.get("compute", ["2"])[0])
+        if not 0 <= threads <= 16 or compute not in (0, 1, 2):
+            raise ValueError("Invalid LDPC settings")
+        key = source, width, frequency, threads, compute
         mode = query.get("mode", ["ts"])[0]
         if mode == "status":
             with lock:
@@ -190,23 +196,7 @@ class TelevisionController(ObservationController):
                 sample.extend(subscriber.get(timeout=1))
             except queue.Empty:
                 break
-        probe = subprocess.run(
-            ["ffprobe", "-loglevel", "error", "-f", "mpegts", "-show_programs",
-             "-of", "json", "pipe:0"], input=sample, stdout=subprocess.PIPE, timeout=10)
-        if probe.returncode:
-            raise ValueError("Failed to identify MPEG-TS programs")
-        events = guide(sample)
-        programs = []
-        for item in json.loads(probe.stdout)["programs"]:
-            programs.append({
-                "id": item["program_id"],
-                "name": item.get("tags", {}).get("service_name", ""),
-                "events": events.get(item["program_id"], []),
-                "audio": [stream.get("tags", {}).get("language", "Audio") + " · " +
-                          stream.get("codec_name", "?") for stream in item["streams"]
-                          if stream.get("codec_type") == "audio"],
-                "codecs": [stream.get("codec_name", "?") for stream in item["streams"]]
-            })
+        programs = probe_programs(sample)
         self.reply({"programs": programs, "frequency": frequency})
 
     @staticmethod

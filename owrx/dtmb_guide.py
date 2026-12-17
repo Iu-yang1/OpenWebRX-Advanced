@@ -1,4 +1,6 @@
 """Read actual-multiplex DVB EIT present/following from packet-aligned TS."""
+import json
+import subprocess
 from datetime import date, timedelta
 
 
@@ -80,3 +82,24 @@ def guide(data):
                 services.setdefault(service, set()).add(f"{day} {clock} {title}")
             pos += length
     return {key: sorted(values)[:2] for key, values in services.items()}
+
+
+def probe_programs(sample):
+    probe = subprocess.run(
+        ["ffprobe", "-loglevel", "error", "-f", "mpegts", "-show_programs",
+         "-of", "json", "pipe:0"], input=sample, stdout=subprocess.PIPE, timeout=10)
+    if probe.returncode:
+        raise ValueError("Failed to identify MPEG-TS programs")
+    events = guide(sample)
+    programs = []
+    for item in json.loads(probe.stdout)["programs"]:
+        programs.append({
+            "id": item["program_id"],
+            "name": item.get("tags", {}).get("service_name", ""),
+            "events": events.get(item["program_id"], []),
+            "audio": [stream.get("tags", {}).get("language", "Audio") + " · " +
+                      stream.get("codec_name", "?") for stream in item["streams"]
+                      if stream.get("codec_type") == "audio"],
+            "codecs": [stream.get("codec_name", "?") for stream in item["streams"]]
+        })
+    return programs
