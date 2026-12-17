@@ -21,6 +21,7 @@ class Multiplex:
         self.stop = threading.Event()
         self.status = "Waiting for IQ"
         self.decoder = None
+        self.plot = ""
 
     def pump(self):
         try:
@@ -36,7 +37,11 @@ class Multiplex:
 
     def report(self):
         for line in self.decoder.stderr:
-            self.status = line.decode(errors="replace").strip()
+            message = line.decode(errors="replace").strip()
+            if message.startswith("plot "):
+                self.plot = message[5:]
+            elif message.startswith("Lock "):
+                self.status = message
 
     def publish(self, data):
         with lock:
@@ -104,7 +109,7 @@ class TelevisionController(ObservationController):
             with lock:
                 mux = active.get(key)
                 status = mux.status if mux else "Idle"
-            return self.reply({"status": status})
+            return self.reply({"status": status, "plot": mux.plot if mux else ""})
         radio = SdrService.getSource(source)
         if not radio or width not in (6, 8) or mode not in ("ts", "mp4", "scan"):
             raise ValueError("Invalid DTMB source, width or output")

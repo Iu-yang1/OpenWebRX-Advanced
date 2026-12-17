@@ -27,4 +27,15 @@ if [[ ${2:-} == test ]]; then
     (cd "$obj" && g++ "${flags[@]}" -c "$src"/core/src/dtmb/dtmb_{gen,tx}.cpp)
     link "$src/tests/dtmb/test_dtmb_rx.cpp" -o synthetic
     ./synthetic
+    link "$here/replay.cpp" -o replay
+    ffmpeg -v error -f lavfi -i testsrc2=size=320x240:rate=25 -f lavfi -i sine=frequency=1000 \
+        -t 4 -c:v mpeg2video -c:a mp2 -metadata service_name=Demo -f mpegts fixture.ts
+    ./replay < fixture.ts | ./openwebrx-dtmb 10000000 8 4 > recovered.ts 2> telemetry.log
+    grep '^Lock 2' telemetry.log
+    ffprobe -v error -show_entries program=program_id -of csv recovered.ts | grep '^program,1'
+    ffmpeg -v error -i recovered.ts -map 0:p:1:v:0 -map 0:p:1:a:0 -t 1 \
+        -c:v libx264 -pix_fmt yuv420p -c:a aac -movflags frag_keyframe+empty_moov recovered.mp4
+    ffprobe -v error -show_entries stream=codec_name -of csv recovered.mp4 > codecs
+    grep -Fx stream,h264 codecs
+    grep -Fx stream,aac codecs
 fi

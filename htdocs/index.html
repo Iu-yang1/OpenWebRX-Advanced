@@ -643,6 +643,7 @@
                                 <button type="button" onclick="DtmbPlayer.stop()">Stop</button>
                             </div>
                             <video controls playsinline id="obs-tv" style="width:100%"></video>
+                            <canvas id="obs-tv-plot" width="480" height="180" style="width:100%" hidden></canvas>
                             <output id="obs-tv-status" aria-live="polite"></output>
                         </details>
                         <label class="dsp-field"><span>Capture preset</span><select id="obs-kind"><option value="if">Channel IF · SigMF</option><option value="af">Audio AF · WAV</option><option value="iq">Wideband IQ · SigMF</option></select></label>

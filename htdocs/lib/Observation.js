@@ -324,6 +324,36 @@ var Observation = {
 };
 
 window.DtmbPlayer = {
+    plot(data, width) {
+        const canvas = Observation.get("tv-plot");
+        canvas.hidden = !data;
+        if (!data) return;
+        const ctx = canvas.getContext("2d");
+        const [symbols, response] = data.split("|");
+        const [first, ...cells] = symbols.trim().split(" ");
+        const taps = response.trim().split(" ").map(Number);
+        ctx.fillStyle = "#10191e";
+        ctx.fillRect(0, 0, 480, 180);
+        ctx.fillStyle = "#38505e";
+        ctx.fillRect(80, 0, 1, 160);
+        ctx.fillRect(0, 80, 160, 1);
+        ctx.fillStyle = "#67e6ca";
+        for (const cell of cells) {
+            const [i, q] = cell.split(",").map(Number);
+            ctx.fillRect(80 + i * 45, 80 - q * 45, 2, 2);
+        }
+        if (response.trim()) {
+            taps.forEach((db, i) => {
+                const height = Math.max(0, 145 + db * 2);
+                ctx.fillRect(175 + i * 300 / taps.length, 155 - height, 1, height);
+            });
+            const rate = width === "8" ? 7.56 : 5.67;
+            const start = Number(first);
+            ctx.fillText("CIR · " + (start / rate).toFixed(1) + " … " +
+                ((start + taps.length - 1) / rate).toFixed(1) + " µs", 175, 172);
+        }
+        ctx.fillText("I / Q", 65, 172);
+    },
     async scan() {
         const status = Observation.get("tv-status");
         const params = new URLSearchParams({
@@ -349,6 +379,7 @@ window.DtmbPlayer = {
     stop() {
         if (this.abort) this.abort.abort();
         clearInterval(this.timer);
+        this.plot("");
         const video = Observation.get("tv");
         video.pause();
         video.removeAttribute("src");
@@ -379,7 +410,10 @@ window.DtmbPlayer = {
             this.timer = setInterval(async () => {
                 try {
                     const info = await (await request("status")).json();
-                    if (!abort.signal.aborted) status.textContent = info.status;
+                    if (!abort.signal.aborted) {
+                        status.textContent = info.status;
+                        this.plot(info.plot, params.get("width"));
+                    }
                 } catch (error) {
                     if (!abort.signal.aborted) status.textContent = error.message;
                 }

@@ -1,7 +1,22 @@
 #include "dect2/dtmb/dtmb_rx.h"
 #include <cstdio>
+#include <sstream>
+#include <cmath>
 #include <cstdlib>
 #include <vector>
+
+static void report(const dect2::DtmbTelemetry& t) {
+    std::ostringstream line;
+    line << "plot " << t.cirFirst << " ";
+    for (const auto& cell : t.cells) {
+        if (std::isfinite(cell.real()) && std::isfinite(cell.imag()))
+            line << cell.real() << "," << cell.imag() << " ";
+    }
+    line << "|";
+    for (auto tap : t.cirDb) line << " " << (std::isfinite(tap) ? tap : -100);
+    line << "\n";
+    std::fputs(line.str().c_str(), stderr);
+}
 
 int main(int argc, char** argv) {
     if (argc != 4) return 2;
@@ -20,8 +35,9 @@ int main(int argc, char** argv) {
         rx.feed(block.data(), n);
         if (rx.telemetry(t, seq)) {
             seq = t.seq;
-            std::fprintf(stderr, "Lock %d | %s | C/N %.1f dB | MER %.1f dB | CFO %.0f Hz | clock %.1f ppm | FEC %llu good %llu bad\n",
-                t.state, t.onGpu ? "GPU" : "CPU", t.snrDb, t.merDb, t.cfoHz, t.clockPpm,
+            report(t);
+            std::fprintf(stderr, "Lock %d | %s | %.1f dBFS | %.2f Mbps | C/N %.1f dB | MER %.1f dB | CFO %.0f Hz | clock %.1f ppm | FEC %llu good %llu bad\n",
+                t.state, t.onGpu ? "GPU" : "CPU", t.levelDbfs, t.netMbps, t.snrDb, t.merDb, t.cfoHz, t.clockPpm,
                 (unsigned long long)t.blocksOk, (unsigned long long)t.blocksBad);
         }
     }
