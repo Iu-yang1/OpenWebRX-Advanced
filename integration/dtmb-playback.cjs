@@ -18,6 +18,8 @@ const assert = require("node:assert/strict");
             await page.route("http://station.test/**", async route => {
                 const url = new URL(route.request().url());
                 if (url.pathname === "/") return route.fulfill({contentType:"text/html", body:panel});
+                if (["/openwebrx-header.css", "/openwebrx-globals.css"].includes(url.pathname))
+                    return route.fulfill({contentType:"text/css", path:"htdocs/css" + url.pathname});
                 if (!url.pathname.endsWith("/dtmb")) return route.abort();
                 assert.equal(route.request().headers().authorization, "Bearer test-ticket");
                 if (url.searchParams.get("mode") === "scan")
