@@ -1,0 +1,105 @@
+name: Publish OpenWebRX-Advanced v1.2.0
+on:
+  push:
+    branches: [release/v1.2.0]
+    paths: [.github/workflows/publish-v1.2.0.yml]
+permissions:
+  actions: read
+  contents: write
+concurrency: publish-openwebrx-v1.2.0
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      target: 42e26093aed051c8b4a795f87f2b340ee44810aa
+      build: 3071eb173e20c477670299e29e2637cbb28082e5
+      tag: v1.2.0
+      prefix: openwebrx-advanced-v1.2.0
+    steps:
+      - name: Verify tested commits and package checksums
+        run: |
+          set -euo pipefail
+          repo="repos/$GH_REPO"
+          gh api "$repo/actions/runs/50033960428" | jq -e --arg sha "$build" '.head_sha==$sha and .conclusion=="success"'
+          gh api "$repo/actions/runs/50035976298" | jq -e --arg sha "$target" '.head_sha==$sha and .conclusion=="success"'
+          gh api "$repo/compare/$build...$target" | jq -e '[.files[].filename]==["integration/webgl-waterfall.cjs"]'
+          mkdir assets
+          fetch() {
+            local id=$1 digest=$2 file=$3
+            gh api "$repo/actions/artifacts/$id" | jq -e --arg d "sha256:$digest" '.workflow_run.id==50033960428 and .digest==$d and .expired==false'
+            gh api "$repo/actions/artifacts/$id/zip" > "$file"
+            echo "$digest  $file" | sha256sum -c -
+          }
+          fetch 17107462360 f636a0d87cae8fe76758712a2a30ba4726d45f5601bd6901a13481269acaccf2 assets/$prefix-docker-amd64-full-local.zip
+          fetch 17107248416 ac0fe864b2c2ac3cdec875e6c63b6d6916ad8b6b9c7b5a857b5928ca9893dc4e full.zip
+          fetch 17105283797 a43acef949ae42199166aa004a28098a150d0a25d7e7164d0bc20754ca11218a assets/$prefix-resolute-update-amd64.zip
+          fetch 17105348245 44fa333fd32b1412bdfec109fdf48a867fedda197dd3e1dd010c5ed3b59d6bff assets/$prefix-bookworm-amd64.zip
+          for zip in assets/*.zip full.zip; do
+            dir=$(mktemp -d)
+            unzip -q "$zip" -d "$dir"
+            (cd "$dir" && sha256sum --strict -c SHA256SUMS)
+            if [[ -f "$dir/THIRD-PARTY.md" ]]; then
+              cp "$dir/THIRD-PARTY.md" assets/
+              gzip -t "$dir/openwebrx-advanced-amd64.tar.gz"
+            fi
+            if [[ $zip == full.zip ]]; then
+              cp "$dir/openwebrx-v1.2.0-resolute-amd64.tar.gz" "assets/$prefix-resolute-amd64.tar.gz"
+              (cd "$dir" && tar -xzf openwebrx-v1.2.0-resolute-amd64.tar.gz && sha256sum --strict -c SHA256SUMS && test -s install.sh && test -s upgrade.sh)
+            fi
+          done
+          (cd assets && test -s THIRD-PARTY.md && sha256sum *.zip *.tar.gz *.md > SHA256SUMS)
+      - name: Prepare release and validate every uploaded asset
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'NOTES'
+          ## OpenWebRX-Advanced v1.2.0 · DTMB 数字电视
+
+          选择 **DIG → DTMB** 即可打开独立电视窗口。未锁定时也能观察 IQ、PN、FEC、TS 和视频状态。新增 SDRplay 频道预设、6/8 MHz 自动带宽、LDPC 计算选项、节目与音轨切换、共享播放和 TS 录制。快速切换 DTMB 频道不再累计普通 Profile 的封禁评分。
+
+          ## 下载与安装
+
+          以下软件包均面向 amd64。请先对照 `SHA256SUMS` 验证下载文件。GitHub 自动生成的 Source code 是源码归档。
+
+          - **Docker Full-local** 推荐新用户下载 `openwebrx-advanced-v1.2.0-docker-amd64-full-local.zip`。解压后在目录中执行下方命令。
+          - **Ubuntu 26.04 完整安装或升级** 下载 `openwebrx-advanced-v1.2.0-resolute-amd64.tar.gz`。解压到空目录，执行 `sudo bash install.sh`。系统依赖需联网从 APT 获取。
+          - **Ubuntu 26.04 增量更新** 选择 `resolute-update-amd64.zip` 后缀的文件，适合已配置依赖的台站。
+          - **Debian 12** 选择 `bookworm-amd64.zip` 后缀的文件，包含主程序和 DTMB 解码器，需已有兼容的 CSDR、PyCSDR 和连接器。两种增量 ZIP 解压后执行 `sudo apt install --no-install-recommends ./*.deb`，再执行 `sudo systemctl restart openwebrx`。
+
+          ```bash
+          sha256sum -c SHA256SUMS
+          docker load -i openwebrx-advanced-amd64.tar.gz
+          docker compose up -d
+          docker compose exec openwebrx openwebrx admin adduser admin
+          ```
+
+          访问 http://localhost:8073/ 。已有管理员可跳过创建账户。升级前备份配置和数据卷。Compose 默认发布到所有 IPv4 接口。仅本机使用时请在 .env 设置 `OWRX_BIND=127.0.0.1`。浏览器观测权限默认开启，允许听众管理共享录制文件，公网部署前请检查 Observation access 和网络访问控制。
+
+          ## 验证与组件
+
+          [正式构建与新装测试](https://github.com/Iu-yang1/OpenWebRX-Advanced/actions/runs/50033960428) 使用 3071eb1，标签对应的 [回归测试](https://github.com/Iu-yang1/OpenWebRX-Advanced/actions/runs/50035976298) 仅追加浏览器测试修正。已验证 6/8 MHz 模拟 IQ、节目及音轨、浏览器播放和 Docker 启动。真实 IQ 短片段验证了同步，尚未验证持续实地接收和硬件 GPU 加速。
+
+          [OnAir DTMB 源码](https://github.com/denoflore/onair/tree/a63c3a8ebfda912c4a1ed52c003ed4c94224dbee) 随解码器包附带。SDRplay 专有驱动另行安装。组件说明见 THIRD-PARTY.md 和包内 licenses.tar.gz。TetraRX 精确二进制版本的对应源码及许可证尚未核实，使用或再分发前请核查当地适用的许可及专利要求。
+          NOTES
+          if gh release view "$tag" --json isDraft >/dev/null 2>&1; then
+            gh release view "$tag" --json isDraft,targetCommitish | jq -e --arg t "$target" '.isDraft and .targetCommitish==$t'
+          else
+            gh release create "$tag" --target "$target" --draft --title "OpenWebRX-Advanced v1.2.0 · DTMB Digital TV" --notes-file notes.md
+          fi
+          gh release upload "$tag" assets/* --clobber
+          gh release view "$tag" --json assets > uploaded.json
+          jq -e '.assets|length==6' uploaded.json
+          for file in assets/*; do
+            digest=$(sha256sum "$file" | cut -d' ' -f1)
+            jq -e --arg n "$(basename "$file")" --arg d "sha256:$digest" 'any(.assets[]; .name==$n and .digest==$d)' uploaded.json
+          done
+          gh release edit "$tag" --draft=false --latest --notes-file notes.md
+      - name: Verify public release and tag
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/commits/$tag" --jq .sha | grep -Fx "$target"
+          gh api "repos/$GH_REPO/releases/tags/$tag" | jq -e 'select(.draft==false and .prerelease==false and (.assets|length)==6) | .html_url, .assets[].browser_download_url'
+          gh release view --json tagName --jq .tagName | grep -Fx "$tag"
+
