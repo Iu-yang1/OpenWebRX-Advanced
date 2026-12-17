@@ -323,7 +323,29 @@ var Observation = {
     }
 };
 
-var DtmbPlayer = {
+window.DtmbPlayer = {
+    async scan() {
+        const status = Observation.get("tv-status");
+        const params = new URLSearchParams({
+            source: currentprofile.sdr_id,
+            width: Observation.get("tv-width").value,
+            mode: "scan"
+        });
+        status.textContent = "Scanning multiplex…";
+        try {
+            const response = await Observation.api("/dtmb?" + params);
+            const {programs} = await response.json();
+            const select = Observation.get("tv-program");
+            select.length = 1;
+            for (const program of programs) {
+                const title = program.name || "Program " + program.id;
+                select.add(new Option(title + " · " + program.codecs.join(", "), program.id));
+            }
+            status.textContent = programs.length + " programs";
+        } catch (error) {
+            status.textContent = error.message;
+        }
+    },
     stop() {
         if (this.abort) this.abort.abort();
         clearInterval(this.timer);

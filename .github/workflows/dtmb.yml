@@ -16,7 +16,13 @@ jobs:
     steps:
       - run: apt-get update && apt-get install -y git ca-certificates g++ ffmpeg
       - uses: actions/checkout@v4
-      - run: bash ci/dtmb/package.sh test
+      - name: Build and replay DTMB
+        run: |
+          if grep -q '^ID=ubuntu' /etc/os-release; then
+            apt-get install -y cargo
+            export DTMB_VULKAN=1
+          fi
+          bash ci/dtmb/package.sh test
       - run: |
           dpkg -i openwebrx-dtmb.deb
           openwebrx-dtmb 10000000 8 4 </dev/null

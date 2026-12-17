@@ -1,5 +1,6 @@
 """Shared DTMB demodulation for authenticated observation clients."""
 from contextlib import contextmanager
+import json
 import queue
 import shutil
 import subprocess
@@ -37,6 +38,14 @@ class Multiplex:
         for line in self.decoder.stderr:
             self.status = line.decode(errors="replace").strip()
 
+    def publish(self, data):
+        with lock:
+            for subscriber in list(self.clients):
+                try:
+                    subscriber.put_nowait(data)
+                except queue.Full:
+                    self.clients.remove(subscriber)
+
     def run(self):
         try:
             self.channel.open(self.stop)
@@ -50,12 +59,7 @@ class Multiplex:
                 threading.Thread(target=self.report, daemon=True).start()
                 try:
                     while data := self.decoder.stdout.read1(65536):
-                        with lock:
-                            for subscriber in list(self.clients):
-                                try:
-                                    subscriber.put_nowait(data)
-                                except queue.Full:
-                                    self.clients.remove(subscriber)
+                        self.publish(data)
                 finally:
                     self.channel.cancel()
                     self.decoder.terminate()
@@ -102,7 +106,7 @@ class TelevisionController(ObservationController):
                 status = mux.status if mux else "Idle"
             return self.reply({"status": status})
         radio = SdrService.getSource(source)
-        if not radio or width not in (6, 8) or mode not in ("ts", "mp4"):
+        if not radio or width not in (6, 8) or mode not in ("ts", "mp4", "scan"):
             raise ValueError("Invalid DTMB source, width or output")
         if radio.getProps()["samp_rate"] < width * 1000000:
             raise ValueError("Select a wider SDR profile for DTMB")
@@ -114,6 +118,8 @@ class TelevisionController(ObservationController):
                 first = subscriber.get(timeout=12)
             except queue.Empty:
                 return self.reply({"error": mux.status}, 504)
+            if mode == "scan":
+                return self.scan(subscriber, first)
             self.handler.send_response(200)
             self.handler.send_header("Content-Type", "video/mp4" if mode == "mp4" else "video/mp2t")
             self.handler.send_header("Cache-Control", "no-store")
@@ -127,6 +133,27 @@ class TelevisionController(ObservationController):
                     self.play(mux, subscriber, first, program)
             except (OSError, queue.Empty):
                 return
+
+    def scan(self, subscriber, first):
+        sample = bytearray(first)
+        while len(sample) < 2 * 1024 * 1024:
+            try:
+                sample.extend(subscriber.get(timeout=1))
+            except queue.Empty:
+                break
+        probe = subprocess.run(
+            ["ffprobe", "-loglevel", "error", "-f", "mpegts", "-show_programs",
+             "-of", "json", "pipe:0"], input=sample, stdout=subprocess.PIPE, timeout=10)
+        if probe.returncode:
+            raise ValueError("Failed to identify MPEG-TS programs")
+        programs = []
+        for item in json.loads(probe.stdout)["programs"]:
+            programs.append({
+                "id": item["program_id"],
+                "name": item.get("tags", {}).get("service_name", ""),
+                "codecs": [stream.get("codec_name", "?") for stream in item["streams"]]
+            })
+        self.reply({"programs": programs})
 
     @staticmethod
     def forward(mux, subscriber, data, output):

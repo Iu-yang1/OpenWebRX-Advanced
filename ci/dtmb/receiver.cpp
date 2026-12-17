@@ -20,8 +20,8 @@ int main(int argc, char** argv) {
         rx.feed(block.data(), n);
         if (rx.telemetry(t, seq)) {
             seq = t.seq;
-            std::fprintf(stderr, "Lock %d | SNR %.1f dB | CFO %.0f Hz | clock %.1f ppm | FEC %llu good %llu bad\n",
-                t.state, t.snrDb, t.cfoHz, t.clockPpm,
+            std::fprintf(stderr, "Lock %d | %s | C/N %.1f dB | MER %.1f dB | CFO %.0f Hz | clock %.1f ppm | FEC %llu good %llu bad\n",
+                t.state, t.onGpu ? "GPU" : "CPU", t.snrDb, t.merDb, t.cfoHz, t.clockPpm,
                 (unsigned long long)t.blocksOk, (unsigned long long)t.blocksBad);
         }
     }
