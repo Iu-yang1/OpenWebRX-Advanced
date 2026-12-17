@@ -181,9 +181,11 @@ class TelevisionController(ObservationController):
             except (OSError, queue.Empty):
                 return
 
-    def stream_headers(self, content_type):
+    def stream_headers(self, content_type, notice=""):
         self.handler.send_response(200)
         self.handler.send_header("Content-Type", content_type)
+        if notice:
+            self.handler.send_header("X-DTMB-Notice", notice)
         self.handler.send_header("Cache-Control", "no-store")
         self.handler.send_header("Connection", "close")
         self.handler.end_headers()
@@ -208,10 +210,15 @@ class TelevisionController(ObservationController):
     def play(self, key, program, audio):
         with watch(key, program, audio, subscribe(key)) as (stream, client):
             try:
-                first = client.get(timeout=18)
+                first = client.get(timeout=48)
             except queue.Empty:
-                return self.reply({"error": "No decodable video for this service"}, 504)
-            self.stream_headers("video/mp4")
+                first = None
+            if first is None:
+                return self.reply({"error": stream.error or "No signal lock"}, 422 if stream.error else 504)
+            mime = {"av": 'video/mp4; codecs="avc1.640028,mp4a.40.2"',
+                    "video": 'video/mp4; codecs="avc1.640028"',
+                    "audio": 'audio/mp4; codecs="mp4a.40.2"'}
+            self.stream_headers(mime[stream.media], stream.notice)
             try:
                 self.handler.wfile.write(stream.init)
                 self.forward(stream, client, first, self.handler.wfile)

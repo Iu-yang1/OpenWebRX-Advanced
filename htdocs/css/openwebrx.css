@@ -2425,3 +2425,9 @@ img.openwebrx-mirror-img
 @media (max-width: 740px) {
     #obs-tv-window { width: min(94vw - 20px, 440px); }
 }
+#obs-tv-service, #obs-tv-notice {
+    display: block; font-size: 12px; line-height: 1.4; overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+}
+#obs-tv-notice { color: #ffd27a; }
+#obs-tv-window .dtmb-lamps { flex-wrap: wrap; }

@@ -18,10 +18,11 @@ cp codec-patch/ffmpeg-7.1.2_cavs_dra.patch "$doc/"
 cd ffmpeg-src
 git archive --format=tar.gz -o "$doc/ffmpeg-7.1.2.tar.gz" HEAD
 cp COPYING.GPLv2 LICENSE.md "$doc/"
-patch -p2 < "$doc/ffmpeg-7.1.2_cavs_dra.patch"
+# Upstream libcavs.c hunk declares two lines more than supplied.
+sed "s/+1,18562 /+1,18560 /" "$doc/ffmpeg-7.1.2_cavs_dra.patch" | patch -p2
 # Preserve upstream H264_SEI dependencies.
 sed -i '/^OBJS-$(CONFIG_H264_SEI) .*h2645_sei.o$/s/$/ aom_film_grain.o/' libavcodec/Makefile
-./configure --disable-everything --disable-autodetect --disable-network --disable-doc --disable-debug \
+./configure --extra-cflags="-std=gnu11" --disable-everything --disable-autodetect --disable-network --disable-doc --disable-debug \
     --enable-gpl --enable-libx264 --enable-protocol=pipe --enable-demuxer=mpegts \
     --enable-parser=cavsvideo,mpegaudio,mpegvideo,h264,hevc,aac,ac3,aac_latm \
     --enable-decoder=cavs,libdra,mp2,mp3,aac,aac_latm,ac3,eac3,mpeg2video,h264,hevc \

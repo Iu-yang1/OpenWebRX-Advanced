@@ -376,7 +376,7 @@ globalThis.DtmbPlayer = {
         button.setAttribute("aria-expanded", String(!panel.hidden));
     },
     switchTrack() {
-        if (this.playing && !this.abort.signal.aborted) this.start("mp4");
+        if (this.playing) this.start("mp4");
     },
     restart() {
         if (this.playing) this.start("mp4");
@@ -392,6 +392,7 @@ globalThis.DtmbPlayer = {
         program.onchange = null;
         program.replaceChildren(new Option("Auto · after lock", 0));
         Observation.get("tv-audio").replaceChildren(new Option("Default", 0));
+        Observation.get("tv-service").textContent = "";
         Observation.get("tv-guide").textContent = "";
     },
     loadPlan() {
@@ -606,15 +607,25 @@ globalThis.DtmbPlayer = {
             select.options[0].text = programs.length ? "Auto · first service" : "Auto · after lock";
             for (const program of programs) {
                 const title = program.name || "Program " + program.id;
-                select.add(new Option(title + " · " + program.codecs.join(", "), program.id));
+                const locked = program.tracks?.some(t => t.encrypted);
+                select.add(new Option(title + " · " + program.codecs.join(", ") + (locked ? " · CA" : ""), program.id));
             }
             select.onchange = event => {
                 const item = programs.find(p => p.id === Number(select.value)) || programs[0];
                 const audio = Observation.get("tv-audio");
                 audio.replaceChildren();
                 if (!item?.audio.length) audio.add(new Option("Default", 0));
-                audio.onchange = () => this.switchTrack();
+                const describe = () => {
+                    const tracks = item?.tracks || [];
+                    const v = tracks.find(t => t.kind === "video");
+                    const a = tracks.filter(t => t.kind === "audio")[Number(audio.value)];
+                    const label = (key, t) => t && key + "-PID " + t.pid + " " + t.codec + (t.encrypted ? " · scrambled" : "");
+                    Observation.get("tv-service").textContent = item ?
+                        ["SID " + item.id, label("V", v), label("A", a)].filter(Boolean).join(" · ") : "";
+                };
+                audio.onchange = () => { describe(); this.switchTrack(); };
                 item?.audio.forEach((name, i) => audio.add(new Option(name, i)));
+                describe();
                 Observation.get("tv-guide").textContent = item?.events.join(" · ") || "";
                 if (event) this.switchTrack();
             };
@@ -632,8 +643,9 @@ globalThis.DtmbPlayer = {
         clearTimeout(this.retry);
         this.lastBad = 0;
         this.videoReady = false;
-        for (const name of ["IQ", "PN", "FEC", "TS", "Video"]) this.light(name, false);
+        for (const name of ["IQ", "PN", "FEC", "TS", "Video", "Audio"]) this.light(name, false);
         Observation.get("tv-quality").textContent = "";
+        Observation.get("tv-notice").textContent = "";
         this.display("Stopped");
         this.searchTask?.abort();
         if (this.abort) this.abort.abort();
@@ -689,19 +701,26 @@ globalThis.DtmbPlayer = {
                     if (!abort.signal.aborted) status.textContent = error.message;
                 }
             }, 1500);
-            const stream = (await request(mode)).body.getReader();
+            const response = await request(mode);
+            const stream = response.body.getReader();
             if (!file && Observation.get("tv-program").length === 1)
                 this.scan(abort.signal);
             let buffer, media;
             if (!file) {
+                const mime = response.headers.get("Content-Type") || "";
+                const radio = mime.startsWith("audio/");
+                const withAudio = mime.includes("mp4a") || !mime.includes("codecs");
+                Observation.get("tv-notice").textContent = response.headers.get("X-DTMB-Notice") || "";
                 video.onplaying = () => {
                     this.videoReady = true;
-                    this.light("Video", true);
-                    this.display("");
+                    this.light("Video", !radio);
+                    this.light("Audio", withAudio);
+                    this.display(radio ? "Radio · audio only" : "");
                 };
                 video.onwaiting = video.onended = video.onerror = () => {
                     this.videoReady = false;
-                    this.light("Video", false, !!video.error);
+                    this.light("Video", false, !radio && !!video.error);
+                    this.light("Audio", false, withAudio && !!video.error);
                     this.display(video.error ? "Video decode failed" : video.ended ? "Stream ended" : "Buffering");
                 };
                 video.hidden = false;
@@ -709,7 +728,7 @@ globalThis.DtmbPlayer = {
                 const opened = new Promise(resolve => media.addEventListener("sourceopen", resolve, {once:true}));
                 video.src = this.url = URL.createObjectURL(media);
                 await opened;
-                buffer = media.addSourceBuffer('video/mp4; codecs="avc1.640028,mp4a.40.2"');
+                buffer = media.addSourceBuffer(mime.includes('codecs') ? mime : 'video/mp4; codecs="avc1.640028,mp4a.40.2"');
                 // A shared encoder can already be minutes into its timeline.
                 buffer.mode = "sequence";
                 if (!this.started) video.muted = true;
@@ -740,7 +759,10 @@ globalThis.DtmbPlayer = {
             if (!abort.signal.aborted) {
                 status.textContent = error.message;
                 const retry = mode === "mp4" && error.status === 504 && this.active;
-                this.display(retry ? "No playable signal · retrying" : error.message);
+                if (error.status === 422 && Observation.get("tv-program").length === 1)
+                    await this.scan(abort.signal);
+                if (abort.signal.aborted) return;
+                this.display(retry ? "No signal lock · retrying" : error.message);
                 if (retry) this.retry = setTimeout(() => this.start("mp4"), 3000);
             }
         } finally {
