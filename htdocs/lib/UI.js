@@ -1,4 +1,4 @@
-/* global $, ws, LS */
+/* global $, ws, LS, spectrum, ReceiverControls, Observation */
 //
 // User Interface functions
 //
@@ -30,6 +30,9 @@ UI.sections = {
     'interference': false,
     'if_dsp': false,
     'dsp_diagnostics': false,
+    'spectrum_measurement': false,
+    'observation': false,
+    'control_mapping': false,
     'settings': false,
     'display' : true
 };
@@ -55,6 +58,16 @@ UI.loadSettings = function() {
     this.loadInterference();
     this.loadEnhancements();
     this.initDspFunctions();
+    if (typeof ReceiverControls !== "undefined") ReceiverControls.init();
+    if (typeof Observation !== "undefined") Observation.initAnalysis();
+    const trace = document.getElementById("openwebrx-spectrum-trace");
+    if (trace && LS.has("spectrum_trace")) {
+        const savedTrace = LS.loadStr("spectrum_trace");
+        if (["live","max","min","average"].includes(savedTrace)) {
+            trace.value = savedTrace;
+            spectrum.setTraceMode(savedTrace);
+        }
+    }
 
     // Toggle UI sections
     for (section in this.sections) {
@@ -747,6 +760,14 @@ UI.setWaterfallRenderer = function(renderer) {
 UI.configureHardwareGain = function(config) {
     if ("runtime_gain_supported" in config) this.hardwareGainSupported = config.runtime_gain_supported;
     if ("allow_hardware_gain_changes" in config) this.hardwareGainAllowed = config.allow_hardware_gain_changes;
+    if ("runtime_gain_family" in config && config.runtime_gain_family !== this.hardwareGainFamily) {
+        this.hardwareGainFamily = config.runtime_gain_family;
+        this.airspyGainSignature = null;
+        document.getElementById("openwebrx-airspy-gain-controls").replaceChildren();
+    }
+    const airspy = this.hardwareGainFamily === "airspy";
+    document.getElementById("openwebrx-rsp-gain-controls").hidden = airspy;
+    document.getElementById("openwebrx-airspy-gain-controls").hidden = !airspy;
     const enabled = !!this.hardwareGainSupported && !!this.hardwareGainAllowed;
     $("#openwebrx-hardware-gain :input").prop("disabled", !enabled);
     if ("runtime_gain_supported" in config || "allow_hardware_gain_changes" in config) {
@@ -755,6 +776,7 @@ UI.configureHardwareGain = function(config) {
             (!this.hardwareGainAllowed ? "Hardware gain disabled in receiver settings" :
             "Shared hardware · magic key required if configured"));
     }
+    if (airspy) return;
     if ("agc_setpoint" in config && config.agc_setpoint != null) $("#openwebrx-agc-setpoint").val(config.agc_setpoint);
     if ("rfgain_sel" in config && config.rfgain_sel != null) $("#openwebrx-rf-state").val(config.rfgain_sel);
     if ("rf_gain" in config && config.rf_gain != null) {
@@ -770,7 +792,7 @@ UI.setHardwareGain = function(name, value) {
     if (!this.hardwareGainSupported || !this.hardwareGainAllowed || !ws || ws.readyState !== WebSocket.OPEN) return;
     const panel = this.getDemodulatorPanel();
     ws.send(JSON.stringify({type: "sethardwaregain", params: {
-        name, value: value === "auto" ? value : Number(value),
+        name, value: value === "auto" || (value && typeof value === "object") ? value : Number(value),
         key: $("#openwebrx-gain-key").val() || panel.getMagicKey()
     }}));
     $("#openwebrx-gain-status").text("Sending request...");
@@ -818,8 +840,12 @@ UI.updateInterferenceState = function(state) {
     if (state.sam) {
         const sam = state.sam;
         $("#dsp-sam-status").text(!sam.active ? "Native AFC / inactive" :
-            (sam.locked ? "Tracking" : "Acquiring / envelope fallback") +
+            (sam.locked ? "SYNC " + (sam.sideband || "both").toUpperCase() + " tracking" : "Acquiring / envelope fallback") +
             (sam.frequency_hz == null ? "" : " · offset " + sam.frequency_hz.toFixed(1) + " Hz"));
+    }
+    if (state.receive_afc) {
+        const afc = state.receive_afc;
+        $("#dsp-afc-status").text(!afc.active ? "Off / unsupported mode" : afc.state + (afc.relative ? " · relative" : "") + " · " + afc.offset_hz.toFixed(1) + " Hz" + (afc.mode==="cw" ? " · tracks "+afc.track_count : ""));
     }
     const nr = state.nr;
     $("#openwebrx-nr-status").text(nr.active ? "NR active · threshold " + nr.threshold_db + " dB" :
@@ -865,7 +891,7 @@ UI.requestInterferenceState = function() {
     }
 };
 
-UI.enhancementDefaults = {audio: {"nr":"off","strength":0.6,"adaptive_anf":false,"anf_strength":0.8,"highpass":0,"lowpass":0,"apf":0,"apf_width":100,"eq_low":0,"eq_mid":0,"eq_high":0,"leveler":false,"target_db":-18,"attack_ms":10,"release_ms":500,"hang_ms":100,"max_gain_db":24}, if: {"dc":false,"iq_auto":false,"iq_gain_db":0,"iq_phase_deg":0,"notch":false,"notch_hz":0,"notch_width":100,"wide_nb":false,"nb_threshold":20}, agc: {"attack_ms":10,"release_ms":500,"hang_ms":100,"reference_db":-3,"max_gain_db":60}, sam: {"enabled":false,"bandwidth_hz":100}};
+UI.enhancementDefaults = {audio: {"nr":"off","strength":0.6,"adaptive_anf":false,"anf_strength":0.8,"highpass":0,"lowpass":0,"apf":0,"apf_width":100,"eq_low":0,"eq_mid":0,"eq_high":0,"leveler":false,"target_db":-18,"attack_ms":10,"release_ms":500,"hang_ms":100,"max_gain_db":24}, if: {"dc":false,"iq_auto":false,"iq_gain_db":0,"iq_phase_deg":0,"notch":false,"notch_hz":0,"notch_width":100,"wide_nb":false,"nb_threshold":20}, agc: {"attack_ms":10,"release_ms":500,"hang_ms":100,"reference_db":-3,"max_gain_db":60}, sam: {"enabled":false,"bandwidth_hz":100,"sideband":"both","adaptive":false}, afc: {"enabled":false,"range_hz":500,"pilot_hz":800,"ssb_pilot":false,"ssb_relative":false}};
 UI.enhancementField = function(group, key) {
     return document.getElementById("dsp-" + group + "-" + key);
 };
@@ -914,7 +940,7 @@ UI.applyEnhancement = function(group) {
     }
     LS.save("dsp_" + group, JSON.stringify(config));
     if (ws && ws.readyState === WebSocket.OPEN) {
-        const name = {audio:"audio_enhancement", if:"if_enhancement", agc:"native_agc", sam:"sam_tracking"}[group];
+        const name = {audio:"audio_enhancement", if:"if_enhancement", agc:"native_agc", sam:"sam_tracking", afc:"receive_afc"}[group];
         ws.send(JSON.stringify({type:"connectionproperties", params:{[name]:config}}));
     }
 };
@@ -931,7 +957,7 @@ UI.dspFunctions = {
     dc: {"group":"if","fields":{"dc":"dsp-if-dc"},"recipes":{"off":["Off",false],"on":["Remove DC spike",true]}},
     iq: {"group":"if","fields":{"iq_auto":"dsp-if-iq_auto","iq_gain_db":"dsp-if-iq_gain_db","iq_phase_deg":"dsp-if-iq_phase_deg"},"recipes":{"off":["Off / uncorrected",false,0,0],"manual":["Manual calibration",false,null,null],"auto":["Automatic (circular noise)",true,0,0]}},
     if_notch: {"group":"if","fields":{"notch":"dsp-if-notch","notch_hz":"dsp-if-notch_hz","notch_width":"dsp-if-notch_width"},"recipes":{"off":["Off",false,null,100],"narrow":["Narrow · 50 Hz",true,null,50],"normal":["Standard · 100 Hz",true,null,100],"wide":["Wide · 250 Hz",true,null,250]}},
-    sam: {"group":"sam","fields":{"enabled":"dsp-sam-enabled","bandwidth_hz":"dsp-sam-bandwidth_hz"},"recipes":{"off":["Native AFC",false,100],"slow":["Slow · 40 Hz",true,40],"normal":["Normal · 100 Hz",true,100],"fast":["Fast · 200 Hz",true,200]}},
+    sam: {"group":"sam","fields":{"enabled":"dsp-sam-enabled","bandwidth_hz":"dsp-sam-bandwidth_hz","sideband":"dsp-sam-sideband","adaptive":"dsp-sam-adaptive"},"recipes":{"off":["Native detector",false,100,"both",false],"slow":["SYNC DSB · 40 Hz",true,40,"both",false],"normal":["SYNC DSB · 100 Hz",true,100,"both",false],"fast":["SYNC DSB · 200 Hz",true,200,"both",false],"usb":["SYNC USB",true,100,"usb",false],"lsb":["SYNC LSB",true,100,"lsb",false],"adaptive":["Adaptive FLL/PLL · DSB",true,40,"both",true],"auto":["Adaptive FLL/PLL · Auto sideband",true,40,"auto",true]}},
     legacy_nr: {"group":"nr","fields":{"nr_enabled":"openwebrx-nr-enabled","nr_threshold":"openwebrx-panel-nr"},"recipes":{"off":["Off",false,0],"standard":["Standard · 0 dB",true,0]}},
     nr: {"group":"audio","fields":{"nr":"dsp-audio-nr","strength":"dsp-audio-strength"},"recipes":{"off":["Off","off",0.6],"spectral_light":["Spectral · light","spectral",0.35],"spectral_normal":["Spectral · moderate","spectral",0.6],"spectral_strong":["Spectral · strong","spectral",0.85],"adaptive_light":["Adaptive NLMS · light","adaptive",0.35],"adaptive_normal":["Adaptive NLMS · moderate","adaptive",0.6],"adaptive_strong":["Adaptive NLMS · strong","adaptive",0.85],"rnnoise_light":["RNNoise · light","rnnoise",0.4],"rnnoise":["RNNoise · moderate","rnnoise",0.7],"rnnoise_strong":["RNNoise · strong","rnnoise",0.9],"dfn_light":["DeepFilterNet3 · light","deepfilternet",0.4],"dfn":["DeepFilterNet3 · moderate","deepfilternet",0.75],"dfn_strong":["DeepFilterNet3 · strong","deepfilternet",0.95]}},
     notch: {"group":"interference","fields":{"auto":"openwebrx-anf","frequencies":"openwebrx-notch-frequencies","width":"openwebrx-notch-width"},"recipes":{"off":["Off",false,[],50],"auto_narrow":["Auto · 25 Hz",true,[],25],"auto_normal":["Auto · 50 Hz",true,[],50],"auto_wide":["Auto · 100 Hz",true,[],100],"manual_narrow":["Manual · 25 Hz",false,null,25],"manual_normal":["Manual · 50 Hz",false,null,50],"manual_wide":["Manual · 100 Hz",false,null,100]}},
@@ -940,6 +966,22 @@ UI.dspFunctions = {
     apf: {"group":"audio","fields":{"apf":"dsp-audio-apf","apf_width":"dsp-audio-apf_width"},"recipes":{"off":["Off",0,100],"wide":["CW · 250 Hz width",600,250],"normal":["CW · 100 Hz width",600,100],"narrow":["CW · 50 Hz width",600,50]}},
     eq: {"group":"audio","fields":{"eq_low":"dsp-audio-eq_low","eq_mid":"dsp-audio-eq_mid","eq_high":"dsp-audio-eq_high"},"recipes":{"flat":["Flat / off",0,0,0],"clarity":["Speech clarity",-3,2,3],"dx":["DX / weak speech",-5,4,2],"warm":["Warm voice",3,1,-3],"hiss":["Hiss reduction",0,2,-6],"broadcast":["Broadcast listening",2,-1,2],"bright":["Bright / presence",-2,1,4],"focus":["Midrange focus",-5,3,-5]}},
     leveler: {"group":"audio","fields":{"leveler":"dsp-audio-leveler","target_db":"dsp-audio-target_db","attack_ms":"dsp-audio-attack_ms","release_ms":"dsp-audio-release_ms","hang_ms":"dsp-audio-hang_ms","max_gain_db":"dsp-audio-max_gain_db"},"recipes":{"off":["Off",false,-18,10,500,100,24],"gentle":["Gentle leveling",true,-20,30,1200,200,12],"normal":["Normal speech",true,-18,10,500,100,24],"fast":["Fast response",true,-18,5,250,50,18],"slow":["Slow / stable",true,-20,40,2000,250,18]}}
+};
+UI.setSpectrumTrace = function(mode) {
+    this.toggleSpectrum(true);
+    spectrum.setTraceMode(mode);
+    LS.save("spectrum_trace",mode);
+};
+UI.spectrumPeak = function() {
+    this.toggleSpectrum(true);
+    spectrum.searchPeak();
+};
+UI.spectrumReference = function() {
+    spectrum.setReference();
+};
+UI.resetSpectrumTrace = function() {
+    spectrum.resetAnalysis();
+    spectrum.updateMarkerReadout();
 };
 UI.dspFunctionDefaults = function(group) {
     if (group === "interference") return {nb:false,threshold_db:20,auto:false,frequencies:[],width:50};
@@ -1072,7 +1114,7 @@ UI.commitDspFunction = function(id,values) {
         params = config;
     } else {
         LS.save(group === "interference" ? group : "dsp_" + group,JSON.stringify(config));
-        const wire = {interference:"interference",if:"if_enhancement",audio:"audio_enhancement",sam:"sam_tracking"};
+        const wire = {interference:"interference",if:"if_enhancement",audio:"audio_enhancement",sam:"sam_tracking",afc:"receive_afc"};
         params = {[wire[group]]:config};
     }
     LS.save("dsp_function_active_" + id,this.dspFunctionElement(id).value);
@@ -1141,8 +1183,53 @@ UI.applyDspPassband = function() {
     status.textContent = "Requested " + lo + " to " + hi + " Hz";
 };
 
+UI.updateAirspyGainControls = function(state) {
+    const container = document.getElementById("openwebrx-airspy-gain-controls");
+    if (this.hardwareGainFamily !== "airspy") return;
+    const stages = Object.entries(state.supported ? state.gains || {} : {}).filter(([name,g]) =>
+        ["LNA","MIX","VGA","RF"].includes(name) && !g.read_only &&
+        Number.isFinite(g.min) && Number.isFinite(g.max) && Number.isFinite(g.value));
+    const signature = JSON.stringify([state.gain_family, state.serial, state.agc_supported,
+        stages.map(([name,g])=>[name,g.min,g.max,g.step])]);
+    if (signature !== this.airspyGainSignature) {
+        this.airspyGainSignature=signature;
+        container.replaceChildren();
+        if (!stages.length) {
+            container.textContent="Driver does not expose adjustable gain stages";
+            return;
+        }
+        const inputs={};
+        for (const [name,g] of stages) {
+            const row=document.createElement("div"), label=document.createElement("label"), input=document.createElement("input");
+            row.className="advanced-gain-row";
+            input.id="openwebrx-airspy-gain-"+name;
+            label.htmlFor=input.id;
+            label.textContent=name+(state.gain_family==="airspy"?" index":" nominal dB");
+            input.type="number";input.min=g.min;input.max=g.max;
+            input.step=g.step>0?g.step:state.gain_family==="airspy"?1:6;
+            input.value=g.value;
+            inputs[name]=input;
+            row.append(label,input);container.append(row);
+        }
+        const row=document.createElement("div");row.className="advanced-gain-row";
+        const manual=document.createElement("button");manual.type="button";manual.textContent="Apply manual gain";
+        manual.onclick=()=>this.setHardwareGain("rf_gain",Object.fromEntries(Object.entries(inputs).map(([name,input])=>[name,Number(input.value)])));
+        row.append(manual);
+        if (state.agc_supported) {
+            const auto=document.createElement("button");auto.type="button";auto.textContent="Hardware AGC";
+            auto.onclick=()=>this.setHardwareGain("rf_gain","auto");row.append(auto);
+        }
+        const read=document.createElement("button");read.type="button";read.textContent="Read current";
+        read.onclick=()=>{for(const [name,input] of Object.entries(inputs)) input.value=this.airspyGainReadback[name].value;};
+        row.append(read);container.append(row);
+    }
+    this.airspyGainReadback=Object.fromEntries(stages);
+    for (const element of container.querySelectorAll("input,button")) element.disabled=!this.hardwareGainAllowed || !this.hardwareGainSupported;
+};
+
 UI.updateHardwareReadback = function(state) {
     const output = document.getElementById("dsp-hardware-readback");
+    this.updateAirspyGainControls(state);
     if (!state.supported) {
         output.textContent = state.reason || state.error || "Driver readback unavailable";
         return;
@@ -1157,6 +1244,13 @@ UI.updateHardwareReadback = function(state) {
         input.max = gain.max;
         parts.push(name + " " + gain.value + " [" + gain.min + "–" + gain.max + "]");
     }
+    if (state.gain_family === "airspy" || state.gain_family === "airspyhf") {
+        for (const [name,gain] of Object.entries(gains)) parts.push(name+" "+gain.value+(state.gain_family==="airspy"?" index":" nominal dB"));
+        parts.push("Cached control state; not sample-aligned");
+        if (state.gain_family==="airspyhf") parts.push("Internal digital AGC not observable");
+    }
+    if (Number.isFinite(state.driver_current_gain_db)) parts.push("API CURRENT " + state.driver_current_gain_db.toFixed(2) + " dB");
+    else if (Number.isFinite(state.nominal_gain_reduction_db)) parts.push("Nominal GR " + state.nominal_gain_reduction_db.toFixed(1) + " dB");
     const target = state.settings && state.settings.agc_setpoint;
     if (target && target.value != null) parts.push("Target " + target.value + " dBFS");
     output.textContent = "Driver-reported · " + parts.join(" · ");

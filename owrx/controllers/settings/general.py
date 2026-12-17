@@ -173,6 +173,29 @@ class GeneralSettingsController(SettingsFormController):
                 ),
             ),
             Section(
+                "Station device and external control",
+                CheckboxInput("station_control_enabled", "Enable centrally configured receiver controls"),
+                PasswordInput("station_control_token", "External controller API token",
+                              infotext="External clients authenticate with this token; receiver pages automatically register without receiving the token. Environment OWRX_CONTROL_TOKEN takes precedence."),
+                TextAreaInput("station_control_mappings", "Input-to-action mapping (JSON)",
+                              infotext='Examples: {"F13":"tune_up","serial:UP":"tune_up","hid:1234:5678:1:01":"mute"}. Values: tune_up, tune_down, volume_up, volume_down, squelch_up, squelch_down, mute, legacy_nr, spectrum, audio_record, observation, eq_next, nr_next, sync_next, afc_toggle, exact_tap.'),
+                CheckboxInput("station_control_hid", "Automatically attach previously authorized browser HID devices"),
+                CheckboxInput("station_control_serial", "Automatically attach previously authorized browser serial port"),
+                NumberInput("station_control_baud", "Serial baud rate", validator=RangeValidator(9600,115200),
+                            infotext="9600, 19200, 38400, 57600 or 115200; 8N1, newline-delimited ASCII events."),
+                TextAreaInput("station_control_local_devices", "Server-connected devices (JSON)",
+                              infotext="Linux serial or hidraw paths. Serial: type=serial, path=/dev/ttyUSB0, baud=115200. HID: type=hid, path=/dev/hidraw0, vendor_id and product_id (decimal), numbered_reports=true or false. The service account needs device access."),
+                TextInput("station_control_target", "Server device target client address",
+                          infotext="Optional exact address as seen by this server; empty automatically targets a single connected receiver. If several receivers match, no arbitrary listener is selected."),
+            ),
+            Section(
+                "Observation access",
+                PasswordInput("station_observation_token", "External observation API token",
+                              infotext="Service token remains server-side; environment OWRX_OBSERVATION_TOKEN takes precedence."),
+                CheckboxInput("station_observation_browser", "Allow listening browsers to access shared server observations",
+                              infotext="Explicitly enables foreground capture AND shared background recording/list/download/delete operations for connected listeners. No API secret is sent to the browser. Leave disabled on public stations unless intended."),
+            ),
+            Section(
                 "Receiver listings",
                 ReceiverKeysInput(
                     "receiver_keys",
@@ -463,6 +486,12 @@ class GeneralSettingsController(SettingsFormController):
                 os.unlink(file)
 
     def processData(self, data):
+        from owrx.station_controls import parse_mappings, BAUD_RATES
+        from owrx.local_controls import parse_devices
+        parse_mappings(data.get("station_control_mappings","{}"))
+        if data.get("station_control_baud",115200) not in BAUD_RATES:
+            raise ValueError("Unsupported controller baud rate")
+        parse_devices(data.get("station_control_local_devices","[]"),data.get("station_control_baud",115200))
         # Image handling
         for img in ["receiver_avatar", "receiver_top_photo"]:
             self.handle_image(data, img)

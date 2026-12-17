@@ -1,0 +1,46 @@
+name: Recorded speech AFC evaluation
+on:
+  push:
+    branches: [feature/v1.1-spectrum-dsp]
+    paths: ['csdr/module/receive_afc.py','csdr/module/ssb_voiced.py','ci/benchmark_ssb.py','.github/workflows/ssb-corpus.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  speech:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/dev-clean.tar.gz
+          key: librispeech-dev-clean-sha256-76f87d090650617fca0cac8f88b9416e0ebf80350acb97b343a85fa903728ab3
+      - name: Verify recorded speech corpus
+        run: |
+          archive="$RUNNER_TEMP/dev-clean.tar.gz"
+          checksum=76f87d090650617fca0cac8f88b9416e0ebf80350acb97b343a85fa903728ab3
+          if ! echo "$checksum  $archive" | sha256sum --check; then
+            rm -f "$archive"
+            for host in www.openslr.org openslr.trmal.net openslr.elda.org openslr.magicdatatech.com; do
+              if curl -fL --retry 1 --connect-timeout 15 --max-time 240 "https://$host/resources/12/dev-clean.tar.gz" -o "$archive" &&
+                 echo "$checksum  $archive" | sha256sum --check; then
+                break
+              fi
+              rm -f "$archive"
+            done
+          fi
+          echo "$checksum  $archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+      - name: Evaluate relative drift
+        run: |
+          python -m pip install numpy==2.2.6 scipy==1.15.3 soundfile==0.13.1
+          OPENBLAS_NUM_THREADS=1 python ci/benchmark_ssb.py "$RUNNER_TEMP/LibriSpeech/dev-clean" ssb-corpus.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ssb-relative-drift
+          path: ssb-corpus.json

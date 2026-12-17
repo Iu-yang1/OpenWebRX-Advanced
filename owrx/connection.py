@@ -28,6 +28,12 @@ import logging
 
 logger = logging.getLogger(__name__)
 
+
+def runtime_gain_config(source):
+    supported = hasattr(source, "setRuntimeGain")
+    return {"runtime_gain_supported": supported,
+            "runtime_gain_family": getattr(source, "runtimeGainFamily", "sdrplay") if supported else None}
+
 class Client(Handler, metaclass=ABCMeta):
     def __init__(self, conn):
         self.conn = conn
@@ -152,6 +158,9 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
         self.configSubs = []
         self.bookmarkSub = None
         self.connectionProperties = {}
+        self.stationEndpoint = None
+        self.stationSession = None
+        self.observationTicket = None
 
         # Get initial robot score based on the number of recent connections
         self.lastProfileChange = time.time()
@@ -173,6 +182,10 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
 
         self.setupGlobalConfig()
         self.stack = self.setupStack()
+        from owrx.station_controls import SETTINGS_KEYS
+        self.stationConfig = Config.get().filter(*SETTINGS_KEYS)
+        self.configSubs.append(self.stationConfig.wire(lambda changes: self.sendStationConfig()))
+        self.sendStationConfig()
 
         self.setSdr()
 
@@ -209,7 +222,7 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
                 config["start_offset_freq"] = configProps["start_freq"] - configProps["center_freq"]
             if (changes is None or "profile_id" in changes) and self.sdr is not None:
                 config["sdr_id"] = self.sdr.getId()
-            config["runtime_gain_supported"] = hasattr(self.sdr, "setRuntimeGain")
+            config.update(runtime_gain_config(self.sdr))
             self.write_config(config)
 
         def sendBookmarks(*args):
@@ -319,11 +332,57 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
         key   = params["key"] if params and "key" in params else None
         return magic == "" or key == magic
 
+    def sendStationConfig(self):
+        from owrx.station_controls import browser_config, issue_browser_ticket, revoke_browser_ticket, browser_ticket_valid
+        controls = browser_config()
+        if not controls["channel"]:
+            self.stopStationControl()
+        if not browser_ticket_valid(self.observationTicket):
+            revoke_browser_ticket(self.observationTicket)
+            self.observationTicket = issue_browser_ticket()
+        self.send({"type":"station_features","value":{"controls":controls,"observation_ticket":self.observationTicket}})
+
+    def stopStationControl(self):
+        from owrx.controllers.control_relay import RELAY
+        from owrx.local_controls import LOCAL_CONTROLS
+        endpoint = getattr(self,"stationEndpoint",None)
+        session = getattr(self,"stationSession",None)
+        self.stationEndpoint = None
+        self.stationSession = None
+        if session is not None:
+            LOCAL_CONTROLS.unregister(session)
+        if endpoint is not None:
+            RELAY.disconnect(endpoint)
+
+    def stationControl(self, message):
+        from owrx.station_controls import ACTIONS, ReceiverEndpoint, browser_config
+        from owrx.controllers.control_relay import RELAY
+        from owrx.local_controls import LOCAL_CONTROLS
+        if not browser_config()["channel"]:
+            self.stopStationControl()
+            return
+        if message["type"] == "station_control_register":
+            if self.stationEndpoint is None:
+                self.stationEndpoint = ReceiverEndpoint(self.conn)
+                self.stationSession = RELAY.register(self.stationEndpoint,list(ACTIONS))
+                address = str(self.conn.handler.client_address[0])
+                LOCAL_CONTROLS.register(self.stationSession,address,RELAY)
+            self.send({"type":"station_control","value":{"type":"registered","session":self.stationSession}})
+        elif self.stationSession is not None:
+            try:
+                if type(message.get("invoked")) is not bool:
+                    raise ValueError("invoked must be boolean")
+                RELAY.acknowledge(self.stationSession,message["command"],message["invoked"],message.get("error"))
+            except (ValueError,KeyError,TypeError) as exc:
+                self.send({"type":"station_control","value":{"type":"error","error":str(exc)}})
+
     def handleTextMessage(self, conn, message):
         try:
             message = json.loads(message)
             if "type" in message:
-                if message["type"] == "dspcontrol":
+                if message["type"] in ("station_control_register","station_control_result"):
+                    self.stationControl(message)
+                elif message["type"] == "dspcontrol":
                     dsp = self.getDsp()
                     if dsp is None:
                         logger.warning("DSP not available; discarding client dspcontrol message")
@@ -454,7 +513,7 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
             self.sdr.removeClient(self)
 
         self.sdr = next
-        self.write_config({"runtime_gain_supported": hasattr(next, "setRuntimeGain")})
+        self.write_config(runtime_gain_config(next))
 
         if next is None:
             # exit condition: no sdrs available
@@ -477,13 +536,17 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
             return
         dsp.setProperties(self.connectionProperties)
         self.stack.replaceLayer(0, self.sdr.getProps())
-        self.write_config({"runtime_gain_supported": hasattr(self.sdr, "setRuntimeGain")})
+        self.write_config(runtime_gain_config(self.sdr))
         self.sdr.addSpectrumClient(self)
 
     def handleNoSdrsAvailable(self):
         self.write_sdr_error("No SDR Devices available")
 
     def close(self, error: bool = False):
+        from owrx.station_controls import revoke_browser_ticket
+        revoke_browser_ticket(getattr(self,"observationTicket",None))
+        self.observationTicket = None
+        self.stopStationControl()
         with self.dspLock:
             self.stopDsp()
             if self.sdr is not None:
@@ -514,6 +577,7 @@ class OpenWebRxReceiverClient(OpenWebRxClient, SdrSourceEventClient):
             if self.dsp is None and self.sdr is not None:
                 self.dsp = DspManager(self, self.sdr)
                 self.dsp.setProperties(self.connectionProperties)
+                self.send({"type":"receiver_tap","value":self.dsp.registerTap()})
             return self.dsp
 
     def write_spectrum_data(self, data):

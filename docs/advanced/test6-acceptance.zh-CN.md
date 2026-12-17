@@ -107,3 +107,11 @@
 - 74ac831 的 11 个工作流 9 通过、2 失败；Push 同提交全量安装迁移通过，PR Meteor legacy 回放 1626 CADU，原始基准 1628，三通道 1568×1328 均正常。源码发现 SatDump 文件 EOF 与并行 FIFO 停止存在尾部处理竞态。历史离线回放添加明确记录的 12×8193 零 IQ post-roll、禁用两模块并行文件流水线；原始录音及 SHA256 不变，CADU 恢复下限仍为 1628，增加整帧及 ASM 检查、记录输出 SHA256。未改动实际卫星接收路径或 SatDump 包；此为待 CI 验证的离线回放稳定化，尚不能证明底层通用 EOF 问题已修复。
 - 600 s soak PSS 稳态增长 32904 KiB 超原 32768 KiB 门限；3600 s 同提交通过（6310 KiB）。不放宽门限。复用完全相同的 float32 Kaiser FIR 系数，减少每帧滤波器设计分配；在 DeepFilterNet 原生状态销毁后，glibc 环境归还空闲 heap pages（非实时推理路径）。新增逐样本等价性测试，实际内存改善待复测。
 - 双架构 DeepFilterNet 已实际推理：0 dB 输入 x86-64 输出 SNR 7.0053 dB / SI-SDR 10.0571 dB / RTF 0.1237，ARM64 RTF 0.0466；12 kHz 延迟 60 ms，补偿后互相关残余偏移 0 样点。RNNoise 同输入 SNR 4.5380 dB / SI-SDR 2.7856 dB / 延迟 40 ms。
+
+### v1.1 候选分支：SatDump 离线 EOF 修复
+
+旧包 `owrx2` 的失败日志显示 APT IQ 恢复 5/6 行，Meteor legacy 恢复 1626/1628 CADU（ASM 错误为 0）。固定源码 b79af48 的文件读取与 APT/PSK 解调结束条件存在 EOF 先于异步缓冲排空的问题。候选 `owrx3` 新增显式 graceful EOF、CF32 实际读取长度、APT 音频 feeder 的实际样本数及末级输出排空判定；实时匿名管道逻辑保留原有修复，不以静默等待时长作为离线结束条件。原 CADU 下限保持 1628，APT IQ 和音频行数下限分别仍为 6、1525；只有实际录音时长允许且三幅图像高度一致时才允许更多恢复行。新增 C++ 流契约测试，候选包仍需完整卫星录音和实时管道专项 CI 验证。历史包迁移支持原 owrx2 与候选 owrx3，不修改旧版本的发行文件。
+
+### Legacy LRPT intermittent replay follow-up
+
+Run 49740404971 recovered 1626 CADUs with all three expected image dimensions and zero ASM errors, versus 1628 and identical CADU hash in runs 49731969554, 49740083474 and 49740697172 using owrx3. This does not prove an EOF race or a particular CPU kernel caused the discrepancy. Candidate owrx4 addresses two inspected defects in the legacy file decoder: short reads could reuse stale symbols, and a Reed-Solomon-rejected marker consumed a full frame-sized interval before searching again. Offline recovery resumes one QPSK symbol after the rejected candidate, with RS acceptance unchanged; live and M2-x paths are unchanged. Replay now records CPU/package/NumPy/SciPy metadata, input IQ hash, soft-symbol hashes and VCDU sequence counters and repeats the same prepared IQ; both outputs must agree and the original 1628-frame floor remains. This correction requires a new real-recording CI result before claiming closure.

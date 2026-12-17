@@ -16,6 +16,10 @@ OpenWebRX-Advanced 是基于 OpenWebRX+ 的独立社区分支，面向业余无�
 
 音频增强不进入数字解码器的专用输入；解调前 IF 处理会影响对应信号。神经降噪主要面向语音而非 CW/数字模式。新功能可选，不默认改变既有接收链路。
 
+## Docker 部署（发行候选）
+
+以包含 TetraRX、软件 AMBE 及完整原生解码器的 Ubuntu 26.04 amd64 Full 预配置容器为主要镜像发行目标，详见 [Docker 构建、USB 与部署说明](docker/advanced/README.md)。配置与录制保存在独立数据卷；SDRplay 专有 API 由用户自行提供。镜像验收和再分发审查完成前不宣称公开 Registry 镜像已发布。
+
 ## 安装与升级
 
 完整台站包面向 Ubuntu 26.04 AMD64、Python 3.14、已有 CSDR/PyCSDR 0.18.45 台站。它不是全新系统的一键离线安装器；ARM64 仅验证原生算法，不代表提供 ARM64 台站包。

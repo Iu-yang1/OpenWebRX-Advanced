@@ -272,14 +272,35 @@ class StereoNotchModule(InterferenceModule):
 
 class SamCarrierModule(InterferenceModule):
     def __init__(self, rate, config):
-        from csdr.module.sam import CarrierTracker
+        from csdr.module.sam import CarrierTracker, AdaptiveCarrierTracker
         super().__init__(Format.COMPLEX_FLOAT, rate, config)
-        self.tracker = CarrierTracker(rate, config["bandwidth_hz"])
+        tracker = AdaptiveCarrierTracker if config.get("adaptive", False) else CarrierTracker
+        self.tracker = tracker(rate, config["bandwidth_hz"], config.get("sideband", "both"))
         self.extra_stats = {"active": True, "locked": False}
 
     def process(self, samples, config):
         result = self.tracker.process(samples)
         return result, self.tracker.stats()
+
+    def getStats(self):
+        with self.lock:
+            return {"samples": self.samples_processed, **self.extra_stats}
+
+
+class ReceiveAfcModule(InterferenceModule):
+    def __init__(self, rate, config):
+        from csdr.module.receive_afc import ReceiveAfc
+        super().__init__(Format.COMPLEX_FLOAT, rate, config)
+        self.tracker = ReceiveAfc(rate, config)
+        self.active_config = config
+        self.extra_stats = self.tracker.stats()
+
+    def process(self, samples, config):
+        if config != self.active_config:
+            from csdr.module.receive_afc import ReceiveAfc
+            self.tracker = ReceiveAfc(self.rate, config)
+            self.active_config = config
+        return self.tracker.process(samples), self.tracker.stats()
 
     def getStats(self):
         with self.lock:

@@ -1,5 +1,8 @@
 """Replay public weather-satellite captures with the packaged SatDump CLI."""
 import hashlib
+import os
+import platform
+import scipy
 import json
 from pathlib import Path
 import subprocess
@@ -29,6 +32,18 @@ SHA256 = {
     "apt-audio": "959d345850c3b573611ad9cfd4750a0cbdb3b0e26bf80fb924326ba412afc6bc",
     "meteor-legacy": "527682376b52f54cbb7fc120842a5c1e9d700863e0bd7eae610dc72f057bc211",
 }
+
+
+def digest(path):
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream,'sha256').hexdigest()
+
+
+def runtime_metadata():
+    cpu = Path('/proc/cpuinfo').read_text(errors='replace').split('\n\n')[0]
+    return {'platform':platform.platform(),'numpy':np.__version__,'scipy':scipy.__version__,
+            'cpu':cpu,'volk_generic':os.environ.get('VOLK_GENERIC'),
+            'packages':subprocess.check_output(['dpkg-query','-W','satdump','satdump-data','libvolk3.3'],text=True)}
 
 
 def download(url, path):
@@ -161,6 +176,7 @@ def decode(root, mode, info):
     output.mkdir()
     if mode == "apt-iq":
         target = prepare_apt_iq(root, info)
+        info["max_apt_rows"] = (2*info["iq"]["complex_samples"] + info["iq"]["target_rate"]-1)//info["iq"]["target_rate"]
         args=["satdump","noaa_apt","baseband",str(target),str(output),"--samplerate","50000","--baseband_format","cf32",
               "--satellite_number","19","--start_timestamp","1453457820"]
     elif mode == "apt-audio":
@@ -170,6 +186,7 @@ def decode(root, mode, info):
         if audio.ndim!=1 or rate<8000:
             raise ValueError("Expected mono discriminator WAV")
         info["audio_rate"]=rate
+        info["max_apt_rows"] = (2*len(audio)+rate-1)//rate
         args=["satdump","noaa_apt","audio_wav",str(wav),str(output),"--satellite_number","19","--start_timestamp","1627669440"]
     else:
         # Historical 2021 Meteor recording is legacy QPSK, not current M2-x OQPSK.
@@ -177,15 +194,16 @@ def decode(root, mode, info):
         info["fixture"]=download(SOURCES[mode],wav)
         target=root/"meteor.cf32"
         info["iq"]=iq_wav(wav,target,150000)
-        # Pinned SatDump's demod_should_run() uses file_source->eof(), not a
-        # drained DSP graph. Give the asynchronous demod stages a deterministic
-        # post-roll so EOF cannot cut off the last real IQ blocks. The recorded
-        # samples and fixture checksum remain unchanged. Decode the intermediate
-        # soft-symbol file rather than stopping a second FIFO on producer EOF.
+        # Retain the earlier fixed zero post-roll for decoder acquisition and
+        # comparison with prior fixtures. The owrx3 file graph now drains via
+        # explicit EOF propagation; the post-roll is not its completion signal.
+        # Decode the intermediate soft-symbol file rather than a second FIFO.
         guard_samples = 12*8193
         with target.open("ab") as stream:
             stream.write(bytes(guard_samples*8))
         info["iq"]["zero_postroll_samples"] = guard_samples
+        info["iq"]["sha256"] = digest(target)
+        info["runtime"] = runtime_metadata()
         args=["satdump","meteor_m2_lrpt","baseband",str(target),str(output),"--samplerate","150000",
               "--baseband_format","cf32","--dc_block","--disable_multi_modules"]
     if info["fixture"]["sha256"] != SHA256[mode]:
@@ -221,6 +239,10 @@ def decode(root, mode, info):
             raise AssertionError(f"Expected one Meteor CADU file, got {cadus}")
         data = cadus[0].read_bytes()
         info["cadu_sha256"] = hashlib.sha256(data).hexdigest()
+        soft = sorted(output.rglob("*.soft"))
+        info["soft_symbols"] = [{"bytes":p.stat().st_size,"sha256":digest(p)} for p in soft]
+        # Record VCID and 24-bit VCDU sequence counters for failure comparison.
+        info["vcdu_sequence"] = [[data[i+5]&63,int.from_bytes(data[i+6:i+9],"big")] for i in range(0,len(data)-1023,1024)]
         info["cadu_frames"] = len(data)//1024
         info["cadu_asm_errors"] = sum(data[i:i+4] != bytes.fromhex("1acffc1d")
                                       for i in range(0,len(data),1024))
@@ -228,6 +250,23 @@ def decode(root, mode, info):
         raise AssertionError("SatDump timed out; recovered product inventory retained in report")
     if info["exit_code"]:
         raise AssertionError(f"SatDump exited {info['exit_code']}; recovered products retained in report")
+    if mode == "meteor-legacy":
+        # Repeat with the same prepared IQ and packaged executable. Both runs
+        # must pass independently and agree; never select the better result.
+        repeat_output = root/"repeat-output"
+        repeat_output.mkdir()
+        repeat_args = list(args)
+        repeat_args[4] = str(repeat_output)
+        repeat_log = root/"repeat-satdump.log"
+        with repeat_log.open("w") as f:
+            repeat = subprocess.run(repeat_args,cwd=root,stdout=f,stderr=subprocess.STDOUT,timeout=480,check=False)
+        repeated = sorted(repeat_output.rglob("*.cadu"))
+        repeated_soft = sorted(repeat_output.rglob("*.soft"))
+        info["repeat"] = {"exit_code":repeat.returncode,"cadu":[{"bytes":p.stat().st_size,"sha256":digest(p)} for p in repeated],
+                          "soft_symbols":[{"bytes":p.stat().st_size,"sha256":digest(p)} for p in repeated_soft]}
+        if (repeat.returncode or len(repeated)!=1 or digest(repeated[0])!=info["cadu_sha256"] or
+                info["repeat"]["soft_symbols"]!=info["soft_symbols"]):
+            raise AssertionError("Meteor repeated replay differed; IQ, soft-symbol and CADU hashes retained")
     verify_products(mode, info)
     info["boundary"]="Offline raw signal and image decoding; georeferencing and current Meteor M2-x/live pipe excluded"
     if mode == "apt-iq":
@@ -237,7 +276,13 @@ def decode(root, mode, info):
 def verify_products(mode, info):
     dimensions = {p["file"]: (p["width"], p["height"]) for p in info["images"]}
     if mode.startswith("apt"):
-        rows = 6 if mode == "apt-iq" else 1525
+        minimum = 6 if mode == "apt-iq" else 1525
+        # A complete drain may recover additional real rows. Preserve the
+        # previous recovery floor, exact widths, and common row count, and
+        # reject any output longer than the captured APT transmission.
+        rows = dimensions.get("raw_sync.png", (0,0))[1]
+        if not minimum <= rows <= info["max_apt_rows"]:
+            raise AssertionError(f"APT recovered {rows} rows; expected {minimum}..{info['max_apt_rows']}")
         expected = {"raw_sync.png": (2080, rows), "APT-A.png": (909, rows),
                     "APT-B.png": (909, rows)}
     else:

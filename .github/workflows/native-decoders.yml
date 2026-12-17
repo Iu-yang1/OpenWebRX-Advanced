@@ -5,6 +5,7 @@ on:
     branches: [feature/p0-p2-receiver, master, release/v1.0.0]
     paths:
       - '.github/workflows/publish-v1.0.0.yml'
+      - 'docker/advanced/**'
       - 'ci/native-decoders/**'
       - 'native/dsp/**'
       - '.github/workflows/native-decoders.yml'
@@ -16,6 +17,7 @@ on:
   pull_request:
     paths:
       - '.github/workflows/publish-v1.0.0.yml'
+      - 'docker/advanced/**'
       - 'ci/native-decoders/**'
       - 'native/dsp/**'
       - '.github/workflows/native-decoders.yml'
@@ -90,7 +92,7 @@ jobs:
           python3 - <<'PY'
           import json, pathlib, subprocess
           root = pathlib.Path('native-dist')
-          expected = '1.2.2+gb79af48-2+owrx2'
+          expected = '1.2.2+gb79af48-2+owrx4'
           names = {}
           for path in root.glob('*.deb'):
               name, version = (subprocess.check_output(['dpkg-deb','-f',str(path),field],text=True).strip() for field in ('Package','Version'))
@@ -128,13 +130,13 @@ jobs:
           python3 ci/native-decoders/bundle.py inputs station-bundle
           bash -n station-bundle/install.sh
           (cd station-bundle && sha256sum -c SHA256SUMS)
-          tar -czf openwebrx-advanced-v1.0.0-resolute-amd64.tar.gz -C station-bundle .
+          tar -czf openwebrx-advanced-v1.1.0-resolute-amd64.tar.gz -C station-bundle .
           kind=$(python3 -c 'import json; print("full" if json.load(open("station-bundle/manifest.json"))["complete"] else "candidate")')
           echo "kind=$kind" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
-          name: openwebrx-advanced-v1.0.0-resolute-amd64-${{ steps.bundle.outputs.kind }}
-          path: openwebrx-advanced-v1.0.0-resolute-amd64.tar.gz
+          name: openwebrx-advanced-v1.1.0-resolute-amd64-${{ steps.bundle.outputs.kind }}
+          path: openwebrx-advanced-v1.1.0-resolute-amd64.tar.gz
           if-no-files-found: error
           retention-days: 30
 
@@ -172,9 +174,9 @@ jobs:
           path: core
       - uses: actions/download-artifact@v4
         with:
-          name: openwebrx-advanced-v1.0.0-resolute-amd64-full
+          name: openwebrx-advanced-v1.1.0-resolute-amd64-full
           path: candidate
-      - name: Upgrade baseline to exact current-run v1.0.0
+      - name: Upgrade baseline to exact current-run v1.1.0
         run: |
           mkdir old new
           tar -xzf baseline/*.tar.gz -C old
@@ -183,9 +185,58 @@ jobs:
           if [ "${{ matrix.baseline }}" = test7.4 ]; then
             bash ci/station-acceptance/held-js8py.sh new
           fi
-          test "$(dpkg-query -W -f='${Version}' openwebrx)" = '1.2.133+advanced.v1.0.0'
+          test "$(dpkg-query -W -f='${Version}' openwebrx)" = '1.2.133+advanced.v1.1.0'
           test "$(dpkg-query -W -f='${Version}' libcsdr0)" = '0.18.45+advanced.resolute3'
           test "$(dpkg-query -W -f='${Version}' python3-csdr)" = '0.18.45+advanced.resolute4'
-          test "$(dpkg-query -W -f='${Version}' satdump)" = '1.2.2+gb79af48-2+owrx2'
+          test "$(dpkg-query -W -f='${Version}' satdump)" = '1.2.2+gb79af48-2+owrx4'
           test "$(dpkg-query -W -f='${Version}' openwebrx-deepfilternet)" = '0.5.6+advanced.resolute1'
           /usr/bin/python3 -c 'import numpy as np; from csdr.module.deepfilter_nr import DeepFilterNR; nr=DeepFilterNR(12000); nr.process(np.full(1200,.01,np.float32),1); assert nr.active and nr.frames == 10, nr.error'
+
+
+  docker-candidate:
+    needs: [station-bundle, station-migration]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: openwebrx-advanced-v1.1.0-resolute-amd64-full
+          path: candidate
+      - name: Verify exact-run station bundle
+        run: |
+          mkdir station
+          tar -xzf candidate/*.tar.gz -C station
+          (cd station && sha256sum -c SHA256SUMS)
+      - uses: docker/setup-buildx-action@v3
+      - name: Build prepared native candidate image
+        run: |
+          docker buildx build --platform linux/amd64 --load \
+            --build-context station=./station -f docker/advanced/Dockerfile \
+            --build-arg OWRX_REVISION="$GITHUB_SHA" \
+            --build-arg OWRX_VARIANT=full-local -t openwebrx-advanced:full-candidate .
+      - name: Validate image and persistent service startup
+        run: |
+          bash -n docker/advanced/install-bundle.sh docker/advanced/entrypoint.sh docker/advanced/smoke.sh
+          docker compose -f docker/advanced/compose.yaml config -q
+          docker compose -f docker/advanced/compose.yaml -f docker/advanced/compose.usb.yaml config -q
+          bash docker/advanced/smoke.sh openwebrx-advanced:full-candidate
+      - name: Export verified candidate image
+        run: |
+          mkdir docker-dist
+          docker save openwebrx-advanced:full-candidate | gzip -1 > docker-dist/openwebrx-advanced-amd64.tar.gz
+          docker image inspect openwebrx-advanced:full-candidate > docker-dist/image-inspect.json
+          docker run --rm openwebrx-advanced:full-candidate cat /usr/share/openwebrx-advanced/image-manifest.json > docker-dist/image-manifest.json
+          docker run --rm openwebrx-advanced:full-candidate tar -czf - -C /usr/share/openwebrx-advanced licenses > docker-dist/licenses.tar.gz
+          docker run --rm openwebrx-advanced:full-candidate cat /usr/share/openwebrx-advanced/source-lock.json > docker-dist/source-lock.json
+          cp docker/advanced/THIRD-PARTY.md docker-dist/
+          cp docker/advanced/compose*.yaml docker-dist/
+          cp docker/advanced/README.md docker-dist/
+          (cd docker-dist && sha256sum *.tar.gz *.json *.yaml README.md THIRD-PARTY.md > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openwebrx-advanced-docker-amd64-full
+          path: docker-dist/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30

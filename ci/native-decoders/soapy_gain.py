@@ -42,18 +42,45 @@ def port(source):
     if (dev == nullptr) return result.dump();
     try {
         result["hardware"] = dev->getHardwareKey();
+        result["driver"] = dev->getDriverKey();
+        try {
+            auto info = dev->getHardwareInfo();
+            auto serial = info.find("serial");
+            if (serial != info.end()) result["serial"] = serial->second;
+        } catch (const std::exception&) {}
         result["frequency"] = dev->getFrequency(SOAPY_SDR_RX, channel);
+        // Optional reference metadata must not disable legacy gain readback.
+        try {
+            result["sample_rate_hz"] = dev->getSampleRate(SOAPY_SDR_RX, channel);
+            result["antenna"] = dev->getAntenna(SOAPY_SDR_RX, channel);
+            result["channel"] = channel;
+            result["bandwidth_hz"] = dev->getBandwidth(SOAPY_SDR_RX, channel);
+        } catch (const std::exception&) {}
         result["agc_supported"] = dev->hasGainMode(SOAPY_SDR_RX, channel);
         if (result["agc_supported"] == true)
             result["agc"] = dev->getGainMode(SOAPY_SDR_RX, channel);
         result["gains"] = json::object();
         for (const auto &name : dev->listGains(SOAPY_SDR_RX, channel)) {
+            if (name == "CURRENT") {
+                result["gains"][name] = {{"value", dev->getGain(SOAPY_SDR_RX, channel, name)}, {"read_only", true}};
+                continue;
+            }
             auto range = dev->getGainRange(SOAPY_SDR_RX, channel, name);
             result["gains"][name] = {{"value", dev->getGain(SOAPY_SDR_RX, channel, name)},
                                      {"min", range.minimum()}, {"max", range.maximum()}, {"step", range.step()}};
         }
         result["settings"] = json::object();
+        result["frontend_settings"] = json::object();
         for (const auto &setting : dev->getSettingInfo()) {
+            if (setting.key == "if_mode" || setting.key == "hdr_ctrl" || setting.key == "rfnotch_ctrl" ||
+                setting.key == "dabnotch_ctrl" || setting.key == "amnotch_ctrl" || setting.key == "biasT_ctrl" || setting.key == "rspduo_mode" ||
+                setting.key == "biastee" || setting.key == "bitpack") {
+                try {
+                    result["frontend_settings"][setting.key] = dev->readSetting(setting.key);
+                } catch (const std::exception&) {
+                    result["frontend_settings"][setting.key] = nullptr;
+                }
+            }
             if (setting.key != "rfgain_sel" && setting.key != "agc_setpoint") continue;
             try {
                 result["settings"][setting.key] = {{"value", dev->readSetting(setting.key)},

@@ -1,9 +1,10 @@
-from owrx.source.soapy import SoapyConnectorSource, SoapyConnectorDeviceDescription
+from owrx.source.soapy import SoapyConnectorDeviceDescription
+from owrx.source.soapy_measurement import AirspyMeasurementSource
 from owrx.form.input.validator import Range
 from typing import List
 
 
-class AirspyhfSource(SoapyConnectorSource):
+class AirspyhfSource(AirspyMeasurementSource):
     def getDriver(self):
         return "airspyhf"
 

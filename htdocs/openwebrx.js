@@ -1,4 +1,4 @@
-/* global UI */
+/* global UI, Observation, ReceiverControls */
 /*
 
 	This file is part of OpenWebRX,
@@ -1036,6 +1036,16 @@ function on_ws_recv(evt) {
                     case "agcstate":
                         UI.updateAgcState(json.value);
                         break;
+                    case "station_features":
+                        Observation.configureAccess(json.value.observation_ticket);
+                        ReceiverControls.configure(json.value.controls,message=>ws.send(JSON.stringify(message)));
+                        break;
+                    case "station_control":
+                        ReceiverControls.receiveRemote(json.value);
+                        break;
+                    case "receiver_tap":
+                        Observation.tapId = json.value;
+                        break;
                     case "dspstatus":
                         UI.updateInterferenceState(json.value);
                         break;
@@ -1186,7 +1196,7 @@ function on_ws_recv(evt) {
                 // Feed waterfall display with data
                 waterfall_add(waterfall_f32);
                 // Feed spectrum display with data
-                spectrum.update(waterfall_f32);
+                spectrum.update(waterfall_f32, center_freq, bandwidth);
                 // Feed scanner with data
                 scanner.update(waterfall_f32);
                 // Monitor waterfall levels for squelch-based tuning
@@ -1289,6 +1299,9 @@ function onAudioStart(apiType){
 var reconnect_timeout = false;
 
 function on_ws_closed() {
+    if (typeof Observation !== "undefined") { Observation.tapId = null; Observation.configureAccess(null); }
+    if (typeof Observation !== "undefined" && Observation.listening) Observation.stopListening("receiver disconnected",false);
+    if (typeof ReceiverControls !== "undefined") ReceiverControls.disconnectRemote();
     if (dspStatusTimer !== null) clearInterval(dspStatusTimer);
     dspStatusTimer = null;
     var demodulatorPanel = UI.getDemodulatorPanel();

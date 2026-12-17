@@ -1,3 +1,4 @@
+/* global get_visible_freq_range, center_freq, bandwidth, fft_size, Waterfall */
 function Spectrum(el, msec) {
     this.el    = el;
     this.msec  = msec;
@@ -8,6 +9,11 @@ function Spectrum(el, msec) {
     this.data  = [];
     this.lastUpdate = null;
     this.lastDraw = null;
+    this.traceMode = "live";
+    this.analysis = null;
+    this.markerReference = null;
+    this.markerFrequency = null;
+    this.lastPeak = null;
 
     // Make sure canvas fills the container
     el.style.width  = '100%';
@@ -17,10 +23,13 @@ function Spectrum(el, msec) {
     this.close();
 };
 
-Spectrum.prototype.update = function(data) {
+Spectrum.prototype.update = function(data, center, span) {
     // Do not update if no redraw timer or no canvas
     if (!this.timer || (this.el.clientHeight == 0)) return;
 
+    if (Number.isFinite(center) && Number.isFinite(span) && span > 0) {
+        this.updateAnalysis(data, center, span);
+    }
     var i = this.data.length < data.length? this.data.length : data.length;
 
     // Truncate stored data length, add and fill missing data
@@ -46,6 +55,93 @@ Spectrum.prototype.update = function(data) {
     var wf_range = Waterfall.getRange();
     this.min = wf_range.min - 5;
     this.max = wf_range.max + 5;
+};
+
+
+/* These traces are relative legacy FFT values, not calibrated dBFS/dBm. */
+Spectrum.prototype.setTraceMode = function(mode) {
+    if (!["live","max","min","average"].includes(mode)) return;
+    this.traceMode = mode;
+    this.resetAnalysis();
+};
+Spectrum.prototype.resetAnalysis = function() {
+    this.analysis = null;
+    this.lastPeak = null;
+    this.markerReference = null;
+    this.markerFrequency = null;
+};
+Spectrum.prototype.updateAnalysis = function(data, center, span) {
+    if (!data.length) return;
+    let state = this.analysis;
+    if (!state || state.center !== center || state.span !== span || state.values.length !== data.length) {
+        state = {center,span,values:Float64Array.from(data),count:1};
+        this.analysis = state;
+        this.markerReference = null;
+        this.markerFrequency = null;
+        return;
+    }
+    state.count++;
+    for (let i=0; i<data.length; i++) {
+        const v = data[i];
+        if (!Number.isFinite(v)) continue;
+        const previous = state.values[i];
+        if (!Number.isFinite(previous) || this.traceMode === "live") state.values[i] = v;
+        else if (this.traceMode === "max") state.values[i] = Math.max(previous,v);
+        else if (this.traceMode === "min") state.values[i] = Math.min(previous,v);
+        else {
+            // Average linear relative power, not logarithmic dB.
+            const weight = 1 / state.count;
+            const high = Math.max(v,previous);
+            state.values[i] = high + 10*Math.log10((1-weight)*10**((previous-high)/10) + weight*10**((v-high)/10));
+        }
+    }
+};
+Spectrum.prototype.findPeak = function(low,high) {
+    const state = this.analysis;
+    if (!state) return null;
+    const bin = state.span/state.values.length;
+    const first = state.center - state.span/2;
+    let peak = null;
+    for (let i=0; i<state.values.length; i++) {
+        const frequency = first+i*bin;
+        const level = state.values[i];
+        if (frequency >= low && frequency <= high && Number.isFinite(level) && (!peak || level > peak.level)) {
+            peak = {frequency,level,bin};
+        }
+    }
+    return peak;
+};
+Spectrum.prototype.searchPeak = function() {
+    const range = get_visible_freq_range();
+    const peak = this.findPeak(range.start,range.end);
+    if (peak) this.markerFrequency = peak.frequency;
+    this.updateMarkerReadout();
+};
+Spectrum.prototype.setReference = function() {
+    this.markerReference = this.lastPeak ? {...this.lastPeak} : null;
+    this.updateMarkerReadout();
+};
+Spectrum.prototype.markerAt = function(frequency) {
+    const state = this.analysis;
+    if (!state || frequency == null) return null;
+    const bin = state.span/state.values.length;
+    const index = Math.round((frequency-state.center+state.span/2)/bin);
+    if (index < 0 || index >= state.values.length || !Number.isFinite(state.values[index])) return null;
+    return {frequency:state.center-state.span/2+index*bin,level:state.values[index],bin};
+};
+Spectrum.prototype.updateMarkerReadout = function() {
+    const node = document.getElementById("openwebrx-spectrum-measurement");
+    if (!node) return;
+    const marker = this.markerAt(this.markerFrequency);
+    this.lastPeak = marker;
+    if (!marker) {
+        node.textContent = this.analysis ? "Bin spacing: " + (this.analysis.span/this.analysis.values.length).toFixed(2) + " Hz · relative FFT" : "Waiting for FFT";
+        return;
+    }
+    const ref = this.markerReference;
+    node.textContent = "M1 " + marker.frequency.toFixed(1) + " Hz · " + marker.level.toFixed(2) + " relative dB" +
+        (ref ? " · Δ " + (marker.frequency-ref.frequency).toFixed(1) + " Hz / " + (marker.level-ref.level).toFixed(2) + " dB" : "") +
+        " · bin " + marker.bin.toFixed(2) + " Hz";
 };
 
 Spectrum.prototype.draw = function() {
@@ -88,16 +184,19 @@ Spectrum.prototype.draw = function() {
 //        this.ctx.stroke();
 //    }
 
+    // Draw a selected measurement trace without changing waterfall/scanner data.
+    var trace = this.traceMode !== "live" && this.analysis ? this.analysis.values : this.data;
+    if (this.analysis) this.updateMarkerReadout();
     // Draw spectrum
-    if (data_width <= 0 || data_height <= 0 || !this.data.length) return;
+    if (data_width <= 0 || data_height <= 0 || !trace.length) return;
     if(spec_width <= data_width) {
         var x_ratio = data_width / spec_width;
         var y_ratio = spec_height / data_height;
         for(var x=0; x<spec_width; x++) {
             var lo = Math.max(0, data_start + Math.floor(x * x_ratio));
-            var hi = Math.min(this.data.length, data_start + Math.floor((x + 1) * x_ratio));
+            var hi = Math.min(trace.length, data_start + Math.floor((x + 1) * x_ratio));
             var peak = -Infinity;
-            for (var i = lo; i < hi; i++) peak = Math.max(peak, this.data[i]);
+            for (var i = lo; i < hi; i++) peak = Math.max(peak, trace[i]);
             var y = (peak - this.min) * y_ratio;
             if (!Number.isFinite(y)) continue;
             this.ctx.fillRect(x, spec_height, 1, -y);
@@ -107,11 +206,19 @@ Spectrum.prototype.draw = function() {
         var y_ratio = spec_height / data_height;
         var x_pos   = 0;
         for(var x=0; x<data_width; x++) {
-            var y = (this.data[data_start + x] - this.min) * y_ratio;
+            var y = (trace[data_start + x] - this.min) * y_ratio;
             var k = ((x + 1) * x_ratio) | 0;
             this.ctx.fillRect(x_pos, spec_height, k - x_pos, -y);
             x_pos = k;
         }
+    }
+    const marker = this.markerAt(this.markerFrequency);
+    if (marker && marker.frequency >= vis_freq.start && marker.frequency <= vis_freq.end) {
+        const x = (marker.frequency-vis_freq.start)/(vis_freq.end-vis_freq.start)*spec_width;
+        this.ctx.beginPath();
+        this.ctx.moveTo(x,0);
+        this.ctx.lineTo(x,spec_height);
+        this.ctx.stroke();
     }
 };
 
@@ -126,6 +233,7 @@ Spectrum.prototype.close = function() {
     }
 
     // Clear spectrum data
+    this.resetAnalysis();
     this.data = [];
     this.lastUpdate = null;
     this.lastDraw = null;

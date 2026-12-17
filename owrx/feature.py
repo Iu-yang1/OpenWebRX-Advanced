@@ -845,17 +845,40 @@ class FeatureDetector(object):
             return False
 
     def _has_acarsdec_version(self, required_version):
-        # Some builds emit the banner on stdout or after dependency diagnostics.
-        pattern = re.compile(r"(?mi)^\s*Acarsdec\S*\s+v?(\d+(?:\.\d+)*(?:[-+][^\s]+)?)\s+Copyright")
-        try:
-            result = subprocess.run(["acarsdec"], stdin=subprocess.DEVNULL,
+        # Git checkouts may advertise a commit hash instead of a release
+        # number (git describe --tags --always --dirty). In that case verify
+        # the actual CLI contract used by AcarsDecModule, not a guessed version.
+        pattern = re.compile(r"(?mi)^\s*Acarsdec\S*\s+(\S+)\s+Copyright")
+
+        def probe(*args):
+            result = subprocess.run(["acarsdec", *args], stdin=subprocess.DEVNULL,
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                     text=True, errors="replace", timeout=3)
-            match = pattern.search(result.stdout)
-            return (result.returncode >= 0 and result.returncode not in (126, 127)
-                    and match is not None
-                    and LooseVersion(match.group(1)) >= required_version)
-        except (OSError, subprocess.TimeoutExpired, ValueError):
+            if result.returncode < 0 or result.returncode in (126, 127):
+                return ""
+            return result.stdout
+
+        try:
+            match = pattern.search(probe())
+            if match is None:
+                return False
+            version = match.group(1)
+            if re.fullmatch(r"[0-9a-f]{7,40}(?:-dirty)?", version, re.I):
+                # These capabilities establish compatibility with our v4
+                # raw float stdin and JSON file output invocation, not v5+.
+                if required_version > LooseVersion("4"):
+                    return False
+                sound = probe("--sndfile", "help")
+                output = probe("--output", "help")
+                return ("subtype=" in sound and "channels=" in sound
+                        and "32-bit" in sound and "float" in sound
+                        and "Supported FORMAT:" in output
+                        and "Supported DESTINATION:" in output
+                        and re.search(r'(?m)^\s*"json"\s*:', output) is not None
+                        and re.search(r'(?m)^\s*"file"\s*:', output) is not None)
+            numeric = re.fullmatch(r"v?(\d+(?:\.\d+)*(?:[-+][^\s]+)?)", version)
+            return numeric is not None and LooseVersion(numeric.group(1)) >= required_version
+        except (OSError, subprocess.TimeoutExpired, ValueError, TypeError):
             return False
 
     def has_acarsdec(self):

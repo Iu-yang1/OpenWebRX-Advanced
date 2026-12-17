@@ -15,7 +15,7 @@ from pycsdr.modules import Buffer, Writer
 from pycsdr.types import Format, AgcProfile
 from owrx.interference_config import valid_interference_config
 from owrx.advanced_dsp import DEFAULT_AUDIO, DEFAULT_IF, valid_audio, valid_if, \
-    DEFAULT_AGC, DEFAULT_SAM, valid_agc, valid_sam
+    DEFAULT_AGC, DEFAULT_SAM, DEFAULT_AFC, valid_agc, valid_sam, valid_afc
 from typing import Union, Optional
 from io import BytesIO
 from abc import ABC, abstractmethod
@@ -47,7 +47,11 @@ class ClientDemodulatorChain(Chain):
         self.nrEnabled = nrEnabled
         self.nrThreshold = nrThreshold
         self.secondaryDspEventReceiver = secondaryDspEventReceiver
+        from owrx.receiver_tap import TapHub
+        from csdr.chain.clientaudio import PcmPassthrough
+        self.ifTap, self.pcmTap = TapHub(), TapHub()
         self.selector = Selector(sampleRate, outputRate)
+        self.selector.append(PcmPassthrough(Format.COMPLEX_FLOAT, self.ifTap.publish))
         self.selectorBuffer = Buffer(Format.COMPLEX_FLOAT)
         self.audioBuffer = None
         self.demodulator = demod
@@ -58,7 +62,7 @@ class ClientDemodulatorChain(Chain):
         self.rdsRbds = False
         inputRate = demod.getFixedAudioRate() if isinstance(demod, FixedAudioRateChain) else outputRate
         oRate = hdOutputRate if isinstance(demod, HdAudio) else outputRate
-        self.clientAudioChain = ClientAudioChain(demod.getOutputFormat(), inputRate, oRate, audioCompression, nrEnabled, nrThreshold)
+        self.clientAudioChain = ClientAudioChain(demod.getOutputFormat(), inputRate, oRate, audioCompression, nrEnabled, nrThreshold, self.pcmTap.publish)
         self.secondaryFftSize = 2048
         self.secondaryFftOverlapFactor = 0.3
         self.secondaryFftFps = 9
@@ -72,7 +76,12 @@ class ClientDemodulatorChain(Chain):
         self.secondaryFrequencyOffset = None
         super().__init__([self.selector, self.demodulator, self.clientAudioChain])
 
+    def invalidateTaps(self):
+        self.ifTap.invalidate()
+        self.pcmTap.invalidate()
+
     def stop(self):
+        self.invalidateTaps()
         super().stop()
         if self.secondaryFftChain is not None:
             self.secondaryFftChain.stop()
@@ -266,6 +275,7 @@ class ClientDemodulatorChain(Chain):
     def setFrequencyOffset(self, offset: int) -> None:
         if offset == self.frequencyOffset:
             return
+        self.invalidateTaps()
         self.frequencyOffset = offset
         self.selector.setFrequencyOffset(offset)
         self._updateDialFrequency()
@@ -273,7 +283,9 @@ class ClientDemodulatorChain(Chain):
     def setCenterFrequency(self, frequency: int) -> None:
         if frequency == self.centerFrequency:
             return
+        self.invalidateTaps()
         self.centerFrequency = frequency
+        self.selector.resetAfc()
         self._updateDialFrequency()
 
     def _updateDialFrequency(self):
@@ -310,6 +322,7 @@ class ClientDemodulatorChain(Chain):
         if outputRate == self.outputRate:
             return
 
+        self.invalidateTaps()
         self.outputRate = outputRate
 
         if isinstance(self.demodulator, HdAudio):
@@ -320,6 +333,7 @@ class ClientDemodulatorChain(Chain):
         if outputRate == self.hdOutputRate:
             return
 
+        self.invalidateTaps()
         self.hdOutputRate = outputRate
 
         if not isinstance(self.demodulator, HdAudio):
@@ -338,6 +352,7 @@ class ClientDemodulatorChain(Chain):
     def setSampleRate(self, sampleRate: int) -> None:
         if sampleRate == self.sampleRate:
             return
+        self.invalidateTaps()
         self.sampleRate = sampleRate
         self.selector.setInputRate(sampleRate)
 
@@ -465,6 +480,8 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
 
         # current audio mode. should be "audio" or "hd_audio" depending on what demodulator is in use.
         self.audioOutput = None
+        self.primaryMode = "nfm"
+        self.tapKey = None
 
         # local demodulator properties not forwarded to the sdr
         # ensure strict validation since these can be set from the client
@@ -488,6 +505,7 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
             "if_enhancement": valid_if,
             "native_agc": valid_agc,
             "sam_tracking": valid_sam,
+            "receive_afc": valid_afc,
             "agc_profile": lambda value: value in ("", "Off", "Custom") or value in [p.value for p in AgcProfile],
             "rig_transmit": "bool",
         }
@@ -530,6 +548,7 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
                 agc_profile="",
                 native_agc=dict(DEFAULT_AGC),
                 sam_tracking=dict(DEFAULT_SAM),
+                receive_afc=dict(DEFAULT_AFC),
                 audio_enhancement=dict(DEFAULT_AUDIO),
                 if_enhancement=dict(DEFAULT_IF),
                 interference={"nb": False, "threshold_db": 20, "auto": False, "frequencies": [], "width": 50}
@@ -598,6 +617,7 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
             self.props.wireProperty("agc_profile", self.setAgcProfile),
             self.props.wireProperty("native_agc", self.setNativeAgc),
             self.props.wireProperty("sam_tracking", self.setSamTracking),
+            self.props.wireProperty("receive_afc", self.setReceiveAfc),
             self.props.wireProperty("interference", self.chain.setInterference),
             self.props.wireProperty("audio_enhancement", self.chain.clientAudioChain.setEnhancement),
             self.props.wireProperty("if_enhancement", self.chain.selector.setEnhancement),
@@ -656,39 +676,15 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
         elif demod in ["usb", "lsb", "cw"]:
             from csdr.chain.analog import Ssb
             return Ssb(AgcProfile(self.props["ssb_agc_profile"]))
-        elif demod == "dmr":
-            from csdr.chain.digiham import Dmr
-            return Dmr(self.props["digital_voice_codecserver"])
-        elif demod == "dstar":
-            from csdr.chain.digiham import Dstar
-            return Dstar(self.props["digital_voice_codecserver"])
-        elif demod == "ysf":
-            from csdr.chain.digiham import Ysf
-            return Ysf(self.props["digital_voice_codecserver"])
-        elif demod == "nxdn":
-            from csdr.chain.digiham import Nxdn
-            return Nxdn(self.props["digital_voice_codecserver"])
-        elif demod == "p25":
-            from csdr.chain.digiham import P25
-            return P25(self.props["digital_voice_codecserver"])
-        elif demod == "tetra":
-            from csdr.chain.tetra import Tetra
-            return Tetra()
+        elif demod in ("dmr", "dstar", "ysf", "nxdn", "p25", "tetra", "m17", "freedv", "radel", "radeu"):
+            from csdr.chain.digital_voice import build_digital_voice
+            return build_digital_voice(demod, self.props["digital_voice_codecserver"])
         elif demod == "hdr":
             from csdr.chain.hdradio import HdRadio
             return HdRadio()
-        elif demod == "m17":
-            from csdr.chain.m17 import M17
-            return M17()
         elif demod == "drm":
             from csdr.chain.drm import Drm
             return Drm()
-        elif demod == "freedv":
-            from csdr.chain.freedv import FreeDV
-            return FreeDV()
-        elif demod in ["radel", "radeu"]:
-            from csdr.chain.freedv import RADE
-            return RADE()
         elif demod == "dab":
             from csdr.chain.dablin import Dablin
             return Dablin(self.props["dab_output_rate"])
@@ -708,6 +704,7 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
             if demodulator is None:
                 raise ValueError("unsupported demodulator: {}".format(mod))
             self.chain.setDemodulator(demodulator)
+            self.primaryMode = mod
             self.setAgcProfile(self.props['agc_profile'])
             self.setSamTracking(self.props["sam_tracking"])
 
@@ -732,6 +729,7 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
             desc = Modes.findByModulation(mod2)
             if hasattr(desc, "underlying") and mod in desc.underlying:
                 self.setSecondaryDemodulator(mod2)
+            self.setReceiveAfc(self.props["receive_afc"])
 
         except DemodulatorError as de:
             self.handler.write_demodulator_error(str(de))
@@ -903,6 +901,8 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
             self.chain.setSecondaryDemodulator(None)
         else:
             self.chain.setSecondaryDemodulator(demodulator)
+        self.setReceiveAfc(self.props["receive_afc"])
+        self.setSamTracking(self.props["sam_tracking"])
 
     def setAudioCompression(self, comp):
         try:
@@ -924,6 +924,27 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
         self.chain.setSecondaryFftWriter(buffer)
         self.wireOutput("secondary_fft", buffer)
 
+    def registerTap(self):
+        from owrx.receiver_tap import register
+        if self.tapKey is None:
+            self.tapKey = register(self)
+        return self.tapKey
+
+    def makeTap(self, kind):
+        from owrx.receiver_tap import TapAdapter
+        from owrx.signal_stream import SignalDescriptor
+        chain = self.chain
+        if chain.selector is None or chain.clientAudioChain is None or not self.sdrSource.isAvailable():
+            raise ValueError("Receiver DSP is not active")
+        frequency = int(self.sdrSource.getProps()["center_freq"] + (chain.frequencyOffset or 0))
+        source = self.sdrSource.getId()
+        if kind == "if":
+            return TapAdapter(chain.ifTap, SignalDescriptor(kind,"cf32_le",chain.selector.outputRate,frequency,source,self.primaryMode))
+        if kind == "af":
+            audio = chain.clientAudioChain
+            return TapAdapter(chain.pcmTap, SignalDescriptor(kind,"ri16_le",audio.clientRate,frequency,source,self.primaryMode,2 if isStereo(audio.format) else 1))
+        raise ValueError("Current receiver tap supports IF or AF")
+
     def getInterferenceState(self):
         audio = self.chain.clientAudioChain
         converter = audio.converter
@@ -939,6 +960,7 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
         return {
             "native_agc": {"gain": gain, "supported": gain is not None},
             "sam": demod.carrierStats() if hasattr(demod, "carrierStats") else {"active": False},
+            "receive_afc": self.chain.selector.receiveAfc.getStats() if self.chain.selector.receiveAfc else {"active": False},
             "advanced": {name: {"active": module is not None, **(module.getStats() if module else {})}
                          for name, module in stages.items()},
             "nr": {"requested": self.props["nr_enabled"], "supported": mono,
@@ -959,10 +981,14 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
         if self.props["agc_profile"] == "Custom":
             self.setAgcProfile("Custom")
 
+    def setReceiveAfc(self, config):
+        mode = self.primaryMode if self.chain.secondaryDemodulator is None else None
+        self.chain.selector.setAfc(mode, config)
+
     def setSamTracking(self, config):
         demod = self.chain.demodulator
         if hasattr(demod, "setCarrierTracking"):
-            demod.setCarrierTracking(config)
+            demod.setCarrierTracking(config if self.chain.secondaryDemodulator is None else DEFAULT_SAM)
 
     def setAgcProfile(self, profile):
         demod = self.chain.demodulator
@@ -1040,6 +1066,10 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
         return unpickler
 
     def stop(self):
+        from owrx.receiver_tap import unregister
+        if self.tapKey is not None:
+            unregister(self.tapKey)
+            self.tapKey = None
         self.chain.stop()
         for reader in self.readers.values():
             reader.stop()
@@ -1075,6 +1105,8 @@ class DspManager(SdrSourceEventClient, ClientDemodulatorSecondaryDspEventClient)
             self.chain.setBandpass(props["low_cut"], props["high_cut"])
 
     def setProperty(self, prop, value):
+        if (prop in self.localProps and self.localProps[prop] != value) or (prop not in self.localProps and value is not None):
+            self.chain.invalidateTaps()
         if value is None:
             if prop in self.localProps:
                 del self.localProps[prop]

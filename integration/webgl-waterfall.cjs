@@ -103,7 +103,7 @@ const path = require('node:path');
             UI.setHardwareGain('rf_gain','auto');
             UI.configureHardwareGain({rf_gain:'auto'});
             const gain=document.getElementById('openwebrx-gain-controls');
-            const visible=Array.from(gain.querySelectorAll('input,select,button')).every(el=>{
+            const visible=Array.from(gain.querySelectorAll('input,select,button')).filter(el=>!el.closest("[hidden]")).every(el=>{
                 const r=el.getBoundingClientRect(), g=gain.getBoundingClientRect();
                 return r.height>0 && r.bottom<=g.bottom+1 && !el.disabled;
             });
@@ -131,6 +131,28 @@ const path = require('node:path');
             {name:'rf_gain',value:'auto',key:'test-key'}
         ]);
         assert.ok(controls.sent.some(x=>x.type==='connectionproperties'&&x.params.agc_profile==='slow'));
+        const airspy=await page.evaluate(()=>{
+            const UI=window.UI;
+            const sent=[];
+            window.ws={readyState:WebSocket.OPEN,send:value=>sent.push(JSON.parse(value))};
+            UI.configureHardwareGain({runtime_gain_supported:true,runtime_gain_family:"airspy",allow_hardware_gain_changes:true});
+            const gains=Object.fromEntries(["LNA","MIX","VGA"].map(name=>[name,{value:5,min:0,max:15,step:1}]));
+            UI.updateHardwareReadback({supported:true,hardware:"Airspy",gain_family:"airspy",agc:true,agc_supported:true,gains});
+            document.getElementById("openwebrx-airspy-gain-LNA").value=8;
+            const panel=document.getElementById("openwebrx-airspy-gain-controls");
+            const rspHidden=document.getElementById("openwebrx-rsp-gain-controls").hidden;
+            panel.querySelector("button").click();
+            panel.querySelectorAll("button")[1].click();
+            const text=document.getElementById("dsp-hardware-readback").textContent;
+            UI.configureHardwareGain({runtime_gain_family:"sdrplay"});
+            return {sent,rspHidden,text,hidden:panel.hidden};
+        });
+        assert.equal(airspy.rspHidden,true);
+        assert.equal(airspy.hidden,true);
+        assert.match(airspy.text,/not sample-aligned/);
+        assert.deepEqual(airspy.sent.map(x=>x.params),[
+            {name:"rf_gain",value:{LNA:8,MIX:5,VGA:5},key:"test-key"},
+            {name:"rf_gain",value:"auto",key:"test-key"}]);
         console.log('Receiver gain controls visible, independent authorization, AGC restore and renderer migration passed');
 
         // Per-function preset contract with actual markup and wire messages.
@@ -223,6 +245,57 @@ const path = require('node:path');
         const globals = fs.readFileSync('htdocs/css/openwebrx-globals.css','utf8');
         await page.setContent('<style>'+globals+css+'</style><div id="webrx-page-container"><div style="height:72px;flex:none"></div><div class="openwebrx-waterfall-container"><div id="openwebrx-frequency-container" style="height:95px"></div><div id="webrx-canvas-background"></div><div id="openwebrx-panels-container"><div id="openwebrx-panels-container-right">'+html.slice(panelStart,panelEnd)+'</div></div></div></div>');
         await page.addScriptTag({content:fs.readFileSync('htdocs/lib/UI.js','utf8')});
+        await page.addScriptTag({content:fs.readFileSync('htdocs/lib/Observation.js','utf8')});
+        await page.addScriptTag({content:fs.readFileSync('htdocs/lib/ReceiverControls.js','utf8')});
+        const observationUi=await page.evaluate(()=>{
+            const obs=window.Observation, controls=window.ReceiverControls;
+            const store=new Map(), steps=[];
+            window.LS={has:key=>store.has(key),loadStr:key=>store.get(key),save:(key,value)=>store.set(key,value)};
+            window.tuneBySteps=step=>steps.push(step);
+            obs.initAnalysis();
+            obs.selectAnalysisPreset("fine");
+            const fine=obs.analysisParameters();
+            obs.get("fft-size").value="8192";
+            obs.saveAnalysisPreset();
+            obs.selectAnalysisPreset("fast");
+            obs.selectAnalysisPreset("user");
+            const saved=obs.analysisParameters();
+            controls.init();
+            const sent=[];
+            controls.configure({enabled:true,remote:true,channel:true,mappings:{F13:"tune_up"},hid:false,serial:false,baud:115200},v=>sent.push(v));
+            const key=()=>new KeyboardEvent("keydown",{code:"F13",cancelable:true});
+            controls.dispatch(key());
+            if(sent.length!==1 || sent[0].type!=="station_control_register") throw Error("automatic remote registration missing");
+            obs.configureAccess("fixture-ticket");
+            if(obs.token()!=="fixture-ticket" || document.getElementById("obs-token")) throw Error("browser access configuration not server-owned");
+            const socket={close(){obs.socket=null;obs.finishLocal();}};
+            obs.socket=socket;
+            obs.capture={chunks:[],bytes:0,samples:0,sequence:0,descriptor:null,complete:false,limit:1024,reason:"disconnected"};
+            obs.receive(JSON.stringify({type:"started",id:"test",host_datetime:"2026-01-01T00:00:00Z",descriptor:{protocol:1,kind:"if",datatype:"cf32_le",frequency:14074000,sample_rate:12000}}),socket);
+            const buffer=new ArrayBuffer(32), view=new DataView(buffer);
+            view.setUint32(0,0x4f575331);view.setUint32(20,1);
+            obs.receive(buffer,socket);
+            obs.receive(JSON.stringify({type:"ended",state:"finished",samples:1,reason:"stopped"}),socket);
+            obs.drawAnalysis({peak_hz:14074000,peak_dbfs:-20,rbw_enbw_hz:4.39,vbw_hz:0.5,channel_power_dbfs:-19,median_psd_dbfs_hz:-90,obw_99_hz:40,psd_dbfs_hz:[-90,-20,-90]});
+            const readout=obs.get("analysis-status").textContent;
+            const frame={peak_hz:14074000,peak_dbfs:-20,rbw_enbw_hz:4.39,vbw_hz:0.5,channel_power_dbfs:-19,median_psd_dbfs_hz:-90,obw_99_hz:40,psd_dbfs_hz:[-90,-20,-90],rf_reference:{uncertainty_db:1},rf_estimate_valid:true,peak_dbm_estimate:-50,channel_power_dbm_estimate:-49,median_psd_dbm_hz_estimate:-120};
+            obs.drawAnalysis(frame);
+            const calibrated=obs.get("analysis-status").textContent;
+            obs.drawAnalysis({...frame,rf_estimate_valid:false});
+            const fallback=obs.get("analysis-status").textContent;
+            return {fine,saved,steps,mapping:controls.mappings.F13,complete:obs.capture.complete,bytes:obs.capture.bytes,metaEnabled:!obs.get("download-meta").disabled,readout,calibrated,fallback};
+        });
+        assert.equal(observationUi.fine.fft_size,16384);
+        assert.equal(observationUi.saved.fft_size,8192);
+        assert.deepEqual(observationUi.steps,[1]);
+        assert.equal(observationUi.mapping,"tune_up");
+        assert.equal(observationUi.complete,true);
+        assert.equal(observationUi.bytes,8);
+        assert.equal(observationUi.metaEnabled,true);
+        assert.match(observationUi.readout,/RBW 4.39 Hz/);
+        assert.match(observationUi.calibrated,/Power -19.0 dBFS/);
+        assert.equal(observationUi.calibrated,observationUi.readout);
+        assert.equal(observationUi.fallback,observationUi.readout);
         await page.evaluate(()=>{
             window.LS={save:()=>{}};
             const panel=document.getElementById('openwebrx-panel-receiver');

@@ -120,7 +120,7 @@ test('advanced DSP defaults, IF and audio commands stay per client', () => {
         WebSocket: {OPEN: 1}
     });
     c.UI.loadEnhancements();
-    assert.equal(sent.length, 4);
+    assert.equal(sent.length, 5);
     assert.equal(sent[0].params.audio_enhancement.nr, 'off');
     assert.equal(sent[1].params.if_enhancement.wide_nb, false);
     fields.get('dsp-audio-nr').value = 'spectral';
@@ -128,4 +128,99 @@ test('advanced DSP defaults, IF and audio commands stay per client', () => {
     assert.equal(sent.at(-1).params.audio_enhancement.nr, 'spectral');
     c.UI.resetEnhancement('audio');
     assert.equal(sent.at(-1).params.audio_enhancement.nr, 'off');
+});
+
+test('measurement traces keep linear power, reset on tuning and locate raw bins', () => {
+    const c = load('htdocs/lib/Spectrum.js', {});
+    const s = new c.Spectrum({style:{},parentElement:{classList:{remove(){}}}},16);
+    s.setTraceMode('average');
+    s.updateAnalysis([-20,-10,-30,-40],1000,400);
+    s.updateAnalysis([-20,-20,-30,-40],1000,400);
+    assert.ok(Math.abs(s.findPeak(800,1100).level - 10*Math.log10(0.055)) < 1e-9);
+    assert.equal(s.findPeak(800,1100).frequency,900);
+    s.setTraceMode('max');
+    s.updateAnalysis([-20,-10,-30,-40],1000,400);
+    s.updateAnalysis([-5,-20,-30,-40],1000,400);
+    assert.equal(s.findPeak(800,1100).level,-5);
+    s.setTraceMode('min');
+    s.updateAnalysis([-20,-10,-30,-40],1000,400);
+    s.updateAnalysis([-5,-20,-30,-40],1000,400);
+    assert.equal(s.markerAt(800).level,-20);
+    s.markerReference={frequency:900,level:-20};
+    s.updateAnalysis([-40,-30,-40,-50],2000,400);
+    assert.equal(s.markerReference,null);
+    assert.equal(s.findPeak(1800,2100).frequency,1900);
+});
+
+test('observation protocol validates the exact binary sample sequence and builds mono WAV', () => {
+    const c = load('htdocs/lib/Observation.js', {});
+    const observation=vm.runInContext('Observation',c);
+    const buf=new ArrayBuffer(32), view=new DataView(buf);
+    view.setUint32(0,0x4f575331); view.setBigUint64(4,3n); view.setBigUint64(12,20n);
+    view.setUint32(20,1);
+    const frame=observation.decodeFrame(buf,{datatype:'cf32_le'},3,20);
+    assert.equal(frame.count,1);
+    assert.equal(frame.payload.byteLength,8);
+    assert.throws(()=>observation.decodeFrame(buf,{datatype:'cf32_le'},4,20),/discontinuous/);
+    assert.throws(()=>observation.decodeFrame(buf,{datatype:'ri16_le'},3,20),/Invalid/);
+    const wav=new DataView(observation.wavHeader(12000,24000));
+    assert.equal(wav.getUint32(24,true),12000);
+    assert.equal(wav.getUint16(22,true),1);
+    assert.equal(wav.getUint32(40,true),24000);
+});
+test('rotary keyboard mapping supports repeats and button actions without eval', () => {
+    const actions=[];
+    const c=load('htdocs/lib/ReceiverControls.js',{
+        tuneBySteps:n=>actions.push(n),
+        UI:{toggleMute:()=>actions.push('mute')},
+        Shortcuts:{},Observation:{}
+    });
+    const controls=vm.runInContext('ReceiverControls',c);
+    controls.mappings={F13:'tune_up',F14:'tune_down',F15:'mute'};
+    assert.equal(controls.dispatchInput('F13'),false);
+    controls.config.enabled=true;
+    const event=(code,repeat=false)=>({code,repeat,preventDefault(){}});
+    assert.equal(controls.dispatch(event('F13')),true);
+    assert.equal(controls.dispatch(event('F13',true)),true);
+    assert.equal(controls.dispatch(event('F14')),true);
+    assert.equal(controls.dispatch(event('F15')),true);
+    assert.equal(controls.dispatch(event('F15',true)),true);
+    assert.deepEqual(actions,[1,1,-1,'mute']);
+    assert.equal(controls.dispatch(event('F16')),false);
+    assert.equal(controls.invoke('constructor'),false);
+});
+
+test('serial framing and HID exact report mapping reuse receiver action registry', () => {
+    const actions=[];
+    const c=load('htdocs/lib/ReceiverControls.js',{
+        tuneBySteps:n=>actions.push(n),UI:{toggleMute:()=>actions.push('mute')},
+        Shortcuts:{},Observation:{}
+    });
+    const controls=vm.runInContext('ReceiverControls',c);
+    controls.config.enabled=true;
+    controls.mappings={'serial:CW':'tune_up','serial:CCW':'tune_down','hid:1:2:3:00ff':'mute'};
+    controls.serialInput('C');
+    controls.serialInput('W\r\nCCW\nunknown\n');
+    const key=vm.runInContext('ReceiverControls.hidKey({vendorId:1,productId:2},3,new DataView(new Uint8Array([0,255]).buffer))',c);
+    assert.equal(key,'hid:1:2:3:00ff');
+    assert.equal(controls.dispatchInput(key),true);
+    assert.equal(controls.dispatchInput(key,true),true);
+    assert.deepEqual(actions,[1,-1,'mute']);
+});
+
+test('current PCM capture interleaves stereo and writes correct WAV header', () => {
+    const elements={limit:{value:1},duration:{value:0.000041666666666666665}};
+    const c=load('htdocs/lib/Observation.js',{document:{getElementById:id=>elements[id.slice(4)]??(elements[id.slice(4)]={})}});
+    const result=vm.runInContext(`Observation.startListening();
+        Observation.receiveListening([new Int16Array([1,2,3]),new Int16Array([-1,-2,-3])],48000);
+        ({samples:Observation.capture.samples, bytes:Observation.capture.bytes,
+          listening:Observation.listening, data:Array.from(new Int16Array(Observation.capture.chunks[0])),
+          channels:new DataView(Observation.wavHeader(48000,8,2)).getUint16(22,true),
+          blockAlign:new DataView(Observation.wavHeader(48000,8,2)).getUint16(32,true)})`,c);
+    assert.equal(result.samples,2);
+    assert.equal(result.bytes,8);
+    assert.equal(result.listening,false);
+    assert.deepEqual(Array.from(result.data),[1,-1,2,-2]);
+    assert.equal(result.channels,2);
+    assert.equal(result.blockAlign,4);
 });

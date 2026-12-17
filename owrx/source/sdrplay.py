@@ -5,11 +5,14 @@ from owrx.form.input.validator import Range, RangeValidator
 from typing import List
 from owrx.property import PropertyLayer
 from owrx.source.gain_query import GainQuery
+from owrx.hardware_gain import rsp1_gain_reduction
 import os
 import time
+import math
 
 
 class SdrplaySource(SoapyConnectorSource):
+    runtimeGainFamily = "sdrplay"
     ADVANCED_CONNECTOR = "/usr/lib/openwebrx-advanced/soapy_connector_advanced"
 
     def __init__(self, id, props):
@@ -34,19 +37,31 @@ class SdrplaySource(SoapyConnectorSource):
         self.gainStatus = {}
         self.gainStatusTime = 0.
 
-    def getRuntimeGainStatus(self):
+    def getRuntimeGainStatus(self, fresh=False):
         if not getattr(self, "advancedConnector", False):
             return {"supported": False, "reason": "Legacy connector: no driver readback"}
         with self.modificationLock:
             if self.controlSocket is None or self.monitor is None:
                 return {"supported": False, "reason": "SDR not running"}
             now = time.monotonic()
-            if self.gainStatusTime and now-self.gainStatusTime < 1.5:
+            if not fresh and self.gainStatusTime and now-self.gainStatusTime < 1.5:
                 return self.gainStatus
             try:
                 state = self.gainQuery.read(self.controlSocket)
             except (OSError, ValueError) as exc:
                 state = {"supported": False, "reason": str(exc)}
+            gains = state.get("gains") or {}
+            current_state = gains.get("CURRENT") or {}
+            current = current_state.get("value")
+            if state.get("supported") and isinstance(current, (int, float)) and math.isfinite(current):
+                state["driver_current_gain_db"] = current
+            if state.get("supported") and str(state.get("hardware", "")).upper() == "RSP1":
+                try:
+                    state["nominal_gain_reduction_db"] = rsp1_gain_reduction(
+                        state["frequency"], state["gains"]["RFGR"]["value"], state["gains"]["IFGR"]["value"])
+                    state["gain_reduction_reference"] = "SDRplay API 3.07 table; not absolute RF power"
+                except (KeyError, TypeError, ValueError):
+                    pass
             self.gainStatus = state
             self.gainStatusTime = time.monotonic()
             return state
@@ -89,6 +104,7 @@ class SdrplaySource(SoapyConnectorSource):
         # The explicit runtime request already dispatched its own command.
         changes = {k: v for k, v in changes.items() if k != getattr(self, "_runtimeGainDispatch", None)}
         if changes:
+            self.gainStatusTime = 0.
             super().onPropertyChange(changes)
 
     def getCommandValues(self):
@@ -142,7 +158,7 @@ class IfModeOptions(DropdownEnum):
 
 class SdrplayDeviceDescription(SoapyConnectorDeviceDescription):
     def getName(self):
-        return "SDRPlay device (RSP1, RSP2, RSPduo, RSPdx)"
+        return "SDRplay RSP series (RSP1/1A/1B, RSP2/pro, RSPduo, RSPdx/R2)"
 
     def getInputs(self) -> List[Input]:
         return super().getInputs() + [

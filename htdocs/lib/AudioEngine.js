@@ -1,3 +1,4 @@
+/* global Observation */
 // this controls if the new AudioWorklet API should be used if available.
 // the engine will still fall back to the ScriptProcessorNode if this is set to true but not available in the browser.
 var useAudioWorklets = true;
@@ -318,6 +319,11 @@ AudioEngine.prototype.processAudio = function(data, resampler, recorder, stereo 
             // assume mono 16bit audio
             buffer = [ new Int16Array(data) ];
         }
+    }
+
+    // Capture decoded receiver PCM before browser resampling and volume.
+    if (typeof Observation !== "undefined" && Observation.listening) {
+        Observation.receiveListening(buffer,resampler===this.hdResampler?this.getHdOutputRate():this.getOutputRate());
     }
 
     // record to MP3

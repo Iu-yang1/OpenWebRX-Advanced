@@ -1,0 +1,83 @@
+"""Hardware gain controls and telemetry for Airspy Soapy receivers."""
+import os
+import time
+
+from owrx.source.gain_query import GainQuery
+from owrx.source.soapy import SoapyConnectorSource
+from owrx.hardware_gain import airspy_gain_status, encode_airspy_runtime_gain
+from owrx.property import PropertyLayer
+
+
+class AirspyMeasurementSource(SoapyConnectorSource):
+    runtimeGainFamily = "airspy"
+    ADVANCED_CONNECTOR = "/usr/lib/openwebrx-advanced/soapy_connector_advanced"
+
+    def __init__(self, id, props):
+        self.advancedConnector = os.access(self.ADVANCED_CONNECTOR, os.X_OK)
+        self.gainQuery = GainQuery()
+        self.gainStatus = {}
+        self.gainStatusTime = 0.
+        super().__init__(id, props)
+        self.deviceGainDefaults = props
+        self.runtimeGains = PropertyLayer()
+        self.props.addLayer(-1, self.runtimeGains)
+
+    def getCommandMapper(self):
+        mapper = super().getCommandMapper()
+        if self.advancedConnector:
+            mapper.setBase(self.ADVANCED_CONNECTOR)
+        return mapper
+
+    def postStart(self):
+        super().postStart()
+        self.gainQuery = GainQuery()
+        self.gainStatus = {}
+        self.gainStatusTime = 0.
+
+    def onPropertyChange(self, changes):
+        with self.modificationLock:
+            if getattr(self, "_runtimeGainDispatch", False):
+                changes = {k: v for k, v in changes.items() if k != "rf_gain"}
+            if changes:
+                self.gainStatusTime = 0.
+                super().onPropertyChange(changes)
+
+    def setRuntimeGain(self, name, value):
+        if name != "rf_gain":
+            raise ValueError("Unsupported Airspy gain request")
+        with self.modificationLock:
+            state = self.getRuntimeGainStatus(fresh=True)
+            command = encode_airspy_runtime_gain(state, value)
+            self.sendControlMessage({"rf_gain": command})
+            self.gainStatusTime = 0.
+            self._runtimeGainDispatch = True
+            try:
+                self.runtimeGains["rf_gain"] = command
+            finally:
+                self._runtimeGainDispatch = False
+            return "sent"
+
+    def activateProfile(self, profile_id):
+        with self.modificationLock:
+            valid = profile_id in self.getProfiles()
+            super().activateProfile(profile_id)
+            if valid and "rf_gain" in self.runtimeGains and ("rf_gain" in self.profileCarousel or "rf_gain" in self.deviceGainDefaults):
+                del self.runtimeGains["rf_gain"]
+
+    def getRuntimeGainStatus(self, fresh=False):
+        if not self.advancedConnector:
+            return {"supported": False, "reason": "Legacy connector: no driver readback"}
+        with self.modificationLock:
+            if self.controlSocket is None or self.monitor is None:
+                return {"supported": False, "reason": "SDR not running"}
+            now = time.monotonic()
+            if not fresh and self.gainStatusTime and now-self.gainStatusTime < 1.5:
+                return self.gainStatus
+            try:
+                state = self.gainQuery.read(self.controlSocket)
+                state = airspy_gain_status(self.getDriver(), state)
+            except (OSError, ValueError) as exc:
+                state = {"supported": False, "reason": str(exc)}
+            self.gainStatus = state
+            self.gainStatusTime = time.monotonic()
+            return state
