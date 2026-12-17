@@ -634,27 +634,32 @@
                     <div class="openwebrx-section advanced-receiver-section closed dsp-workspace">
                         <details>
                             <summary onclick="DtmbPlayer.loadChannels()">DTMB · Digital TV</summary>
-                            <label class="dsp-field"><span>Saved multiplex</span><select id="obs-tv-channels" onchange="DtmbPlayer.recall(this.value)"><option value="">Manual</option></select></label>
-                            <label class="dsp-field"><span>Center Hz · 0 = SDR</span><input id="obs-tv-frequency" type="number" min="0" value="0"></label>
-                            <label class="dsp-field"><span>Channel</span><select id="obs-tv-width"><option value="8">8 MHz</option><option value="6">6 MHz</option></select></label>
-                            <label class="dsp-field"><span>Program</span><select id="obs-tv-program"><option value="0">Auto</option></select></label>
-                            <div class="dsp-actions">
-                                <button type="button" data-observation-server disabled onclick="DtmbPlayer.scan()">Scan</button>
-                                <button type="button" data-observation-server disabled onclick="DtmbPlayer.start('mp4')">Watch</button>
-                                <button type="button" data-observation-server disabled onclick="DtmbPlayer.start('ts')">Save TS</button>
-                                <button type="button" onclick="DtmbPlayer.stop()">Stop</button>
+                            <div class="dtmb-panel">
+                                <label class="dsp-field"><span>Saved multiplex</span><select id="obs-tv-channels" onchange="DtmbPlayer.recall(this.value)"><option value="">Manual</option></select></label>
+                                <label class="dsp-field"><span>Center Hz · 0 = SDR</span><input id="obs-tv-frequency" type="number" min="0" value="0"></label>
+                                <label class="dsp-field"><span>Channel</span><select id="obs-tv-width"><option value="8">8 MHz</option><option value="6">6 MHz</option></select></label>
+                                <div class="dsp-actions">
+                                    <button type="button" data-observation-server disabled onclick="DtmbPlayer.scan()">Scan channel</button>
+                                    <button type="button" data-observation-server disabled onclick="DtmbPlayer.search()">Search passband</button>
+                                </div>
+                                <label class="dsp-field"><span>Program</span><select id="obs-tv-program"><option value="0">Auto</option></select></label>
+                                <label class="dsp-field"><span>Audio</span><select id="obs-tv-audio"><option value="0">Default</option></select></label>
+                                <output id="obs-tv-guide"></output>
+                                <video controls playsinline id="obs-tv" hidden></video>
+                                <div class="dsp-actions">
+                                    <button type="button" class="dtmb-watch" data-observation-server disabled onclick="DtmbPlayer.start('mp4')">Watch</button>
+                                    <button type="button" onclick="DtmbPlayer.stop()">Stop</button>
+                                    <button type="button" data-observation-server disabled onclick="DtmbPlayer.start('ts')">Save TS</button>
+                                    <button type="button" data-observation-server disabled onclick="DtmbPlayer.record()">Server TS</button>
+                                </div>
+                                <output id="obs-tv-status" aria-live="polite"></output>
+                                <button type="button" class="dtmb-toggle" aria-controls="obs-tv-analysis" aria-expanded="false" onclick="DtmbPlayer.toggleAnalysis(this)">Signal analysis</button>
+                                <div id="obs-tv-analysis" hidden>
+                                    <output id="obs-tv-info"></output>
+                                    <canvas id="obs-tv-plot" width="480" height="180" style="width:100%" hidden></canvas>
+                                    <canvas id="obs-tv-history" width="480" height="100" style="width:100%" hidden></canvas>
+                                </div>
                             </div>
-                            <div class="dsp-actions">
-                                <button type="button" data-observation-server disabled onclick="DtmbPlayer.record()">Server TS</button>
-                                <button type="button" data-observation-server disabled onclick="DtmbPlayer.search()">Search passband</button>
-                            </div>
-                            <label class="dsp-field"><span>Audio</span><select id="obs-tv-audio"><option value="0">Default</option></select></label>
-                            <output id="obs-tv-guide"></output>
-                            <video controls playsinline id="obs-tv" style="width:100%"></video>
-                            <canvas id="obs-tv-plot" width="480" height="180" style="width:100%" hidden></canvas>
-                            <canvas id="obs-tv-history" width="480" height="100" style="width:100%" hidden></canvas>
-                            <output id="obs-tv-info"></output>
-                            <output id="obs-tv-status" aria-live="polite"></output>
                         </details>
                         <label class="dsp-field"><span>Capture preset</span><select id="obs-kind"><option value="if">Channel IF · SigMF</option><option value="af">Audio AF · WAV</option><option value="iq">Wideband IQ · SigMF</option></select></label>
                         <label class="dsp-field"><span>Channel rate Hz</span><input id="obs-rate" type="number" min="1000" step="1000" value="12000"></label>

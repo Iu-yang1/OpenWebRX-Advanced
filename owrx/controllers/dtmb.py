@@ -139,7 +139,7 @@ class TelevisionController(ObservationController):
             with lock:
                 mux = active.get(key)
                 status = mux.status if mux else "Idle"
-            return self.reply({"status": status, "plot": mux.plot if mux else "",
+            return self.reply({"status": status, "plot": mux.plot if mux and query.get("details") != ["0"] else "",
                                "metrics": mux.metrics if mux else []})
         if mode not in ("ts", "mp4", "scan", "record"):
             raise ValueError("Invalid DTMB source, width or output")

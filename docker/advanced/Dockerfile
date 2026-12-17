@@ -15,7 +15,10 @@ RUN --mount=type=bind,from=station,target=/bundle \
 FROM connector AS dtmb
 WORKDIR /tmp/tv
 COPY ci/dtmb /tmp/tv/scripts
-RUN bash scripts/package.sh
+RUN --mount=type=bind,from=station,target=/bundle \
+    if ls /bundle/packages/openwebrx-dtmb_*.deb >/dev/null 2>&1; then \
+        cp /bundle/packages/openwebrx-dtmb_*.deb openwebrx-dtmb.deb; \
+    else bash scripts/package.sh; fi
 
 FROM ubuntu:26.04
 ARG OWRX_VARIANT=full-local

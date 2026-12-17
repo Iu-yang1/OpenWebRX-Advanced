@@ -29,6 +29,9 @@ const assert = require("node:assert/strict");
                 DtmbPlayer.loadChannels();
                 if (Observation.get("tv-channels").value !== "554000000/8")
                     throw new Error("Channel recall failed");
+                const toggle = document.querySelector(".dtmb-toggle");
+                toggle.click();
+                if (Observation.get("tv-analysis").hidden) throw new Error("Signal panel did not open");
                 DtmbPlayer.drawHistory([30, 29, 100, 1, 0, 5, 2, 3780, 2, 2, 2]);
                 if (!Observation.get("tv-info").textContent.includes("PN945"))
                     throw new Error("Missing DTMB modulation report");
@@ -39,7 +42,7 @@ const assert = require("node:assert/strict");
                 const status = document.getElementById("obs-tv-status").textContent;
                 if (video.error || /failed|unsupported/i.test(status))
                     throw new Error(video.error?.message || status);
-                return video.videoWidth > 0 && video.currentTime > 0.1;
+                return !video.hidden && video.videoWidth > 0 && video.currentTime > 0.1;
             }, null, {timeout:15000});
             await page.evaluate(() => DtmbPlayer.stop());
             await page.close();

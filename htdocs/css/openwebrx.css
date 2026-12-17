@@ -2397,3 +2397,14 @@ img.openwebrx-mirror-img
 .dsp-function .dsp-actions { gap: 4px; }
 .dsp-function .dsp-actions button { flex: 1 1 auto; font-size: 11px; white-space: nowrap; }
 .dsp-function .advanced-control-status:empty { display: none; }
+
+.dtmb-panel { margin: 6px 0; min-width: 0; font-size: 12px; }
+.dtmb-panel [hidden] { display: none; }
+.dtmb-panel .dsp-field { grid-template-columns: minmax(78px, 36%) minmax(0, 1fr); }
+.dtmb-panel .dsp-actions button { flex: 1 1 auto; min-height: 28px; }
+.dtmb-panel .dtmb-watch:enabled { background: #09685c; color: white; }
+.dtmb-panel video { width: 100%; aspect-ratio: 16/9; object-fit: contain; background: black; }
+.dtmb-panel output:not(:empty) { display: block; padding: 4px 0; overflow-wrap: anywhere; line-height: 1.45; }
+.dtmb-panel .dtmb-toggle { width: 100%; text-align: left; }
+.dtmb-toggle::before { content: "▸ "; }
+.dtmb-toggle[aria-expanded="true"]::before { content: "▾ "; }

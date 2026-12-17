@@ -130,13 +130,13 @@ jobs:
           python3 ci/native-decoders/bundle.py inputs station-bundle
           bash -n station-bundle/install.sh
           (cd station-bundle && sha256sum -c SHA256SUMS)
-          tar -czf openwebrx-advanced-v1.1.0-resolute-amd64.tar.gz -C station-bundle .
+          tar -czf openwebrx-advanced-v1.2.0-test1-resolute-amd64.tar.gz -C station-bundle .
           kind=$(python3 -c 'import json; print("full" if json.load(open("station-bundle/manifest.json"))["complete"] else "candidate")')
           echo "kind=$kind" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
-          name: openwebrx-advanced-v1.1.0-resolute-amd64-${{ steps.bundle.outputs.kind }}
-          path: openwebrx-advanced-v1.1.0-resolute-amd64.tar.gz
+          name: openwebrx-advanced-v1.2.0-test1-resolute-amd64-${{ steps.bundle.outputs.kind }}
+          path: openwebrx-advanced-v1.2.0-test1-resolute-amd64.tar.gz
           if-no-files-found: error
           retention-days: 30
 
@@ -174,9 +174,9 @@ jobs:
           path: core
       - uses: actions/download-artifact@v4
         with:
-          name: openwebrx-advanced-v1.1.0-resolute-amd64-full
+          name: openwebrx-advanced-v1.2.0-test1-resolute-amd64-full
           path: candidate
-      - name: Upgrade baseline to exact current-run v1.1.0
+      - name: Upgrade baseline to exact current-run v1.2.0-test1
         run: |
           mkdir old new
           tar -xzf baseline/*.tar.gz -C old
@@ -185,7 +185,7 @@ jobs:
           if [ "${{ matrix.baseline }}" = test7.4 ]; then
             bash ci/station-acceptance/held-js8py.sh new
           fi
-          test "$(dpkg-query -W -f='${Version}' openwebrx)" = '1.2.133+advanced.v1.1.0'
+          test "$(dpkg-query -W -f='${Version}' openwebrx)" = '1.2.133+advanced.v1.2.0~test1'
           test "$(dpkg-query -W -f='${Version}' libcsdr0)" = '0.18.45+advanced.resolute3'
           test "$(dpkg-query -W -f='${Version}' python3-csdr)" = '0.18.45+advanced.resolute4'
           test "$(dpkg-query -W -f='${Version}' satdump)" = '1.2.2+gb79af48-2+owrx4'
@@ -201,7 +201,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: openwebrx-advanced-v1.1.0-resolute-amd64-full
+          name: openwebrx-advanced-v1.2.0-test1-resolute-amd64-full
           path: candidate
       - name: Verify exact-run station bundle
         run: |

@@ -325,6 +325,14 @@ var Observation = {
 
 globalThis.DtmbPlayer = {
     history: [],
+    toggleAnalysis(button) {
+        const panel = Observation.get("tv-analysis");
+        panel.hidden = !panel.hidden;
+        button.setAttribute("aria-expanded", String(!panel.hidden));
+    },
+    switchTrack() {
+        if (this.playing && !this.abort.signal.aborted) this.start("mp4");
+    },
     loadChannels() {
         if (typeof currentprofile === "undefined" || !currentprofile) return;
         this.storageKey = "dtmb.channels." + currentprofile.sdr_id;
@@ -480,12 +488,15 @@ globalThis.DtmbPlayer = {
                 const title = program.name || "Program " + program.id;
                 select.add(new Option(title + " · " + program.codecs.join(", "), program.id));
             }
-            select.onchange = () => {
+            select.onchange = event => {
                 const item = programs.find(p => p.id === Number(select.value)) || programs[0];
                 const audio = Observation.get("tv-audio");
-                audio.replaceChildren(new Option("Default", 0));
+                audio.replaceChildren();
+                if (!item?.audio.length) audio.add(new Option("Default", 0));
+                audio.onchange = () => this.switchTrack();
                 item?.audio.forEach((name, i) => audio.add(new Option(name, i)));
                 Observation.get("tv-guide").textContent = item?.events.join(" · ") || "";
+                if (event) this.switchTrack();
             };
             select.onchange();
             status.textContent = programs.length + " programs";
@@ -502,6 +513,8 @@ globalThis.DtmbPlayer = {
         this.plot("");
         this.drawHistory([]);
         const video = Observation.get("tv");
+        this.playing = false;
+        video.hidden = true;
         video.pause();
         video.removeAttribute("src");
         video.load();
@@ -514,6 +527,7 @@ globalThis.DtmbPlayer = {
         const status = Observation.get("tv-status");
         const video = Observation.get("tv");
         const abort = this.abort = new AbortController();
+        this.playing = mode === "mp4";
         const params = this.params();
         params.set("program", Observation.get("tv-program").value);
         params.set("audio", Observation.get("tv-audio").value);
@@ -521,17 +535,20 @@ globalThis.DtmbPlayer = {
         let file;
         try {
             if (mode === "ts") {
+                if (!window.showSaveFilePicker) throw new Error("Use Server TS for this browser or HTTP connection");
                 const handle = await window.showSaveFilePicker({suggestedName: "dtmb.ts"});
                 file = await handle.createWritable();
             }
             if (abort.signal.aborted) return;
-            status.textContent = "Waiting for DTMB at SDR center…";
+            status.textContent = "Waiting for DTMB lock…";
             this.timer = setInterval(async () => {
                 try {
+                    const detailed = !Observation.get("tv-analysis").hidden;
+                    params.set("details", detailed ? "1" : "0");
                     const info = await (await request("status")).json();
                     if (!abort.signal.aborted) {
                         status.textContent = info.status;
-                        this.plot(info.plot, params.get("width"));
+                        if (detailed) this.plot(info.plot, params.get("width"));
                         this.drawHistory(info.metrics);
                     }
                 } catch (error) {
@@ -541,6 +558,7 @@ globalThis.DtmbPlayer = {
             const stream = (await request(mode)).body.getReader();
             let buffer, media;
             if (!file) {
+                video.hidden = false;
                 media = new MediaSource();
                 const opened = new Promise(resolve => media.addEventListener("sourceopen", resolve, {once:true}));
                 video.src = this.url = URL.createObjectURL(media);
@@ -548,7 +566,8 @@ globalThis.DtmbPlayer = {
                 buffer = media.addSourceBuffer('video/mp4; codecs="avc1.640028,mp4a.40.2"');
                 // A shared encoder can already be minutes into its timeline.
                 buffer.mode = "sequence";
-                video.muted = true;
+                if (!this.started) video.muted = true;
+                this.started = true;
                 video.play().catch(error => {
                     if (!abort.signal.aborted) status.textContent = error.message;
                 });
