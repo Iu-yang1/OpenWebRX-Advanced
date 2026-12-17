@@ -109,7 +109,11 @@ jobs:
           docker compose config --format json | jq -e '.services.openwebrx.ports[0].host_ip == "0.0.0.0"'
           trap 'docker compose down -v' EXIT
           docker compose up -d
-          curl -fsS --retry 20 --retry-connrefused --retry-delay 2 "http://127.0.0.1:8073/" -o /dev/null
+          if ! curl -fsS --max-time 5 --retry 30 --retry-all-errors --retry-delay 2 --retry-max-time 90 http://127.0.0.1:8073/ -o /dev/null; then
+            docker compose ps -a
+            docker compose logs --tail=150 openwebrx
+            exit 1
+          fi
           docker save "$image" | gzip -1 > openwebrx-advanced-amd64.tar.gz
           docker image inspect "$image" > image-inspect.json
           docker run --rm "$image" tar -czf - -C /usr/share/openwebrx-advanced licenses > licenses.tar.gz
