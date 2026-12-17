@@ -33,6 +33,16 @@ function DemodulatorPanel(el) {
     });
     el.on('change', '.openwebrx-secondary-demod-listbox', function() {
         var value = $(this).val();
+        if (value === 'dtmb') {
+            const section = document.getElementById('openwebrx-section-observation');
+            UI.toggleSection(section, true);
+            const panel = document.getElementById('obs-tv').closest('details');
+            panel.open = true;
+            panel.scrollIntoView({block: 'nearest'});
+            $(this).val(self.mode && $(this).find('option').toArray().some(
+                option => option.value === self.mode.modulation) ? self.mode.modulation : 'none');
+            return;
+        }
         if (value === 'none') {
             self.disableDigiMode();
         } else {
@@ -92,6 +102,7 @@ DemodulatorPanel.prototype.render = function() {
             '<select class="openwebrx-secondary-demod-listbox">' +
                 '<option value="none"></option>' +
                 '<optgroup label="Digital broadcast">' +
+                '<option value="dtmb">DTMB · TV panel</option>' +
                 DemodulatorPanel.broadcastModes.map(function(m) {
                     const available = Modes.findByModulation(m.modulation);
                     return '<option value="' + m.modulation + '"' +

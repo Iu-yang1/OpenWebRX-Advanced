@@ -323,7 +323,7 @@ var Observation = {
     }
 };
 
-window.DtmbPlayer = {
+globalThis.DtmbPlayer = {
     plot(data, width) {
         const canvas = Observation.get("tv-plot");
         canvas.hidden = !data;
