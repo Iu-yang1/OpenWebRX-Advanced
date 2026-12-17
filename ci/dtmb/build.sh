@@ -1,0 +1,41 @@
+#!/bin/bash
+# Build in a clean output directory. OnAir source is supplied by the caller.
+set -euo pipefail
+src=$(realpath "$1")
+here=$(dirname "$(realpath "$0")")
+obj=$(mktemp -d)
+trap 'rm -rf "$obj"' EXIT
+flags=(-std=c++20 -O3 -ffunction-sections -fdata-sections -pthread -I"$src/core/include")
+sources=("$src"/core/src/dtmb/dtmb_{chain,defs,demod,fft,front,ldpc,ldpc_tables,map,rx,sync}.cpp
+         "$src/core/src/dsp/dsp_compat.cpp")
+libs=()
+if [[ ${DTMB_VULKAN:-0} == 1 ]]; then
+    sources+=("$src"/core/src/{dsp/gpu_ldpc_vulkan,dsp/ldpc,t2/t2fec,t2/t2fec_tables,fec/fec_proto_rs}.cpp)
+    cargo build --offline --locked --release --manifest-path "$src/rust/Cargo.toml" -p onair
+    libs+=("$src/rust/target/release/libonair_rs.a" -ldl)
+else
+    sources+=("$src/core/src/dsp/gpu_ldpc_stub.cpp")
+fi
+(cd "$obj" && g++ "${flags[@]}" -c "${sources[@]}")
+link() {
+    g++ "${flags[@]}" -Wl,--gc-sections "$@" "$obj"/*.o "${libs[@]}"
+}
+link "$here/receiver.cpp" -o openwebrx-dtmb
+if [[ ${2:-} == test ]]; then
+    link "-DDECT2_SOURCE_DIR=\"$src\"" "$src/tests/real/test_real_dtmb.cpp" -o real
+    ./real
+    (cd "$obj" && g++ "${flags[@]}" -c "$src"/core/src/dtmb/dtmb_{gen,tx}.cpp)
+    link "$src/tests/dtmb/test_dtmb_rx.cpp" -o synthetic
+    ./synthetic
+    link "$here/replay.cpp" -o replay
+    ffmpeg -v error -f lavfi -i testsrc2=size=320x240:rate=25 -f lavfi -i sine=frequency=1000 \
+        -t 4 -c:v mpeg2video -c:a mp2 -metadata service_name=Demo -f mpegts fixture.ts
+    ./replay < fixture.ts | ./openwebrx-dtmb 10000000 8 4 > recovered.ts 2> telemetry.log
+    grep '^Lock 2' telemetry.log
+    ffprobe -v error -show_entries program=program_id -of csv recovered.ts | grep '^program,1'
+    ffmpeg -v error -i recovered.ts -map 0:p:1:v:0 -map 0:p:1:a:0 -t 1 \
+        -c:v libx264 -pix_fmt yuv420p -c:a aac -movflags frag_keyframe+empty_moov+default_base_moof recovered.mp4
+    ffprobe -v error -show_entries stream=codec_name -of csv recovered.mp4 > codecs
+    grep -Fx stream,h264 codecs
+    grep -Fx stream,aac codecs
+fi

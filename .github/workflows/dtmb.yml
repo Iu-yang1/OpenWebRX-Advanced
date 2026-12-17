@@ -1,0 +1,189 @@
+name: DTMB receiver
+on:
+  push:
+    branches: [master, test/dtmb-ui]
+    paths: [".github/workflows/dtmb.yml", "ci/dtmb/**", "debian/changelog", "owrx/controllers/dtmb.py", "integration/dtmb*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  receiver:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['debian:12', 'ubuntu:26.04']
+    container: ${{ matrix.image }}
+    steps:
+      - run: apt-get update && apt-get install -y git ca-certificates g++ ffmpeg python3
+      - uses: actions/checkout@v4
+      - name: Build and replay DTMB
+        run: |
+          if grep -q '^ID=ubuntu' /etc/os-release; then
+            apt-get install -y cargo
+            export DTMB_VULKAN=1
+          fi
+          bash ci/dtmb/package.sh test
+          PYTHONPATH=. python3 integration/dtmb_shared.py
+          bash ci/dtmb/multiplex.sh
+          PYTHONPATH=. python3 integration/dtmb_multiplex.py
+          ffprobe -v error -show_entries stream=codec_name -of csv shared.mp4 | grep -Fx stream,h264
+      - run: |
+          dpkg -i openwebrx-dtmb.deb
+          openwebrx-dtmb 10000000 8 4 </dev/null
+          . /etc/os-release
+          echo "DIST=$VERSION_CODENAME" >> "$GITHUB_ENV"
+      - name: Package native test builds
+        run: |
+          mkdir dist
+          cp openwebrx-dtmb.deb dist/openwebrx-dtmb_1.2.0-1_amd64.deb
+          if [ "$DIST" = bookworm ]; then
+            apt-get install -y --no-install-recommends build-essential dpkg-dev debhelper dh-python python3-all python3-setuptools python3-distutils-extra
+            dpkg-buildpackage -b -us -uc
+            cp ../openwebrx_*_all.deb dist/
+            mkdir app
+            cp dist/openwebrx_*_all.deb app/
+            (cd app && sha256sum *.deb > SHA256SUMS)
+            dpkg-deb -x dist/openwebrx_*_all.deb /tmp/app
+            test -s /tmp/app/usr/lib/python3/dist-packages/owrx/controllers/dtmb.py
+            test -s /tmp/app/usr/lib/python3/dist-packages/owrx/dtmb_video.py
+          fi
+          (cd dist && sha256sum *.deb > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        if: matrix.image == 'debian:12'
+        with:
+          name: openwebrx-dtmb-v1.2.0-app
+          path: app/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openwebrx-dtmb-${{ env.DIST }}-amd64
+          path: dist/
+      - uses: actions/upload-artifact@v4
+        if: matrix.image == 'debian:12'
+        with:
+          name: dtmb-playback
+          path: |
+            recovered.mp4
+            shared.mp4
+            services.json
+            101-0.mp4
+            101-1.mp4
+            202-0.mp4
+  playback:
+    needs: receiver
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dtmb-playback
+      - run: npm install --no-save --no-package-lock playwright@1.56.1
+      - run: node integration/dtmb-playback.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dtmb-window
+          path: no-signal.png
+      - name: aislop report
+        continue-on-error: true
+        run: npx --yes aislop@0.22.1 ci
+
+  station-test:
+    needs: receiver
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: openwebrx-dtmb-v1.2.0-app
+          path: app
+      - uses: actions/download-artifact@v4
+        with:
+          name: openwebrx-dtmb-resolute-amd64
+          path: native
+      - run: |
+          (cd app && sha256sum -c SHA256SUMS)
+          (cd native && sha256sum -c SHA256SUMS)
+          mkdir dist
+          cp app/*.deb native/*.deb dist/
+          cd dist
+          sha256sum *.deb > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openwebrx-v1.2.0-update-resolute-amd64
+          path: dist/
+  test-images:
+    if: github.ref_name == 'master'
+    needs: [receiver, playback]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: openwebrx-dtmb-*
+          path: packages
+      - name: Assemble the station test bundle
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y dpkg-dev
+          mkdir updates station
+          for dir in packages/*; do (cd "$dir" && sha256sum -c SHA256SUMS); done
+          cp packages/*bookworm*/openwebrx_*_all.deb packages/*resolute*/openwebrx-dtmb_*.deb updates/
+          curl -fsSL --retry 3 https://github.com/Iu-yang1/OpenWebRX-Advanced/releases/download/v1.1.0/openwebrx-advanced-v1.1.0-resolute-amd64.tar.gz -o baseline.tar.gz
+          echo "2821bbfca6bb181ecd6c2f92c81fb86622f55bd8570f4f947f6453d15bd59365  baseline.tar.gz" | sha256sum -c
+          tar -xzf baseline.tar.gz -C station
+          (cd station && sha256sum -c SHA256SUMS)
+          python3 ci/dtmb/stage.py
+          (cd station && sha256sum -c SHA256SUMS)
+      - uses: docker/setup-buildx-action@v3
+      - name: Build and verify published HTTP port and Full-local runtime
+        run: |
+          set -euo pipefail
+          image=openwebrx-advanced:v1.2.0
+          docker buildx build --load --build-context station=./station --build-arg OWRX_REVISION="$GITHUB_SHA" -f docker/advanced/Dockerfile -t "$image" .
+          bash docker/advanced/smoke.sh "$image"
+          docker run --rm "$image" openwebrx-dtmb 10000000 8 4 </dev/null
+          docker run --rm "$image" openwebrx --version 2>&1 | grep -F 'advanced.v1.2.0'
+          mkdir out
+          cp docker/advanced/{compose*.yaml,README.md,THIRD-PARTY.md} out/
+          cd out
+          sed -i "s/openwebrx-advanced:full-candidate/$image/g" compose.yaml README.md
+          docker compose config --format json | jq -e '.services.openwebrx.ports[0].host_ip == "0.0.0.0"'
+          trap 'docker compose down -v' EXIT
+          docker compose up -d
+          if ! curl -fsS --max-time 5 --retry 30 --retry-all-errors --retry-delay 2 --retry-max-time 90 http://127.0.0.1:8073/ -o /dev/null; then
+            docker compose ps -a
+            docker compose logs --tail=150 openwebrx
+            exit 1
+          fi
+          docker save "$image" | gzip -1 > openwebrx-advanced-amd64.tar.gz
+          docker image inspect "$image" > image-inspect.json
+          docker run --rm "$image" tar -czf - -C /usr/share/openwebrx-advanced licenses > licenses.tar.gz
+          for f in image-manifest.json source-lock.json; do docker run --rm "$image" cat "/usr/share/openwebrx-advanced/$f" > "$f"; done
+          sha256sum *.tar.gz *.json *.yaml *.md > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openwebrx-v1.2.0-docker-full-local-amd64
+          path: out/
+          compression-level: 0
+
+      - name: Package connectors and test a blank Ubuntu station
+        run: |
+          set -euo pipefail
+          docker buildx build --target connector --load --build-context station=./station -f docker/advanced/Dockerfile -t local/connectors .
+          container=$(docker create local/connectors)
+          docker cp "$container:/out" station/connectors
+          docker rm "$container"
+          mv station/install.sh station/upgrade.sh
+          cp ci/dtmb/install.sh station/
+          cp docker/advanced/THIRD-PARTY.md station/
+          cp out/licenses.tar.gz station/
+          (cd station && sha256sum connectors/*.deb upgrade.sh THIRD-PARTY.md licenses.tar.gz > extras && sed -i '/  install.sh$/d' SHA256SUMS && cat extras >> SHA256SUMS && rm extras && sha256sum install.sh >> SHA256SUMS && sha256sum -c SHA256SUMS)
+          docker run --rm -v "$PWD/station:/station:ro" -v "$PWD/ci/dtmb:/checks:ro" ubuntu:26.04 bash /checks/fresh.sh
+          tar -czf openwebrx-v1.2.0-resolute-amd64.tar.gz -C station .
+          sha256sum openwebrx-v1.2.0-resolute-amd64.tar.gz > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openwebrx-v1.2.0-resolute-full
+          path: |
+            openwebrx-v1.2.0-resolute-amd64.tar.gz
+            SHA256SUMS

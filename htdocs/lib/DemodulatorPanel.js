@@ -54,6 +54,7 @@ function DemodulatorPanel(el) {
 
 // Digital broadcasts are primary demodulators, not secondary audio decoders.
 DemodulatorPanel.broadcastModes = [
+    {modulation: 'dtmb', name: 'DTMB', dependency: 'OnAir'},
     {modulation: 'drm', name: 'DRM', dependency: 'Dream'},
     {modulation: 'dab', name: 'DAB / DAB+', dependency: 'ETI + Dablin'},
     {modulation: 'hdr', name: 'HD Radio', dependency: 'NRSC5'}
@@ -218,6 +219,11 @@ DemodulatorPanel.prototype.updatePanels = function() {
     });
 
     modulation = this.getDemodulator().get_modulation();
+    const television = document.getElementById('openwebrx-panel-dtmb');
+    if (modulation === 'dtmb' && television.hidden) {
+        television.hidden = false;
+        DtmbPlayer.enter();
+    }
     var showing = 'openwebrx-panel-metadata-' + modulation;
     var metaPanels = $(".openwebrx-meta-panel");
     metaPanels.each(function (_, p) {
@@ -254,6 +260,10 @@ DemodulatorPanel.prototype.startDemodulator = function() {
 DemodulatorPanel.prototype.stopDemodulator = function() {
     if (!this.demodulator) {
         return;
+    }
+    if (this.mode?.modulation === 'dtmb') {
+        DtmbPlayer.leave();
+        document.getElementById('openwebrx-panel-dtmb').hidden = true;
     }
     this.demodulator.stop();
     this.demodulator = null;

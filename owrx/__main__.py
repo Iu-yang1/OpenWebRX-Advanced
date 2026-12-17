@@ -28,6 +28,7 @@ from pathlib import Path
 import signal
 import argparse
 import socket
+import shutil
 import os.path
 import ssl
 
@@ -133,7 +134,8 @@ Support and info:       https://groups.io/g/openwebrx
     Config.validateConfig()
 
     # Check for WiFi connection and become hotspot if none
-    WiFi.getSharedInstance().startConnectionCheck(15)
+    if shutil.which("nmcli"):
+        WiFi.getSharedInstance().startConnectionCheck(15)
 
     featureDetector = FeatureDetector()
     failed = featureDetector.get_failed_requirements("core")
@@ -182,7 +184,7 @@ Support and info:       https://groups.io/g/openwebrx
             logger.info("    " + certFile)
             logger.info("    " + keyFile)
         # Run the server
-        logger.info("Ready to serve requests.")
+        logger.info("Ready to serve requests. Listening on %s port %d", *server.server_address[:2])
         server.serve_forever()
     except SignalException as exc:
         logger.info("%s", exc)

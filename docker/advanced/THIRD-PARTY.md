@@ -10,6 +10,7 @@ reported; it must not be treated as an open-source license grant.
 
 | Component | Source/license evidence |
 | --- | --- |
+| openwebrx-dtmb | [OnAir DTMB](https://github.com/denoflore/onair/tree/a63c3a8ebfda912c4a1ed52c003ed4c94224dbee), GNU GPL v3. Source archive, wrapper and build scripts in /usr/share/doc/openwebrx-dtmb. |
 | codecserver-softmbe (0xAF fork) | GPL-3.0-or-later, pinned source [debian/copyright](https://github.com/0xAF/codecserver-softmbe/blob/36be8c05592369fb33390663d71733123a6938db/debian/copyright). |
 | mbelib-neo | GPL-2.0-or-later, original ISC notices and separate third-party notices, [pinned source](https://github.com/arancormonk/mbelib-neo/tree/6138cce7091d90e4be9e889ac166006265d3e8fb). |
 | TetraRX (dxlaprs-tetra 1.0.20260612) | Exact upstream binary, checksum and homepage in source-lock.json. The dxlAPRS source project has GPL notices, but corresponding source and license for this exact TetraRX binary have not been verified. Do not assign the LoRa source license to this binary by inference. |

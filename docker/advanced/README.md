@@ -20,11 +20,27 @@ docker compose -f compose.yaml up -d
 docker compose -f compose.yaml exec openwebrx openwebrx admin adduser admin
 ```
 
-Visit http://127.0.0.1:8073. The initial port is bound to loopback; set OWRX_BIND
-to a LAN interface address or 0.0.0.0 only when intended. Set authentication and
+Visit http://127.0.0.1:8073 on the host, or use the Docker host's LAN address
+from another computer. Compose publishes TCP 8073 on all IPv4 interfaces by
+default (OWRX_BIND=0.0.0.0). Set OWRX_BIND=127.0.0.1 for host-only access. Set authentication and
 receiver permissions before exposing the receiver publicly. Existing data volume
 survives image replacement. Back it up before version upgrades; do not run two
 instances against the same writable volume.
+
+## Browser access from another computer
+
+On the Docker host, run `docker compose port openwebrx 8073`. A result
+of `127.0.0.1:8073` accepts connections from that host only. To bind to one
+LAN interface, set `OWRX_BIND=192.168.1.50` in the Compose project's .env file,
+substituting the actual LAN address of the Docker host. Run
+`docker compose up -d` in the same project and open
+`http://192.168.1.50:8073/` from the client. Use the published port when
+OWRX_PORT is customized. A plain restart does not change port mappings.
+
+Check the application independently with
+`docker compose exec openwebrx curl -fsS -o /dev/null -w '%{http_code}' http://127.0.0.1:8073/`.
+If the internal HTTP check works, verify the host port mapping, host firewall
+and VM networking. SDRplay support is a separate receiver configuration step.
 
 ## USB radios on a Linux Docker host
 

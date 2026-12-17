@@ -1,5 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
+if [[ ${1:-} == openwebrx && $# == 1 && -n ${OWRX_PUBLISHED_HOST:-} ]]; then
+    echo "Compose host mapping: ${OWRX_PUBLISHED_HOST}:${OWRX_PUBLISHED_PORT} -> container 8073/tcp"
+    if [[ $OWRX_PUBLISHED_HOST == 127.0.0.1 ]]; then
+        echo "Host-only access. For LAN access set OWRX_BIND to the host LAN IP in .env and run docker compose up -d."
+    fi
+fi
 # Start the local software voice decoder before feature discovery in the receiver.
 if [[ ${1:-} == openwebrx && $# == 1 && -f /usr/share/openwebrx-advanced/local-codec ]]; then
     codecserver &

@@ -224,3 +224,30 @@ test('current PCM capture interleaves stereo and writes correct WAV header', () 
     assert.equal(result.channels,2);
     assert.equal(result.blockAlign,4);
 });
+
+test('rapid DTMB channel selection sends the final profile and cancels stale tuning', () => {
+    const js = fs.readFileSync('htdocs/openwebrx.js', 'utf8');
+    const snippet = js.slice(js.indexOf('let pendingTvChange;'), js.indexOf('function tuning_step_changed()'));
+    const sent = [];
+    let selected, pending;
+    const context = vm.createContext({
+        $: () => ({val: () => selected}),
+        UI: {getDemodulatorPanel: () => ({getMagicKey: () => 'key'})},
+        ws: {send: raw => sent.push(JSON.parse(raw).params.profile)},
+        setTimeout: cb => { pending = cb; return 1; },
+        clearTimeout: () => { pending = null; }
+    });
+    vm.runInContext(snippet, context);
+    for (const mhz of [474, 482, 490, 498, 506]) {
+        selected = 'rsp|dtmb-' + mhz;
+        context.sdr_profile_changed();
+    }
+    assert.equal(sent.length, 0);
+    pending();
+    selected = 'rsp|dtmb-514';
+    context.sdr_profile_changed();
+    selected = 'rsp|23cm';
+    context.sdr_profile_changed();
+    assert.equal(pending, null);
+    assert.deepEqual(sent, ['rsp|dtmb-506', 'rsp|23cm']);
+});

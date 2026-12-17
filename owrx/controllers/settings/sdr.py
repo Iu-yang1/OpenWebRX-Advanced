@@ -336,6 +336,10 @@ class NewSdrDeviceController(SettingsFormController):
         # a uuid should be unique, so i'm not sure if there's a point in this check
         if self.device_id in sdrs:
             raise ValueError("device {} already exists!".format(self.device_id))
+        if self.data_layer["type"] == "sdrplay":
+            from owrx.config.defaults import dtmb_profiles
+            self.data_layer["profiles"] = PropertyLayer(**dtmb_profiles())
+            self.data_layer["dtmb_presets_added"] = 2
         sdrs[self.device_id] = self.data_layer
         config["sdrs"] = sdrs
         super().store()

@@ -954,6 +954,18 @@ function on_ws_recv(evt) {
                         bookmarks.loadLocalBookmarks();
 
                         if ('sdr_id' in config || 'profile_id' in config) {
+                            if (config.profile_id && currentprofile.profile_id &&
+                                    config.profile_id !== currentprofile.profile_id &&
+                                    (config.start_mod === 'dtmb' || demodulatorPanel.mode?.modulation === 'dtmb')) {
+                                // Previous tuning hash must not override the new TV channel or return profile.
+                                history.replaceState(null, '', location.pathname + location.search);
+                                Observation.get('tv-frequency').value = 0;
+                                DtmbPlayer.clearPrograms();
+                            }
+                            if (config.profile_id && /^dtmb-\d+$/.test(config.profile_id)) {
+                                const mhz = Number(config.profile_id.slice(5));
+                                Observation.get('tv-width').value = mhz % 2 && mhz >= 473 ? 6 : 8;
+                            }
                             currentprofile['sdr_id'] = config['sdr_id'] || currentprofile['sdr_id'];
                             currentprofile['profile_id'] = config['profile_id'] || currentprofile['profile_id'];
                             $('#openwebrx-sdr-profiles-listbox').val(currentprofile.toString());
@@ -1086,6 +1098,7 @@ function on_ws_recv(evt) {
                             return '<option value="' + profile['id'] + '">' + profile['name'] + "</option>";
                         }).join(""));
                         $('#openwebrx-sdr-profiles-listbox').val(currentprofile.toString());
+                        DtmbPlayer.loadPlan();
                         // this is a bit hacky since it only makes sense if the error is actually "no sdr devices"
                         // the only other error condition for which the overlay is used right now is "too many users"
                         // so there shouldn't be a problem here
@@ -1914,7 +1927,18 @@ function secondary_demod_waterfall_set_zoom(low_cut, high_cut) {
     secondary_demod_update_channel_freq_from_event();
 }
 
+let pendingTvChange;
 function sdr_profile_changed() {
+    clearTimeout(pendingTvChange);
+    const selected = $('#openwebrx-sdr-profiles-listbox').val();
+    if (selected && /\|dtmb-\d+$/.test(selected)) {
+        pendingTvChange = setTimeout(() => {
+            if ($('#openwebrx-sdr-profiles-listbox').val() === selected) sendProfileChange();
+        }, 300);
+    } else sendProfileChange();
+}
+
+function sendProfileChange() {
     var value = $('#openwebrx-sdr-profiles-listbox').val();
     var key = UI.getDemodulatorPanel().getMagicKey();
     ws.send(JSON.stringify({

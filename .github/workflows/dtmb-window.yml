@@ -1,0 +1,27 @@
+name: DTMB window replay
+on:
+  push:
+    branches: [test/dtmb-window]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  playback:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dtmb-playback
+          run-id: 50000800073
+          github-token: ${{ github.token }}
+      - run: npm install --no-save --no-package-lock playwright@1.56.1
+      - run: node integration/dtmb-playback.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dtmb-window
+          path: no-signal.png
+      - name: aislop report
+        continue-on-error: true
+        run: npx --yes aislop@0.22.1 ci
