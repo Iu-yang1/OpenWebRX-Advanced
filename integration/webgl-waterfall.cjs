@@ -386,8 +386,8 @@ const path = require('node:path');
             panel.disableDigiMode();
             return {missing,grouped,primaryButtons,states,restored:panel.getDemodulator().get_modulation()};
         });
-        assert.deepEqual(broadcast.missing,[['drm',false],['dab',true],['hdr',true]]);
-        assert.deepEqual(broadcast.grouped,[['drm',false],['dab',false],['hdr',false]]);
+        assert.deepEqual(broadcast.missing,[['dtmb',false],['drm',false],['dab',true],['hdr',true]]);
+        assert.deepEqual(broadcast.grouped,[['dtmb',false],['drm',false],['dab',false],['hdr',false]]);
         assert.deepEqual(broadcast.primaryButtons,['nfm','usb']);
         for(const mode of ['drm','dab','hdr']) {
             const state=broadcast.states.find(s=>s.mode===mode);

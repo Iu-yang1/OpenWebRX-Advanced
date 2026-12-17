@@ -1,19 +1,24 @@
 """Shared DTMB demodulation for authenticated observation clients."""
 from contextlib import contextmanager
 import json
+import math
+import os
 import queue
 import shutil
 import subprocess
 import threading
 from types import SimpleNamespace
 
-from owrx.controllers.observation import ObservationController
+from owrx.controllers.observation import ObservationController, MANAGER, MAX_BYTES, RESERVE_BYTES, root
+from owrx.dtmb_guide import guide
+from owrx.dtmb_recording import TransportRecording
 from owrx.observation_native import NativeObservation
 from owrx.sdr import SdrService
 
 
 class Multiplex:
-    def __init__(self, source, width):
+    def __init__(self, source, width, frequency):
+        self.frequency = frequency
         request = SimpleNamespace(kind="iq", source_id=source, mode="dtmb")
         self.channel = NativeObservation(SdrService.getSource(source), request)
         self.width = width
@@ -55,16 +60,25 @@ class Multiplex:
         try:
             self.channel.open(self.stop)
             rate, center, _ = self.channel.snapshot
-            self.status = f"{center} Hz · searching"
-            with subprocess.Popen(["openwebrx-dtmb", str(rate), str(self.width), "4"],
+            offset = self.frequency - center
+            if abs(offset) * 2 + self.width * 1000000 > rate:
+                raise ValueError("Channel outside current profile")
+            self.status = f"{self.frequency} Hz · searching"
+            with subprocess.Popen(["openwebrx-dtmb", str(rate), str(self.width),
+                                   os.getenv("OWRX_DTMB_THREADS", "4"), str(offset)],
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.PIPE) as self.decoder:
                 producer = threading.Thread(target=self.pump, daemon=True)
                 producer.start()
                 threading.Thread(target=self.report, daemon=True).start()
                 try:
+                    pending = bytearray()
                     while data := self.decoder.stdout.read1(65536):
-                        self.publish(data)
+                        pending.extend(data)
+                        size = len(pending) // 188 * 188
+                        if size:
+                            self.publish(bytes(pending[:size]))
+                            del pending[:size]
                 finally:
                     self.channel.cancel()
                     self.decoder.terminate()
@@ -103,21 +117,42 @@ class TelevisionController(ObservationController):
         query = self.request.query
         source = query["source"][0]
         width = int(query.get("width", ["8"])[0])
-        key = source, width
+        radio = SdrService.getSource(source)
+        if not radio or width not in (6, 8):
+            raise ValueError("Unknown radio or DTMB width")
+        props = radio.getProps()
+        center = int(props["center_freq"])
+        frequency = int(query.get("frequency", ["0"])[0]) or center
+        if abs(frequency - center) * 2 + width * 1000000 > props["samp_rate"]:
+            raise ValueError("DTMB channel outside active SDR passband")
+        key = source, width, frequency
         mode = query.get("mode", ["ts"])[0]
         if mode == "status":
             with lock:
                 mux = active.get(key)
                 status = mux.status if mux else "Idle"
             return self.reply({"status": status, "plot": mux.plot if mux else ""})
-        radio = SdrService.getSource(source)
-        if not radio or width not in (6, 8) or mode not in ("ts", "mp4", "scan"):
+        if mode not in ("ts", "mp4", "scan", "record"):
             raise ValueError("Invalid DTMB source, width or output")
         if radio.getProps()["samp_rate"] < width * 1000000:
             raise ValueError("Select a wider SDR profile for DTMB")
         if not shutil.which("openwebrx-dtmb") or (mode == "mp4" and not shutil.which("ffmpeg")):
             raise ValueError("Missing openwebrx-dtmb or FFmpeg")
+        if mode == "record":
+            if self.request.method != "POST":
+                raise ValueError("POST required")
+            duration = float(query.get("duration", ["0"])[0])
+            limit = int(query.get("limit", [MAX_BYTES])[0])
+            if not math.isfinite(duration) or duration < 0 or not 188 <= limit <= MAX_BYTES:
+                raise ValueError("Invalid duration or recording size")
+            adapter = TransportRecording(subscribe(key), frequency, duration)
+            request = SimpleNamespace(analysis=None, container="ts", max_bytes=limit, duration=0)
+            job = MANAGER.start(request, adapter, root(), reserve_bytes=RESERVE_BYTES)
+            return self.reply(job.status(), 201)
         program = int(query.get("program", ["0"])[0])
+        audio = int(query.get("audio", ["0"])[0])
+        if not 0 <= program <= 65535 or audio < 0:
+            raise ValueError("Invalid program or audio index")
         with subscribe(key) as (mux, subscriber):
             try:
                 first = subscriber.get(timeout=12)
@@ -135,7 +170,7 @@ class TelevisionController(ObservationController):
                 if mode == "ts":
                     self.forward(mux, subscriber, first, self.handler.wfile)
                 else:
-                    self.play(mux, subscriber, first, program)
+                    self.play(mux, subscriber, first, program, audio)
             except (OSError, queue.Empty):
                 return
 
@@ -151,11 +186,16 @@ class TelevisionController(ObservationController):
              "-of", "json", "pipe:0"], input=sample, stdout=subprocess.PIPE, timeout=10)
         if probe.returncode:
             raise ValueError("Failed to identify MPEG-TS programs")
+        events = guide(sample)
         programs = []
         for item in json.loads(probe.stdout)["programs"]:
             programs.append({
                 "id": item["program_id"],
                 "name": item.get("tags", {}).get("service_name", ""),
+                "events": events.get(item["program_id"], []),
+                "audio": [stream.get("tags", {}).get("language", "Audio") + " · " +
+                          stream.get("codec_name", "?") for stream in item["streams"]
+                          if stream.get("codec_type") == "audio"],
                 "codecs": [stream.get("codec_name", "?") for stream in item["streams"]]
             })
         self.reply({"programs": programs})
@@ -166,10 +206,10 @@ class TelevisionController(ObservationController):
             output.write(data)
             data = subscriber.get(timeout=10)
 
-    def play(self, mux, subscriber, first, program):
+    def play(self, mux, subscriber, first, program, audio):
         selector = f"0:p:{program}" if program else "0"
         args = ["ffmpeg", "-loglevel", "error", "-f", "mpegts", "-i", "pipe:0",
-                "-map", selector + ":v:0", "-map", selector + ":a:0?",
+                "-map", selector + ":v:0", "-map", selector + f":a:{audio}?",
                 "-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency",
                 "-pix_fmt", "yuv420p", "-g", "25", "-c:a", "aac", "-f", "mp4",
                 "-movflags", "frag_keyframe+empty_moov+default_base_moof", "pipe:1"]

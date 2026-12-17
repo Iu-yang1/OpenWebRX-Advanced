@@ -354,16 +354,56 @@ globalThis.DtmbPlayer = {
         }
         ctx.fillText("I / Q", 65, 172);
     },
-    async scan() {
-        const status = Observation.get("tv-status");
-        const params = new URLSearchParams({
+    params() {
+        return new URLSearchParams({
             source: currentprofile.sdr_id,
             width: Observation.get("tv-width").value,
-            mode: "scan"
+            frequency: Observation.get("tv-frequency").value || "0"
         });
-        status.textContent = "Scanning multiplex…";
+    },
+    async record() {
+        const params = this.params();
+        params.set("duration", Observation.get("duration").value);
+        params.set("limit", Number(Observation.get("limit").value) * 1048576);
         try {
-            const response = await Observation.api("/dtmb?" + params);
+            const response = await Observation.api("/dtmb?mode=record&" + params, {method:"POST"});
+            const job = await response.json();
+            await Observation.refresh();
+            Observation.get("jobs").value = job.id;
+            Observation.get("tv-status").textContent = "Server TS · " + job.id.slice(0, 8);
+        } catch (error) {
+            Observation.get("tv-status").textContent = error.message;
+        }
+    },
+    async search() {
+        const status = Observation.get("tv-status");
+        try {
+            const info = await (await Observation.api()).json();
+            const radio = info.sources.find(item => item.id === currentprofile.sdr_id);
+            if (!radio) throw new Error("SDR unavailable");
+            const width = Number(Observation.get("tv-width").value) * 1e6;
+            const span = (radio.sample_rate - width) / 2;
+            const center = Number(radio.center_freq);
+            if (span < 0) throw new Error("Select a wider SDR profile");
+            const candidates = new Set([center]);
+            for (let hz = Math.ceil((center - span) / 1e6) * 1e6; hz <= center + span; hz += 1e6)
+                candidates.add(hz);
+            const task = this.searchTask = new AbortController();
+            for (const hz of candidates) {
+                if (task.signal.aborted) break;
+                Observation.get("tv-frequency").value = hz;
+                if (await this.scan(task.signal)) break;
+            }
+        } catch (error) {
+            status.textContent = error.message;
+        }
+    },
+    async scan(signal) {
+        const status = Observation.get("tv-status");
+        const params = this.params();
+        status.textContent = "Scanning " + (Number(params.get("frequency")) || "SDR center") + "…";
+        try {
+            const response = await Observation.api("/dtmb?mode=scan&" + params, {signal});
             const {programs} = await response.json();
             const select = Observation.get("tv-program");
             select.length = 1;
@@ -371,12 +411,23 @@ globalThis.DtmbPlayer = {
                 const title = program.name || "Program " + program.id;
                 select.add(new Option(title + " · " + program.codecs.join(", "), program.id));
             }
+            select.onchange = () => {
+                const item = programs.find(p => p.id === Number(select.value)) || programs[0];
+                const audio = Observation.get("tv-audio");
+                audio.replaceChildren(new Option("Default", 0));
+                item?.audio.forEach((name, i) => audio.add(new Option(name, i)));
+                Observation.get("tv-guide").textContent = item?.events.join(" · ") || "";
+            };
+            select.onchange();
             status.textContent = programs.length + " programs";
+            return programs.length > 0;
         } catch (error) {
-            status.textContent = error.message;
+            if (!signal?.aborted) status.textContent = error.message;
+            return false;
         }
     },
     stop() {
+        this.searchTask?.abort();
         if (this.abort) this.abort.abort();
         clearInterval(this.timer);
         this.plot("");
@@ -393,11 +444,9 @@ globalThis.DtmbPlayer = {
         const status = Observation.get("tv-status");
         const video = Observation.get("tv");
         const abort = this.abort = new AbortController();
-        const params = new URLSearchParams({
-            source: currentprofile.sdr_id,
-            width: Observation.get("tv-width").value,
-            program: Observation.get("tv-program").value
-        });
+        const params = this.params();
+        params.set("program", Observation.get("tv-program").value);
+        params.set("audio", Observation.get("tv-audio").value);
         const request = type => Observation.api("/dtmb?" + params + "&mode=" + type, {signal: abort.signal});
         let file;
         try {

@@ -79,13 +79,15 @@ class RecordingWriter:
     """One immutable-format capture; final files appear only after closure."""
 
     def __init__(self, directory, recording_id, descriptor, container):
-        if container not in ("sigmf", "wav") or container == "wav" and descriptor.kind != "af":
+        if (container == "ts") != (descriptor.kind == "ts"):
+            raise ValueError("TS requires MPEG transport packets")
+        if container not in ("sigmf", "wav", "ts") or container == "wav" and descriptor.kind != "af":
             raise ValueError("WAV requires real PCM AF")
         self.descriptor = descriptor
         self.container = container
         self.directory = Path(directory)
         self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        extension = ".wav" if container == "wav" else ".sigmf-data"
+        extension = {"wav": ".wav", "ts": ".ts", "sigmf": ".sigmf-data"}[container]
         self.path = self.directory / (recording_id + extension)
         self.partial = self.path.with_suffix(self.path.suffix + ".part")
         self.raw = self.partial.open("xb")

@@ -52,7 +52,7 @@ def recordings():
     if not directory.is_dir():
         return []
     return [{"name": p.name, "bytes": p.stat().st_size} for p in sorted(directory.iterdir())
-            if p.is_file() and p.suffix in (".sigmf-data", ".sigmf-meta", ".wav")]
+            if p.is_file() and p.suffix in (".sigmf-data", ".sigmf-meta", ".ts", ".wav")]
 
 
 class ObservationController(Controller):
@@ -114,7 +114,7 @@ class ObservationController(Controller):
         identifier = self.request.matches.group(1)
         if any(j["id"] == identifier and j["state"] in ("starting", "running") for j in MANAGER.list()):
             raise ValueError("Stop the active recording first")
-        for suffix in (".wav", ".sigmf-data", ".sigmf-meta"):
+        for suffix in (".wav", ".sigmf-data", ".sigmf-meta", ".ts"):
             (root() / (identifier + suffix)).unlink(missing_ok=True)
         self.reply({"deleted": identifier})
 

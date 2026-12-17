@@ -633,7 +633,8 @@
                     <div id="openwebrx-section-observation" title="Independent foreground and server recording on the active source profile." class="openwebrx-section-divider" onclick="UI.toggleSection(this);">&blacktriangle;&nbsp;Observation / recording</div>
                     <div class="openwebrx-section advanced-receiver-section closed dsp-workspace">
                         <details>
-                            <summary>DTMB · SDR center</summary>
+                            <summary>DTMB · Digital TV</summary>
+                            <label class="dsp-field"><span>Center Hz · 0 = SDR</span><input id="obs-tv-frequency" type="number" min="0" value="0"></label>
                             <label class="dsp-field"><span>Channel</span><select id="obs-tv-width"><option value="8">8 MHz</option><option value="6">6 MHz</option></select></label>
                             <label class="dsp-field"><span>Program</span><select id="obs-tv-program"><option value="0">Auto</option></select></label>
                             <div class="dsp-actions">
@@ -642,6 +643,12 @@
                                 <button type="button" data-observation-server disabled onclick="DtmbPlayer.start('ts')">Save TS</button>
                                 <button type="button" onclick="DtmbPlayer.stop()">Stop</button>
                             </div>
+                            <div class="dsp-actions">
+                                <button type="button" data-observation-server disabled onclick="DtmbPlayer.record()">Server TS</button>
+                                <button type="button" data-observation-server disabled onclick="DtmbPlayer.search()">Search passband</button>
+                            </div>
+                            <label class="dsp-field"><span>Audio</span><select id="obs-tv-audio"><option value="0">Default</option></select></label>
+                            <output id="obs-tv-guide"></output>
                             <video controls playsinline id="obs-tv" style="width:100%"></video>
                             <canvas id="obs-tv-plot" width="480" height="180" style="width:100%" hidden></canvas>
                             <output id="obs-tv-status" aria-live="polite"></output>
