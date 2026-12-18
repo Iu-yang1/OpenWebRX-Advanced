@@ -1,0 +1,120 @@
+name: Publish OpenWebRX-Advanced v2.2.1
+on:
+  push:
+    branches: [release/v2.2.1]
+    paths: [.github/workflows/publish-v2.2.1.yml]
+  workflow_dispatch:
+permissions:
+  actions: read
+  packages: write
+  contents: write
+concurrency: publish-openwebrx-v2.2.1
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      target: 298433e6f5c33612999650a50322e16cce1938b6
+      build: 8caf6088d6d841a637130599ca20c301e7e5822c
+      run: '50222241164'
+      tag: v2.2.1
+      prefix: openwebrx-advanced-v2.2.1
+      image: ghcr.io/iu-yang1/openwebrx-advanced
+    steps:
+      - name: Verify merged tree and tested artifacts
+        run: |
+          set -euo pipefail
+          repo="repos/$GH_REPO"
+          test "$(gh api "$repo/git/commits/$build" --jq .tree.sha)" = "$(gh api "$repo/git/commits/$target" --jq .tree.sha)"
+          gh api "$repo/compare/$target...master" --jq .status | grep -Ex 'identical|ahead'
+          gh api "$repo/actions/runs/$run" | jq -e --arg sha "$build" '.head_sha==$sha and .conclusion=="success" and .name=="DTMB receiver"'
+          gh api "$repo/actions/runs/$run/artifacts" > list.json
+          mkdir assets
+          fetch() {
+            local name=$1 file=$2 dir=$3 id digest
+            read -r id digest < <(jq -er --arg n "$name" '.artifacts[] | select(.name==$n and .expired==false) | [.id,.digest] | @tsv' list.json)
+            gh api "$repo/actions/artifacts/$id/zip" > "$file"
+            echo "${digest#sha256:}  $file" | sha256sum -c -
+            unzip -q "$file" -d "$dir"
+            (cd "$dir" && sha256sum --strict -c SHA256SUMS)
+          }
+          fetch openwebrx-v2.2.1-docker-full-local-amd64 assets/$prefix-docker-amd64-full-local.zip docker
+          fetch openwebrx-v2.2.1-resolute-full full.zip station
+          fetch openwebrx-v2.2.1-update-resolute-amd64 assets/$prefix-resolute-update-amd64.zip update
+          fetch openwebrx-dtmb-bookworm-amd64 assets/$prefix-bookworm-amd64.zip bookworm
+          cp station/openwebrx-v2.2.1-resolute-amd64.tar.gz assets/$prefix-resolute-amd64.tar.gz
+          cp docker/THIRD-PARTY.md assets/
+          (cd station && tar xzf *.tar.gz && sha256sum --strict -c SHA256SUMS && test -s install.sh && test -s upgrade.sh)
+          for dir in update bookworm; do
+            test "$(dpkg-deb -f "$dir"/openwebrx_*deb Version)" = 1.2.133+advanced.v2.2.1
+            test "$(dpkg-deb -f "$dir"/openwebrx-dtmb_*deb Version)" = 2.2.1-1
+          done
+          docker load -i docker/openwebrx-advanced-amd64.tar.gz
+          test "$(docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' openwebrx-advanced:$tag)" = "$build"
+          docker run --rm openwebrx-advanced:$tag openwebrx --version 2>&1 | grep -F advanced.v2.2.1
+          (cd assets && sha256sum *.zip *.tar.gz *.md > SHA256SUMS)
+      - name: Stage release and verify uploaded SHA256 digests
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'NOTES'
+          ## OpenWebRX-Advanced v2.2.1 · DTMB
+
+          新增 AVS+ / DRA 私有解码器、按 PID 选择节目和音轨、纯广播播放及加扰提示。改进直播缓冲和音画时间戳处理。FEC 重捕获时保留已确认的中心频率。538 MHz 已有实地播放反馈，546 MHz 样本仍未恢复有效 TS，690 MHz 未确认锁定。
+
+          ### Linux amd64 安装
+
+          - Docker Full-local 离线包：解压 docker-amd64-full-local.zip 后执行下方命令。
+          - Ubuntu 26.04 完整包：解压 resolute-amd64.tar.gz，执行 `sudo bash install.sh`。系统依赖需要联网。已有台站也可使用 resolute-update-amd64.zip。
+          - Debian 12：bookworm-amd64.zip 包含主程序和 DTMB 后端，需要已有兼容 CSDR、PyCSDR 和连接器。两种增量包解压后运行 `sudo apt install --no-install-recommends ./*.deb`，再运行 `sudo systemctl restart openwebrx`。
+
+          ```bash
+          sha256sum -c SHA256SUMS
+          docker load -i openwebrx-advanced-amd64.tar.gz
+          docker compose up -d
+          docker compose exec openwebrx openwebrx admin adduser admin
+          ```
+
+          访问 http://localhost:8073/ 。已有管理员请跳过创建账户。升级前备份配置和数据卷。默认发布至所有 IPv4 接口，仅本机访问时在 .env 中设置 `OWRX_BIND=127.0.0.1`。公网部署前检查 Observation access。SDRplay 专有驱动需另行安装。
+
+          [构建和回放验证](https://github.com/Iu-yang1/OpenWebRX-Advanced/actions/runs/50222241164) · 组件许可见 THIRD-PARTY.md 和包中 licenses.tar.gz。TetraRX 对应版本的源码及许可仍待核实。
+          NOTES
+          if gh release view "$tag" --json isDraft >/dev/null 2>&1; then
+            gh release view "$tag" --json isDraft,targetCommitish | jq -e --arg t "$target" '.isDraft and .targetCommitish==$t'
+          else
+            gh release create "$tag" --target "$target" --draft --title "OpenWebRX-Advanced v2.2.1 · DTMB" --notes-file notes.md
+          fi
+          gh release upload "$tag" assets/* --clobber
+          gh release view "$tag" --json assets > uploaded.json
+          jq -e '.assets|length==6' uploaded.json
+          for file in assets/*; do
+            digest=$(sha256sum "$file" | cut -d' ' -f1)
+            jq -e --arg n "$(basename "$file")" --arg d "sha256:$digest" 'any(.assets[]; .name==$n and .digest==$d)' uploaded.json
+          done
+      - name: Publish the tested image to GHCR
+        run: |
+          set -euo pipefail
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for version in 2.2.1 latest; do
+            docker tag openwebrx-advanced:$tag "$image:$version"
+            docker push "$image:$version"
+            docker pull "$image:$version"
+            test "$(docker image inspect -f '{{.Id}}' "$image:$version")" = "$(docker image inspect -f '{{.Id}}' openwebrx-advanced:$tag)"
+          done
+          digest=$(docker image inspect -f '{{index .RepoDigests 0}}' "$image:2.2.1")
+          echo "$digest" | tee -a "$GITHUB_STEP_SUMMARY"
+          docker logout ghcr.io
+          if docker --config "$(mktemp -d)" pull "$image:2.2.1"; then
+            echo "Anonymous pull verified" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::Check package visibility. Anonymous pull unavailable."
+            echo '如果 GHCR 要求登录，请先使用离线包。' >> notes.md
+          fi
+          printf '\n### GHCR · Linux amd64\n\n```bash\ndocker pull %s:2.2.1\ndocker pull %s:latest\n```\n\n`%s`\n' "$image" "$image" "$digest" >> notes.md
+      - name: Publish stable GitHub Release
+        run: |
+          set -euo pipefail
+          gh release edit "$tag" --draft=false --latest --notes-file notes.md
+          gh api "repos/$GH_REPO/commits/$tag" --jq .sha | grep -Fx "$target"
+          gh api "repos/$GH_REPO/releases/latest" | jq -e 'select(.tag_name=="v2.2.1" and .draft==false and .prerelease==false and (.assets|length)==6) | .html_url, .assets[].browser_download_url'
