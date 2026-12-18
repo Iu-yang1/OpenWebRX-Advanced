@@ -6,7 +6,8 @@ here=$(dirname "$(realpath "$0")")
 obj=$(mktemp -d)
 trap 'rm -rf "$obj"' EXIT
 flags=(-std=c++20 -O3 -ffunction-sections -fdata-sections -pthread -I"$src/core/include")
-sources=("$src"/core/src/dtmb/dtmb_{chain,defs,demod,fft,front,ldpc,ldpc_tables,map,rx,sync}.cpp
+patch --batch --fuzz=0 -o "$obj/dtmb_rx.cpp" "$src/core/src/dtmb/dtmb_rx.cpp" < "$here/centre.patch"
+sources=("$src"/core/src/dtmb/dtmb_{chain,defs,demod,fft,front,ldpc,ldpc_tables,map,sync}.cpp "$obj/dtmb_rx.cpp"
          "$src/core/src/dsp/dsp_compat.cpp")
 libs=()
 if [[ ${DTMB_VULKAN:-0} == 1 ]]; then

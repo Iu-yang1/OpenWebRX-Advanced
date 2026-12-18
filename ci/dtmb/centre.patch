@@ -1,0 +1,49 @@
+--- a/dtmb_rx.cpp
++++ b/dtmb_rx.cpp
+@@ -176,6 +176,7 @@
+     std::vector<cf32> scrub;   // the input with non-finite samples replaced
+     // not cleared by doReset(): where the channel sits in the input band, and whether the spectrum is mirrored
+     ChannelLocator locator;
++    bool centreConfirmed = false;
+     ChannelMixer mixer;
+     bool mirror = false, flipReq = false;
+     int flips = 0;
+@@ -766,7 +767,7 @@
+             // a decoder that runs is not thrown away for a word that won a few frames hit by a gap or an impulse
+             const bool change = !siOk || ((siIndex != idx || carriers != mode) && body[k].tracker.run >= 40);
+             if (change && profileFromSi(idx, p)) {
+-                siOk = true; siIndex = idx; profile = p; carriers = mode; siLost = 0;
++                centreConfirmed = true; siOk = true; siIndex = idx; profile = p; carriers = mode; siLost = 0;
+                 chain.reset();
+                 char b[200];
+                 snprintf(b, sizeof b, "system information: %s, rate %s, interleaver mode %d (index %d), %s", mappingName(p.map), rateName(p.rate), p.mode2 ? 2 : 1, siIndex, mode == 1 ? "single carrier" : "multi-carrier");
+@@ -912,6 +913,7 @@
+     s.acq.symRate = s.symRate;
+     s.rateOk = s.front.configure(inputRateHz, s.symRate);
+     s.mixer.set(0, inputRateHz); s.mirror = false; s.flips = 0; s.flipReq = false;
++    s.centreConfirmed = false;
+     s.locator.configure(inputRateHz, s.symRate);
+     s.locator.setEdgeCentre(true);
+     s.doReset();
+@@ -982,7 +984,9 @@
+             x = s.scrub.data();
+         }
+         // a channel recorded beside the centre: until the system information is found, the spectrum says where it is
+-        if (!s.siOk) {
++        // A valid SI already established the centre. A decoder reset or mirror
++        // probe must not let asymmetric fading move the mixer off channel.
++        if (!s.centreConfirmed) {
+             double hz; bool found;
+             if (s.locator.feed(x, n, hz, found) && found && std::fabs(hz - s.mixer.hz) > 100e3) {   // (the search covers +-54 kHz itself; a spectrum shaped by echoes moves the estimate by tens of kHz)
+                 s.log("channel found " + std::to_string((int)std::lround(hz / 1e3)) + " kHz from the centre");
+@@ -1009,7 +1013,9 @@
+     if (s.chain && s.siOk) {
+         const ChainStats st = s.chain->stats();
+         if (st.cwOk > 0) s.flips = 0;
+-        else if (st.cwBad + st.cwSkipped >= (s.relocks ? 2000u : 60u) && s.flips < 4 && s.snrPn >= 10.0) s.flipReq = true;
++        // Allow one probe and return to native orientation. Skipped words
++        // never reached the LDPC decoder and provide no evidence of inversion.
++        else if (st.cwBad >= (s.mirror ? 60u : 256u) && s.flips < 2 && s.snrPn >= 10.0) s.flipReq = true;
+     }
+     if (s.flipReq) { s.flipReq = false; s.mirror = !s.mirror; s.flips++; s.log(s.mirror ? "trying I and Q swapped" : "trying I and Q as they come"); s.doReset(); }
+ }
