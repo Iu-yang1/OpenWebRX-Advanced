@@ -26,6 +26,13 @@ fi
 patch --batch --fuzz=0 -o "$obj/dtmb_rx.cpp" "$src/core/src/dtmb/dtmb_rx.cpp" < "$here/si.patch"
 patch --batch --fuzz=0 "$obj/dtmb_rx.cpp" < "$here/centre.patch"
 (cd "$obj" && g++ "${flags[@]}" -c dtmb_rx.cpp)
+if [[ ${2:-} == lab ]]; then
+    patch --batch --fuzz=0 "$obj/dtmb_rx.cpp" < "$here/lab_rx.patch"
+    patch --batch --fuzz=0 -o "$obj/dtmb_chain.cpp" "$src/core/src/dtmb/dtmb_chain.cpp" < "$here/lab_chain.patch"
+    (cd "$obj" && g++ "${flags[@]}" -c dtmb_rx.cpp dtmb_chain.cpp)
+    link "$here/receiver.cpp" -o dtmb-lab
+    exit 0
+fi
 link "$here/receiver.cpp" -o openwebrx-dtmb
 if [[ ${2:-} == test ]]; then
     link "-DDECT2_SOURCE_DIR=\"$src\"" "$src/tests/real/test_real_dtmb.cpp" -o real

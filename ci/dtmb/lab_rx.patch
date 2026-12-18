@@ -1,0 +1,65 @@
+--- dtmb_rx.cpp
++++ dtmb_rx.cpp
+@@ -1 +1,2 @@
++#include <cstdlib>
+ // DTMB receiver (GB 20600-2006, multi-carrier C=3780 mode): matched filter and resampling to the symbol rate, frame search from the PN headers,
+@@ -138,2 +139,3 @@
+     std::unique_ptr<HeaderEstimator> est, estWide;   // est: the window that fits the channel, estWide: the widest the header allows
++    Taps history;
+     Taps rawA, rawB, cleanA, cleanB, rawW, cleanW;
+@@ -254,2 +256,3 @@
+     void doReset() {
++        history = {};
+         front.reset();
+@@ -513,3 +516,24 @@
+             Prof::Scope pe(prof, 2);
+-            eq.run(at(S + Lh), ha, ca, cleanB, cb, Lh, hAmp, bins.data(), var.data());
++            // Estimate only the OFDM body here. Keep the two raw timing references independent.
++            if (std::getenv("DTMB_LAB_SMOOTH") && goodA && goodB) {
++                Taps mid = rawB;
++                const bool compatible = frames > 1 && pendingJump == 0 && history.pre == mid.pre
++                    && history.v.size() == mid.v.size();
++                if (compatible) {
++                    cf32 phase(0, 0);
++                    for (size_t i = 0; i < mid.v.size(); ++i)
++                        phase += mid.v[i] * std::conj(history.v[i]);
++                    if (std::abs(phase) > 0) {
++                        phase /= std::abs(phase);
++                        for (size_t i = 0; i < mid.v.size(); ++i)
++                            mid.v[i] = 0.05f * mid.v[i] + 0.95f * phase * history.v[i];
++                    }
++                }
++                history = mid;
++                HeaderEstimator::clean(mid, rawB.tapVar, 0.3f);
++                eq.run(at(S + Lh), mid, ca, mid, cb, Lh, hAmp, bins.data(), var.data());
++            } else {
++                history = {};
++                eq.run(at(S + Lh), ha, ca, cleanB, cb, Lh, hAmp, bins.data(), var.data());
++            }
+             Body& b = body[0];
+@@ -750,2 +774,15 @@
+         pData /= kDataSymbols; nvData /= kDataSymbols;
++        if (std::getenv("DTMB_LAB_WEIGHT")) {
++            // Inverse variance weighting limits gain errors from deep spectral nulls.
++            double total = 0;
++            pData = nvData = 0;
++            for (int i = 0; i < kDataSymbols; ++i) {
++                const double weight = 1.0 / std::max(1e-8f, b.dvar[i]);
++                total += weight;
++                pData += weight * std::norm(b.data[i]);
++                nvData += weight * b.dvar[i];
++            }
++            pData /= total;
++            nvData /= total;
++        }
+         const double g = b.gain.update(std::sqrt(std::max(0.05, pData - nvData)));
+@@ -790,3 +827,3 @@
+     void makeChain() {
+-        chain = std::make_unique<FecChain>(profile, hdr, decThreads.load(), symRate);
++        chain = std::make_unique<FecChain>(profile, hdr, 0, symRate);
+         chain->setComputeMode(computeMode.load());
+@@ -1013,3 +1050,3 @@
+     // out of the LDPC after a good many codewords, try the other orientation
+-    if (s.chain && s.siOk) {
++    if (s.chain && s.siOk && !std::getenv("DTMB_LAB_FIXED_IQ")) {
+         const ChainStats st = s.chain->stats();

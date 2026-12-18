@@ -1,0 +1,42 @@
+--- dtmb_chain.cpp
++++ dtmb_chain.cpp
+@@ -1 +1,2 @@
++#include <cstdlib>
+ // DTMB channel decoder (see dtmb_chain.h).
+@@ -110,3 +111,24 @@
+     out.resize(at + (size_t)kDataSymbols * (size_t)bps);
+-    demapBlock(m, xs.data(), vs.data(), (size_t)kDataSymbols, &out[at]);
++    if (m == Mapping::Qam16 && std::getenv("DTMB_LAB_LOGMAP")) {
++        // Gray labels 00,01,11,10 from left to right. Positive LLR represents zero.
++        auto add = [](float a, float b) {
++            return std::max(a, b) + std::log1p(std::exp(-std::fabs(a - b)));
++        };
++        for (int i = 0; i < kDataSymbols; ++i) {
++            const float inv = 1.f / std::max(vs[i], 1e-12f);
++            for (int axis = 0; axis < 2; ++axis) {
++                const float y = axis ? xs[i].imag() : xs[i].real();
++                float p[4];
++                for (int k = 0; k < 4; ++k) {
++                    const float d = y - (2*k - 3) / std::sqrt(10.f);
++                    p[k] = -d*d*inv;
++                }
++                float* dst = &out[at + 4*i + 2*axis];
++                dst[0] = add(p[0],p[3]) - add(p[1],p[2]);
++                dst[1] = add(p[0],p[1]) - add(p[2],p[3]);
++            }
++        }
++    } else {
++        demapBlock(m, xs.data(), vs.data(), (size_t)kDataSymbols, &out[at]);
++    }
+ }
+@@ -171,3 +193,3 @@
+         const uint64_t idx = cwIndex_++;
+-        if (failRun_ >= kThrottleAfter && idx % kProbeEvery != 0) {
++        if (!std::getenv("DTMB_LAB_ALL") && failRun_ >= kThrottleAfter && idx % kProbeEvery != 0) {
+             // nothing has decoded for a while: this word is not tried
+@@ -212,3 +234,4 @@
+     const double t0 = nowSec();
+-    const LdpcCode::Result lr = dec.decode(j.llr.data(), info.data(), maxIter);
++    const bool corrected = std::getenv("DTMB_LAB_BOX") != nullptr;
++    const LdpcCode::Result lr = dec.decode(j.llr.data(), info.data(), maxIter, corrected ? 0.8f : 0.6f, corrected);
+     r.iterations = lr.iterations;
