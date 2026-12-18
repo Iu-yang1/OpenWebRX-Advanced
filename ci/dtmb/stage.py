@@ -25,7 +25,7 @@ for name in ("openwebrx", "openwebrx-dtmb"):
         subprocess.check_output(["dpkg-deb", "-f", source, field], text=True).strip()
         for field in ("Package", "Version", "Architecture")
     ]
-    assert package == name and arch in ("all", "amd64") and version == {"openwebrx": "1.2.133+advanced.v1.2.1.live2", "openwebrx-dtmb": "1.2.1-3"}[name]
+    assert package == name and arch in ("all", "amd64") and version == {"openwebrx": "1.2.133+advanced.v1.2.1.live3", "openwebrx-dtmb": "1.2.1-3"}[name]
     target = station / "packages" / source.name
     shutil.copyfile(source, target)
     packages[name] = dict(file=str(target.relative_to(station)), version=version,

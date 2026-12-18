@@ -748,7 +748,7 @@ globalThis.DtmbPlayer = {
                 await opened;
                 buffer = media.addSourceBuffer(mime.includes('codecs') ? mime : 'video/mp4; codecs="avc1.640028,mp4a.40.2"');
                 // A shared encoder can already be minutes into its timeline.
-                buffer.mode = "sequence";
+                buffer.mode = "segments";
                 if (!this.started) video.muted = true;
                 this.started = true;
                 video.play().catch(error => {
@@ -771,6 +771,8 @@ globalThis.DtmbPlayer = {
                     if (buffer.buffered.length && video.currentTime - buffer.buffered.start(0) > 40)
                         await update(() => buffer.remove(0, video.currentTime - 15));
                     await update(() => buffer.appendBuffer(value));
+                    if (video.currentTime === 0 && video.buffered.length && video.buffered.start(0) > 0)
+                        video.currentTime = video.buffered.start(0);
                     // Resume at the next buffered range when a reception gap interrupts playback.
                     if (!video.paused && video.readyState < 3 && !video.seeking) {
                         for (let i = 1; i < buffer.buffered.length; i++) {

@@ -1,3 +1,9 @@
+openwebrx (1.2.133+advanced.v1.2.1.live3) bookworm; urgency=medium
+
+  * Preserve broadcast audio/video timestamps and correct audio clock drift.
+
+ -- OpenWebRX-Advanced contributors <Iu-yang1@users.noreply.github.com>  Fri, 18 Dec 2026 03:35:00 +0000
+
 openwebrx (1.2.133+advanced.v1.2.1.live2) bookworm; urgency=medium
 
   * Buffer live TS by packet count and recover interrupted DTMB playback.

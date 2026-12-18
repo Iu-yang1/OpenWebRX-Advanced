@@ -39,3 +39,18 @@ for kind, mapping, expected in [("av", ["-map", "0:v", "-map", "0:a"], {"h264", 
             assert "Scrambled" in str(error)
         else:
             raise AssertionError("Scrambled tracks selected")
+
+# Keep intentional PES offsets in either direction through fragmented MP4.
+for delay in (0.44, -0.36):
+    ts = subprocess.check_output(["ffmpeg", "-v", "error", "-i", "fixture.ts", "-itsoffset",
+                                  str(delay), "-i", "fixture.ts", "-map", "0:v", "-map", "1:a",
+                                  "-c", "copy", "-f", "mpegts", "pipe:1"])
+    v, a, _ = select_tracks(probe_programs(ts), 0, 0)
+    media = subprocess.check_output(track_command(v, a, "libx264"), input=ts, timeout=15)
+    def offset(data):
+        import json
+        streams = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries",
+            "stream=start_time", "-of", "json", "pipe:0"], input=data))["streams"]
+        return float(streams[1]["start_time"]) - float(streams[0]["start_time"])
+    print("A/V offset", offset(ts), offset(media))
+    assert abs(offset(ts) - offset(media)) < 0.05

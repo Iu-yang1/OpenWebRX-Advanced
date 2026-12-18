@@ -63,8 +63,8 @@ def track_command(video, sound, encoder):
     if video:
         args.extend(["-map", f"0:i:{video['pid']}", *options, "-g", "25"])
     if sound:
-        args.extend(["-map", f"0:i:{sound['pid']}", "-c:a", "aac", "-ac", "2"])
-    return args + ["-f", "mp4", "-movflags", "frag_keyframe+empty_moov+default_base_moof",
+        args.extend(["-map", f"0:i:{sound['pid']}", "-af", "aresample=async=1000:min_hard_comp=0.100", "-c:a", "aac", "-ac", "2"])
+    return args + ["-f", "mp4", "-movflags", "frag_keyframe+delay_moov+default_base_moof",
                    "-frag_duration", "1000000" if not video else "0", "pipe:1"]
 
 
