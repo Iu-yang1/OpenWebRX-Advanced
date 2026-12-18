@@ -28,6 +28,8 @@ if [[ ${2:-} == test ]]; then
     (cd "$obj" && g++ "${flags[@]}" -c "$src"/core/src/dtmb/dtmb_{gen,tx}.cpp)
     link "$src/tests/dtmb/test_dtmb_rx.cpp" -o synthetic
     ./synthetic
+    link "$here/llr_test.cpp" -o llr_test
+    ./llr_test
     link "$here/replay.cpp" -o replay
     ffmpeg -v error -f lavfi -i testsrc2=size=320x240:rate=25 -f lavfi -i sine=frequency=1000 \
         -t 4 -c:v mpeg2video -c:a mp2 -metadata service_name=Demo -f mpegts fixture.ts
@@ -45,6 +47,20 @@ if [[ ${2:-} == test ]]; then
             done
         done
     done
+    # Diagnostic sweep: record actual FEC counts and elapsed time, including failed locks.
+    echo 'profile,il,cn,compute,elapsed,good,bad,ts_bytes' > performance.csv
+    for profile in "538 2 1 1" "546 2 2 2" "650 1 1 2" "658 0 1 0"; do
+        read -r freq pn map rate <<< "$profile"
+        for snr in 6 9 12 15 18 21 24 27; do
+            tag="sweep-$freq-$snr"
+            ./replay 8 "$snr" explicit "$pn" "$map" "$rate" 1 445 -0.7 -15 86 > sweep.iq
+            start=$(date +%s%N)
+            ./openwebrx-dtmb 10000000 8 4 0 0 < sweep.iq > "$tag.ts" 2> "$tag.log"
+            elapsed=$(( ($(date +%s%N)-start)/1000000 ))
+            python3 "$here/performance.py" "$freq" "$snr" "$elapsed" "$tag" >> performance.csv
+        done
+    done
+    rm -f sweep.iq
     ffprobe -v error -show_entries program=program_id -of csv recovered.ts | grep '^program,1'
     ffmpeg -v error -i recovered.ts -map 0:p:1:v:0 -map 0:p:1:a:0 -t 1 \
         -c:v libx264 -pix_fmt yuv420p -c:a aac -movflags frag_keyframe+empty_moov+default_base_moof recovered.mp4

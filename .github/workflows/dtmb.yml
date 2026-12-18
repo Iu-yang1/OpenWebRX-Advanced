@@ -3,6 +3,9 @@ on:
   push:
     branches: [master, test/dtmb-ui, fix/dtmb-avs, fix/dtmb-performance]
     paths: [".github/workflows/dtmb.yml", "ci/dtmb/**", "debian/changelog", "owrx/controllers/dtmb.py", "owrx/dtmb*.py", "htdocs/lib/Observation.js", "integration/dtmb*"]
+  pull_request:
+    branches: [master]
+    paths: ['ci/dtmb/**', 'owrx/dtmb*.py', 'integration/dtmb*', '.github/workflows/dtmb.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -33,6 +36,15 @@ jobs:
           bash ci/dtmb/multiplex.sh
           PYTHONPATH=. python3 integration/dtmb_multiplex.py
           ffprobe -v error -show_entries stream=codec_name -of csv shared.mp4 | grep -Fx stream,h264
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dtmb-performance-${{ strategy.job-index }}
+          path: |
+            performance.csv
+            sweep-*.log
+            5*.log
+            6*.log
       - run: |
           dpkg -i openwebrx-dtmb.deb
           openwebrx-dtmb 10000000 8 4 </dev/null
@@ -120,7 +132,7 @@ jobs:
           name: openwebrx-v2.2.1-update-resolute-amd64
           path: dist/
   test-images:
-    if: github.ref_name != 'test/dtmb-ui' && github.ref_name != 'fix/dtmb-performance'
+    if: github.ref_name != 'test/dtmb-ui' && github.ref_name != 'fix/dtmb-performance' && github.event_name != 'pull_request'
     needs: [receiver, playback]
     runs-on: ubuntu-24.04
     steps:
