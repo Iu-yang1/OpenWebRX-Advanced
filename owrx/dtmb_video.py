@@ -204,7 +204,7 @@ programs = {}
 @contextmanager
 def watch(key, program, audio, subscription):
     identity = key, program, audio
-    client = Queue(8)
+    client = Queue(16)
     with guard:
         stream = programs.get(identity)
         if stream is None or stream.stop.is_set():

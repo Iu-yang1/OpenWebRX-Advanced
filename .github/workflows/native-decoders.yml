@@ -201,7 +201,7 @@ jobs:
           if [ "${{ matrix.baseline }}" = test7.4 ]; then
             bash ci/station-acceptance/held-js8py.sh new
           fi
-          test "$(dpkg-query -W -f='${Version}' openwebrx)" = '1.2.133+advanced.v1.2.1+live1'
+          test "$(dpkg-query -W -f='${Version}' openwebrx)" = '1.2.133+advanced.v1.2.1+live2'
           test "$(dpkg-query -W -f='${Version}' libcsdr0)" = '0.18.45+advanced.resolute3'
           test "$(dpkg-query -W -f='${Version}' python3-csdr)" = '0.18.45+advanced.resolute4'
           test "$(dpkg-query -W -f='${Version}' satdump)" = '1.2.2+gb79af48-2+owrx4'

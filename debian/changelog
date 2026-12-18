@@ -1,4 +1,4 @@
-openwebrx (1.2.133+advanced.v1.2.1+live1) bookworm; urgency=medium
+openwebrx (1.2.133+advanced.v1.2.1+live2) bookworm; urgency=medium
 
   * Buffer live TS by packet count and recover interrupted DTMB playback.
 

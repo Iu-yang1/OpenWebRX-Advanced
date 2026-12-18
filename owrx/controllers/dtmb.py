@@ -137,7 +137,7 @@ class TelevisionController(ObservationController):
         frequency = int(query.get("frequency", ["0"])[0]) or center
         if abs(frequency - center) * 2 + (width or 6) * 1000000 > props["samp_rate"]:
             raise ValueError("DTMB channel outside active SDR passband")
-        threads = int(query.get("threads", [""])[0] or os.getenv("OWRX_DTMB_THREADS", "4"))
+        threads = int(query.get("threads", [""])[0] or os.getenv("OWRX_DTMB_THREADS", "0"))
         compute = int(query.get("compute", ["2"])[0])
         if not 0 <= threads <= 16 or compute not in (0, 1, 2):
             raise ValueError("Invalid LDPC settings")

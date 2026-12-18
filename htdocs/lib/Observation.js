@@ -362,8 +362,7 @@ globalThis.DtmbPlayer = {
         const m = info.metrics || [];
         this.light("IQ", !!lock);
         this.light("PN", state >= 1);
-        this.light("FEC", state === 2 && m[2] > 0, state === 1 && m[3] > this.lastBad);
-        this.lastBad = m[3] || 0;
+        this.light("FEC", state === 2 && m[2] > 0, state === 1 && m[3] > 0 && !m[14]);
         this.light("TS", state === 2 && !!m[14]);
         Observation.get("tv-quality").textContent = state > 0 && m.length ?
             "C/N " + m[0].toFixed(1) + " · MER " + m[1].toFixed(1) + " dB" : "";
@@ -490,6 +489,13 @@ globalThis.DtmbPlayer = {
             label.textContent += " · skipped " + skipped + " · TS " + packets +
                 (sync ? " synced" : " searching") + (gpu ? " · GPU available" : " · CPU only");
         }
+        if (metrics.length >= 20 && mapping >= 0) {
+            const [score, echo, loss, iterations] = metrics.slice(16);
+            label.textContent += " · SI " + score.toFixed(2) + " · echo " + echo.toFixed(1) +
+                " µs · frame loss " + loss.toFixed(1) + "% · LDPC " + iterations.toFixed(1) + " iter";
+        }
+        const last = this.history[this.history.length - 1];
+        if (last && (good < last[2] || bad < last[3])) this.history = [];
         this.history.push([cn, mer, good, bad]);
         if (this.history.length > 120) this.history.shift();
         const ctx = canvas.getContext("2d");
@@ -643,7 +649,6 @@ globalThis.DtmbPlayer = {
     },
     stop() {
         clearTimeout(this.retry);
-        this.lastBad = 0;
         this.videoReady = false;
         for (const name of ["IQ", "PN", "FEC", "TS", "Video", "Audio"]) this.light(name, false);
         Observation.get("tv-quality").textContent = "";
@@ -766,6 +771,16 @@ globalThis.DtmbPlayer = {
                     if (buffer.buffered.length && video.currentTime - buffer.buffered.start(0) > 40)
                         await update(() => buffer.remove(0, video.currentTime - 15));
                     await update(() => buffer.appendBuffer(value));
+                    // Resume at the next buffered range when a reception gap interrupts playback.
+                    if (!video.paused && video.readyState < 3 && !video.seeking) {
+                        for (let i = 1; i < buffer.buffered.length; i++) {
+                            if (video.currentTime >= buffer.buffered.end(i - 1) - 0.05 &&
+                                video.currentTime < buffer.buffered.start(i)) {
+                                video.currentTime = buffer.buffered.start(i);
+                                break;
+                            }
+                        }
+                    }
                 }
             }
         } catch (error) {

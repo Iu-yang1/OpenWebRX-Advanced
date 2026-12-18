@@ -34,7 +34,7 @@ def section(raw):
     return b"\0" + raw + crc.to_bytes(4, "big")
 
 
-def broadcast():
+def broadcast(frames=100):
     counters = {}
     result = bytearray()
 
@@ -56,11 +56,11 @@ def broadcast():
         emit(pid, b"\0\0\1" + bytes([stream]) + (len(body)+8).to_bytes(2, "big") + b"\x80\x80\5" + stamp + body)
 
     audio = 0
-    for frame in range(100):
+    for frame in range(frames):
         if frame % 5 == 0:
             emit(0, section(bytes.fromhex("00b00d0001c1000000c9f000")))
             emit(4096, section(bytes.fromhex("02b01d00c9c10000e200f00042e200f00006e28af006050444524131")))
-        pes(512, 224, frame * 3600, gray(frame))
+        pes(512, 224, frame * 3600, gray(frame % 256))
         while audio < (frame + 1) * 3600:
             # DRA type 0, 16 words, 8 blocks, 48 kHz, stereo, zero spectral bands.
             pes(650, 189, audio, bytes.fromhex("7fff021c10") + bytes(59))
@@ -82,3 +82,40 @@ if __name__ == "__main__":
                                          "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", "broadcast.mp4"])
         print(kind, count)
         assert int(count) >= 80
+
+    # Stream three groups across a pause, using the same producer as a live viewer.
+    from contextlib import contextmanager
+    from queue import Queue
+    from threading import Event
+    from time import sleep
+    from types import SimpleNamespace
+    from owrx.dtmb_video import watch
+
+    source = Queue()
+
+    @contextmanager
+    def subscription():
+        yield SimpleNamespace(stop=Event(), clients={source}), source
+
+    live = broadcast(300)
+    with watch(("live", 8, 538000000), 201, 0, subscription()) as (stream, client):
+        # Pad probe input with TS null packets as on a constant-rate multiplex.
+        cut = len(live) // (3 * 188) * 188
+        source.put(live[:cut] + bytes.fromhex("471fff10" + "ff" * 184) * 8500)
+        first = client.get(timeout=15)
+        assert first and stream.media == "av", stream.error
+        fragments = [stream.init, first]
+        sleep(1.6)
+        for offset in range(cut, len(live), 188 * 100):
+            source.put(live[offset:offset + 188 * 100])
+        source.put(b"")
+        while not stream.stop.is_set() or not client.empty():
+            part = client.get(timeout=15)
+            if not part:
+                break
+            fragments.append(part)
+    Path("live.mp4").write_bytes(b"".join(fragments))
+    decoded = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v", "-count_frames",
+                                       "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", "live.mp4"])
+    print("Live AVS+ frames after interruption", decoded)
+    assert int(decoded) >= 290

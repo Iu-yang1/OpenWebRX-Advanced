@@ -17,7 +17,11 @@ done
     ./replay 8 9 < multi.ts
     ./replay 8 9 < multi.ts
     ./replay 8 16 < multi.ts
-} | ./openwebrx-dtmb 10000000 8 4 0 0 > recovery.ts 2> recovery.log
+} | ./openwebrx-dtmb 10000000 8 0 0 0 > recovery.ts 2> recovery.log
 grep 'Reacquiring DTMB' recovery.log
 grep '^Lock 2' recovery.log | tail -1
 ffprobe -v quiet -show_entries program=program_id -of csv recovery.ts | grep '^program,101'
+# 538 MHz profile, 4QAM 3/5 IL2. Exercise the same receiver and auto worker setting.
+./replay 8 13 qam4 < broadcast.ts | ./openwebrx-dtmb 10000000 8 0 0 0 > recovered-broadcast.ts 2> broadcast.log
+grep '^Lock 2' broadcast.log | tail -1
+ffprobe -v quiet -show_entries program=program_id -of csv recovered-broadcast.ts | grep '^program,201'
