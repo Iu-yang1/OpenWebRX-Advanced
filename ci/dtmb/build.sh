@@ -7,7 +7,8 @@ obj=$(mktemp -d)
 trap 'rm -rf "$obj"' EXIT
 flags=(-std=c++20 -O3 -ffunction-sections -fdata-sections -pthread -I"$src/core/include")
 patch --batch --fuzz=0 -o "$obj/dtmb_rx.cpp" "$src/core/src/dtmb/dtmb_rx.cpp" < "$here/centre.patch"
-sources=("$src"/core/src/dtmb/dtmb_{chain,defs,demod,fft,front,ldpc,ldpc_tables,map,sync}.cpp "$obj/dtmb_rx.cpp"
+python3 "$here/experimental_demod.py" "$src/core/src/dtmb/dtmb_demod.cpp" "$obj/dtmb_demod.cpp"
+sources=("$src"/core/src/dtmb/dtmb_{chain,defs,fft,front,ldpc,ldpc_tables,map,sync}.cpp "$obj/dtmb_demod.cpp" "$obj/dtmb_rx.cpp"
          "$src/core/src/dsp/dsp_compat.cpp")
 libs=()
 if [[ ${DTMB_VULKAN:-0} == 1 ]]; then
@@ -48,7 +49,7 @@ if [[ ${2:-} == test ]]; then
         done
     done
     # Diagnostic sweep: record actual FEC counts and elapsed time, including failed locks.
-    echo 'profile,il,cn,requested_backend,actual_backend,elapsed_ms,good,bad,dropped,skipped,packets,frame_loss_pct,codeword_error_rate,ts_bytes' > performance.csv
+    echo 'algorithm,profile,il,cn,requested_backend,actual_backend,elapsed_ms,good,bad,dropped,skipped,packets,frame_loss_pct,codeword_error_rate,ts_bytes' > performance.csv
     for profile in "538 2 1 1" "546 2 2 2" "650 1 1 2" "658 0 1 0"; do
         read -r freq pn map rate <<< "$profile"
         for snr in 6 9 12 15 18 21 24 27; do
@@ -57,11 +58,18 @@ if [[ ${2:-} == test ]]; then
             modes=(0)
             if [[ ${DTMB_VULKAN:-0} == 1 ]]; then modes+=(2); fi
             for mode in "${modes[@]}"; do
-                out="$tag-$mode"
+                for algorithm in baseline experimental; do
+                out="$tag-$mode-$algorithm"
                 start=$(date +%s%N)
-                ./openwebrx-dtmb 10000000 8 4 0 "$mode" < sweep.iq > "$out.ts" 2> "$out.log"
+                if [[ $algorithm == experimental ]]; then
+                    DTMB_EXPERIMENTAL=1 ./openwebrx-dtmb 10000000 8 4 0 "$mode" < sweep.iq > "$out.ts" 2> "$out.log"
+                else
+                    env -u DTMB_EXPERIMENTAL ./openwebrx-dtmb 10000000 8 4 0 "$mode" < sweep.iq > "$out.ts" 2> "$out.log"
+                fi
                 elapsed=$(( ($(date +%s%N)-start)/1000000 ))
+                printf "%s," "$algorithm" >> performance.csv
                 python3 "$here/performance.py" "$freq" "$snr" "$elapsed" "$out" "$mode" >> performance.csv
+                done
             done
         done
     done
