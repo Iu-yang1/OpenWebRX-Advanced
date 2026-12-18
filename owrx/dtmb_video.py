@@ -65,7 +65,7 @@ def track_command(video, sound, encoder):
     if sound:
         args.extend(["-map", f"0:i:{sound['pid']}", "-af", "aresample=async=1000:min_hard_comp=0.100", "-c:a", "aac", "-ac", "2"])
     return args + ["-f", "mp4", "-movflags", "frag_keyframe+delay_moov+default_base_moof",
-                   "-frag_duration", "1000000" if not video else "0", "pipe:1"]
+                   "-frag_duration", "1000000", "pipe:1"]
 
 
 def fragments(stream):
@@ -164,7 +164,7 @@ class ProgramStream:
                     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
                         writer = Thread(target=self.feed, args=(proc.stdin, mux, source, sample), daemon=True)
                         writer.start()
-                        timer = Timer(7, proc.kill)
+                        timer = Timer(20, proc.kill)
                         timer.start()
                         try:
                             for fragment in fragments(proc.stdout):

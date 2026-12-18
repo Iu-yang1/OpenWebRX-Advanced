@@ -33,6 +33,18 @@ if [[ ${2:-} == test ]]; then
         -t 4 -c:v mpeg2video -c:a mp2 -metadata service_name=Demo -f mpegts fixture.ts
     ./replay < fixture.ts | ./openwebrx-dtmb 10000000 8 4 > recovered.ts 2> telemetry.log
     grep '^Lock 2' telemetry.log
+    # Station profiles, both interleavers; clean and impaired channels.
+    for profile in "538 2 1 1" "546 2 2 2" "650 1 1 2" "658 0 1 0"; do
+        read -r freq pn map rate <<< "$profile"
+        for il in 0 1; do
+            for snr in 160 30; do
+                tag="$freq-$il-$snr"
+                ./replay 8 "$snr" explicit "$pn" "$map" "$rate" "$il" 445 -0.7 -15 86 < fixture.ts |
+                    ./openwebrx-dtmb 10000000 8 4 > "$tag.ts" 2> "$tag.log"
+                python3 "$here/check_ts.py" fixture.ts "$tag.ts"
+            done
+        done
+    done
     ffprobe -v error -show_entries program=program_id -of csv recovered.ts | grep '^program,1'
     ffmpeg -v error -i recovered.ts -map 0:p:1:v:0 -map 0:p:1:a:0 -t 1 \
         -c:v libx264 -pix_fmt yuv420p -c:a aac -movflags frag_keyframe+empty_moov+default_base_moof recovered.mp4

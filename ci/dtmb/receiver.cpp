@@ -54,7 +54,7 @@ int main(int argc, char** argv) {
     });
     std::vector<dect2::cf32> block(32768);
     dect2::DtmbTelemetry t;
-    uint64_t seq = 0, stalled = 0, previousPackets = 0, previousBad = 0;
+    uint64_t seq = 0, stalled = 0, previousPackets = 0;
     unsigned attempts = 0;
     while (auto n = std::fread(block.data(), sizeof(block[0]), block.size(), stdin)) {
         if (offset != 0) {
@@ -70,18 +70,17 @@ int main(int argc, char** argv) {
             seq = t.seq;
             // Reacquire a stale PN/SI solution only after sustained failures.
             // Throttled probes are not counted as failed codewords.
-            if (t.tsLock || t.packets != previousPackets || !t.siOk ||
-                t.blocksBad <= previousBad) {
+            if (t.packets > previousPackets) {
                 stalled = 0;
                 if (t.tsLock) attempts = 0;
             } else if (stalled >= rate * (3u << std::min(attempts, 2u))) {
                 rx.reset();
                 stalled = 0;
                 ++attempts;
-                std::fprintf(stderr, "Reacquiring DTMB after sustained FEC failure (%u)\n", attempts);
+                std::fprintf(stderr, "Reacquiring DTMB after sustained absence of TS progress (%u)\n", attempts);
             }
             previousPackets = t.packets;
-            previousBad = t.blocksBad;
+
             report(t);
             std::fprintf(stderr, "Lock %d | %s | %.1f dBFS | %.2f Mbps | C/N %.1f dB | MER %.1f dB | CFO %.0f Hz | clock %.1f ppm | FEC %llu good %llu bad\n",
                 t.state, t.onGpu ? "GPU" : "CPU", t.levelDbfs, t.netMbps, t.snrPnDb, t.merDb, t.cfoHz, t.clockPpm,

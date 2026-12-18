@@ -1,7 +1,7 @@
 name: DTMB receiver
 on:
   push:
-    branches: [master, test/dtmb-ui, fix/dtmb-avs]
+    branches: [master, test/dtmb-ui, fix/dtmb-avs, fix/dtmb-performance]
     paths: [".github/workflows/dtmb.yml", "ci/dtmb/**", "debian/changelog", "owrx/controllers/dtmb.py", "owrx/dtmb*.py", "htdocs/lib/Observation.js", "integration/dtmb*"]
   workflow_dispatch:
 permissions:
@@ -120,7 +120,7 @@ jobs:
           name: openwebrx-v2.2.1-update-resolute-amd64
           path: dist/
   test-images:
-    if: github.ref_name != 'test/dtmb-ui'
+    if: github.ref_name != 'test/dtmb-ui' && github.ref_name != 'fix/dtmb-performance'
     needs: [receiver, playback]
     runs-on: ubuntu-24.04
     steps:
