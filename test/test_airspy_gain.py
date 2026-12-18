@@ -1,6 +1,6 @@
 import unittest
 
-from owrx.hardware_gain import airspy_gain_status, encode_airspy_runtime_gain
+from owrx.hardware_gain import airspy_gain_status, encode_airspy_runtime_gain, airspy_preset
 
 
 class AirspyGainTest(unittest.TestCase):
@@ -36,3 +36,14 @@ class AirspyGainTest(unittest.TestCase):
             encode_airspy_runtime_gain(hf, {"LNA": 6, "RF": -17})
         with self.assertRaises(ValueError):
             encode_airspy_runtime_gain({**hf, "gains": {}}, "auto")
+
+    def test_official_presets(self):
+        self.assertEqual(airspy_preset("linearity", 0), {"LNA":0,"MIX":0,"VGA":4})
+        self.assertEqual(airspy_preset("linearity", 21), {"LNA":14,"MIX":12,"VGA":13})
+        self.assertEqual(airspy_preset("sensitivity", 21), {"LNA":14,"MIX":12,"VGA":13})
+        for mode in ("linearity", "sensitivity"):
+            for level in range(22):
+                self.assertTrue(all(0 <= v <= 15 for v in airspy_preset(mode, level).values()))
+        for level in (-1,22,True,1.5):
+            with self.assertRaises(ValueError):
+                airspy_preset("linearity", level)

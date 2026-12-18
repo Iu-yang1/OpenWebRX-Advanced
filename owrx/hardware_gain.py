@@ -44,6 +44,8 @@ def encode_airspy_runtime_gain(state, value):
         if state.get("agc_supported") is not True:
             raise ValueError("Driver does not advertise adjustable AGC")
         return "auto"
+    if family == "airspy" and isinstance(value, dict) and set(value) == {"mode", "level"}:
+        value = airspy_preset(value["mode"], value["level"])
     expected = ("LNA", "MIX", "VGA") if family == "airspy" else ("LNA", "RF")
     if not isinstance(value, dict) or set(value) != set(expected) or not all(k in stages for k in expected):
         raise ValueError("Supply the complete driver-advertised Airspy gain state")
@@ -64,3 +66,22 @@ def encode_airspy_runtime_gain(state, value):
             raise ValueError("Gain outside driver step: " + name)
         encoded.append(f"{name}={number:g}")
     return ",".join(encoded)
+
+# libairspy airspy.c: official 22-step tables, highest gain first.
+# https://github.com/airspy/airspyone_host/blob/master/libairspy/src/airspy.c
+_AIRSPY_TABLES = {
+    "linearity": (
+        (14,14,14,13,12,10,9,9,8,9,8,6,5,3,1,0,0,0,0,0,0,0),
+        (12,12,11,9,8,7,6,6,5,0,0,1,0,0,2,2,1,1,1,1,0,0),
+        (13,12,11,11,11,11,11,10,10,10,10,10,10,10,10,10,9,8,7,6,5,4)),
+    "sensitivity": (
+        (14,14,14,14,14,14,14,14,14,13,12,12,9,9,8,7,6,5,3,2,1,0),
+        (12,12,12,12,11,10,10,9,9,8,7,4,4,4,3,2,2,1,0,0,0,0),
+        (13,12,11,10,9,8,7,6,5,5,5,5,5,4,4,4,4,4,4,4,4,4)),
+}
+
+
+def airspy_preset(mode, level):
+    if mode not in _AIRSPY_TABLES or type(level) is not int or not 0 <= level <= 21:
+        raise ValueError("Invalid Airspy preset or level")
+    return dict(zip(("LNA", "MIX", "VGA"), (row[21-level] for row in _AIRSPY_TABLES[mode])))

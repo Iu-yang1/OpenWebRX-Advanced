@@ -114,3 +114,12 @@ docker exec -u openwebrx owrx SoapySDRUtil --find="driver=airspy"
 Keep /dev/bus/usb mapped and the c 189:* rmw device rule. A successful root
 enumeration but failed openwebrx enumeration indicates host node permissions,
 not a missing driver. Host udev rules survive image replacement.
+
+## Airspy gain migration
+The receiver stores explicit runtime gain selections per configured SDR ID in
+the station data volume. Linearity and Sensitivity use the official libairspy
+0–21 lookup tables; Free uses individual stage indices. Hardware Auto uses
+native LNA/MIX AGC and initializes a zero VGA to index 10 (a fixed starting
+point, not a measured optimum). Cached stage values are not real-time AGC
+register readings. Independent LNA/MIX AGC requires driver support and is not
+provided by the stock SoapyAirspy gain-mode API.

@@ -118,6 +118,12 @@ def port(source):
     }
     if (key == "antenna") {
         antenna = value;""")
+    # Airspy hardware AGC controls LNA/MIX only; initialize an unset VGA.
+    replace(cpp, "            dev->setGainMode(SOAPY_SDR_RX, channel, true);", """            if (dev->getDriverKey() == "Airspy" || dev->getDriverKey() == "airspy") {
+                if (dev->getGain(SOAPY_SDR_RX, channel, "VGA") == 0)
+                    dev->setGain(SOAPY_SDR_RX, channel, "VGA", 10);
+            }
+            dev->setGainMode(SOAPY_SDR_RX, channel, true);""")
     # Private executable, not a replacement for libowrx-connector or soapy_connector.
     (source / "CMakeLists.txt").write_text("""cmake_minimum_required(VERSION 3.15)
 project(owrx_advanced_soapy LANGUAGES CXX)
