@@ -564,15 +564,20 @@ UI.toggleWheelSwap = function(on) {
     }
 };
 
-// Set user interface opacity in 10..100% range.
+UI.applyPanelOpacity = function(x) {
+    document.documentElement.style.setProperty('--panel-background-opacity', x + '%');
+    $('.openwebrx-panel, .openwebrx-plugin-window').css('opacity', '');
+};
+
+// Set user interface background opacity in 10..100% range.
 UI.setOpacity = function(x) {
     // Limit opacity to 10..100% range
     x = x<10? 10 : x>100? 100 : x;
 
+    this.applyPanelOpacity(x);
     if (this.opacity != x) {
         this.opacity = x;
         LS.save('ui_opacity', x);
-        $('.openwebrx-panel, .openwebrx-plugin-window').css('opacity', x / 100);
         $('#openwebrx-opacity-slider')
             .attr('title', 'Opacity (' + Math.round(x) + '%)')
             .val(x);
@@ -592,7 +597,7 @@ UI.toggleOpacity = function(on) {
             this.bumpOpacity();
         } else {
             $bumpButton.removeClass('bumped');
-            $('.openwebrx-panel').css('opacity', this.opacity / 100);
+            this.applyPanelOpacity(this.opacity);
         }
     }
 };
@@ -601,10 +606,10 @@ UI.toggleOpacity = function(on) {
 UI.bumpOpacity = function() {
     if (this.opacityBump && this.opBumped === null && this.opacity < 100) {
         // Bump opacity to 100%
-        $('.openwebrx-panel, .openwebrx-plugin-window').css('opacity', 1);
+        this.applyPanelOpacity(100);
         // Return back to transparency after a while
         this.opBumped = setTimeout(function(that) {
-            $('.openwebrx-panel, .openwebrx-plugin-window').css('opacity', that.opacity / 100);
+            that.applyPanelOpacity(that.opacity);
             that.opBumped = null;
         }, 3000, this);
     }
