@@ -564,15 +564,20 @@ UI.toggleWheelSwap = function(on) {
     }
 };
 
-// Set user interface opacity in 10..100% range.
+UI.applyPanelOpacity = function(x) {
+    document.documentElement.style.setProperty('--panel-background-opacity', x + '%');
+    $('.openwebrx-panel, .openwebrx-plugin-window').css('opacity', '');
+};
+
+// Set user interface background opacity in 10..100% range.
 UI.setOpacity = function(x) {
     // Limit opacity to 10..100% range
     x = x<10? 10 : x>100? 100 : x;
 
+    this.applyPanelOpacity(x);
     if (this.opacity != x) {
         this.opacity = x;
         LS.save('ui_opacity', x);
-        $('.openwebrx-panel, .openwebrx-plugin-window').css('opacity', x / 100);
         $('#openwebrx-opacity-slider')
             .attr('title', 'Opacity (' + Math.round(x) + '%)')
             .val(x);
@@ -592,7 +597,7 @@ UI.toggleOpacity = function(on) {
             this.bumpOpacity();
         } else {
             $bumpButton.removeClass('bumped');
-            $('.openwebrx-panel').css('opacity', this.opacity / 100);
+            this.applyPanelOpacity(this.opacity);
         }
     }
 };
@@ -601,10 +606,10 @@ UI.toggleOpacity = function(on) {
 UI.bumpOpacity = function() {
     if (this.opacityBump && this.opBumped === null && this.opacity < 100) {
         // Bump opacity to 100%
-        $('.openwebrx-panel, .openwebrx-plugin-window').css('opacity', 1);
+        this.applyPanelOpacity(100);
         // Return back to transparency after a while
         this.opBumped = setTimeout(function(that) {
-            $('.openwebrx-panel, .openwebrx-plugin-window').css('opacity', that.opacity / 100);
+            that.applyPanelOpacity(that.opacity);
             that.opBumped = null;
         }, 3000, this);
     }
@@ -1219,12 +1224,21 @@ UI.updateAirspyGainControls = function(state) {
             const auto=document.createElement("button");auto.type="button";auto.textContent="Hardware AGC";
             auto.onclick=()=>this.setHardwareGain("rf_gain","auto");row.append(auto);
         }
+        if (state.gain_family === "airspy") {
+            const presetRow=document.createElement("div");presetRow.className="advanced-gain-row";
+            const mode=document.createElement("select");
+            for (const name of ["linearity","sensitivity"]) mode.add(new Option(name,name));
+            const level=document.createElement("input");level.type="number";level.min=0;level.max=21;level.step=1;level.value=15;
+            const apply=document.createElement("button");apply.type="button";apply.textContent="Apply preset";
+            apply.onclick=()=>this.setHardwareGain("rf_gain",{mode:mode.value,level:Number(level.value)});
+            presetRow.append(mode,level,apply);container.append(presetRow);
+        }
         const read=document.createElement("button");read.type="button";read.textContent="Read current";
         read.onclick=()=>{for(const [name,input] of Object.entries(inputs)) input.value=this.airspyGainReadback[name].value;};
         row.append(read);container.append(row);
     }
     this.airspyGainReadback=Object.fromEntries(stages);
-    for (const element of container.querySelectorAll("input,button")) element.disabled=!this.hardwareGainAllowed || !this.hardwareGainSupported;
+    for (const element of container.querySelectorAll("input,button,select")) element.disabled=!this.hardwareGainAllowed || !this.hardwareGainSupported;
 };
 
 UI.updateHardwareReadback = function(state) {
@@ -1247,6 +1261,8 @@ UI.updateHardwareReadback = function(state) {
     if (state.gain_family === "airspy" || state.gain_family === "airspyhf") {
         for (const [name,gain] of Object.entries(gains)) parts.push(name+" "+gain.value+(state.gain_family==="airspy"?" index":" nominal dB"));
         parts.push("Cached control state; not sample-aligned");
+        if (state.gain_family==="airspy" && state.agc) parts.push("LNA/MIX AGC; VGA fixed");
+        if (state.requested_gain != null) parts.push("Saved request: "+JSON.stringify(state.requested_gain));
         if (state.gain_family==="airspyhf") parts.push("Internal digital AGC not observable");
     }
     if (Number.isFinite(state.driver_current_gain_db)) parts.push("API CURRENT " + state.driver_current_gain_db.toFixed(2) + " dB");

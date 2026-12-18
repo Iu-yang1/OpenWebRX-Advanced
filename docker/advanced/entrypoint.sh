@@ -1,5 +1,22 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Repair only the station data tree, never USB nodes or host configuration.
+# Re-run on every start so old bind mounts and changed image UIDs work.
+if [[ $(id -u) == 0 ]]; then
+    if [[ ${1:-} == openwebrx && $# == 1 ]]; then
+        data=$(python3 -c 'from owrx.config.core import CoreConfig; CoreConfig.load(); print(CoreConfig.sharedConfig.get("core", "data_directory"))')
+        if [[ "$data" == /var/lib/openwebrx ]]; then
+            find "$data" -xdev ! -type l -exec chown --no-dereference openwebrx:openwebrx {} +
+            chmod u+rwx "$data"
+            if [[ -f "$data/users.json" && ! -L "$data/users.json" ]]; then
+                chmod 600 "$data/users.json"
+            fi
+        fi
+    fi
+    # Keep Compose group_add as well as the radio groups from /etc/group.
+    groups=$( { id -G openwebrx; id -G; } | tr ' ' '\n' | awk '$1 != 0' | sort -nu | paste -sd, -)
+    exec setpriv --reuid=openwebrx --regid=openwebrx --groups="$groups" -- "$0" "$@"
+fi
 if [[ ${1:-} == openwebrx && $# == 1 && -n ${OWRX_PUBLISHED_HOST:-} ]]; then
     echo "Compose host mapping: ${OWRX_PUBLISHED_HOST}:${OWRX_PUBLISHED_PORT} -> container 8073/tcp"
     if [[ $OWRX_PUBLISHED_HOST == 127.0.0.1 ]]; then

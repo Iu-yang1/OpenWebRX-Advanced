@@ -9,7 +9,7 @@ test "$(dpkg --print-architecture)" = amd64
 printf '#!/bin/sh\nexit 101\n' >/usr/sbin/policy-rc.d
 chmod 755 /usr/sbin/policy-rc.d
 apt-get update
-apt-get install -y --no-install-recommends python3 ca-certificates curl tini
+apt-get install -y --no-install-recommends python3 ca-certificates curl tini util-linux usbutils
 # Keep the same manifest and exact package payloads as the native release.
 # The standard candidate omits packages already flagged for redistribution review.
 python3 - "$variant" <<'PY'

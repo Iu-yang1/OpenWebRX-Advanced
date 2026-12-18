@@ -2431,3 +2431,22 @@ img.openwebrx-mirror-img
 }
 #obs-tv-notice { color: #ffd27a; }
 #obs-tv-window .dtmb-lamps { flex-wrap: wrap; }
+
+/* Keep foreground controls opaque, even with legacy saved transparency. */
+.openwebrx-panel, .openwebrx-plugin-window {
+    --panel-base-color: #575757;
+    background-color: color-mix(in srgb, var(--panel-base-color) var(--panel-background-opacity, 100%), transparent);
+}
+body.has-theme .openwebrx-panel, body.has-theme .openwebrx-plugin-window {
+    --panel-base-color: var(--theme-color2, #575757);
+    background-color: color-mix(in srgb, var(--panel-base-color) var(--panel-background-opacity, 100%), transparent);
+}
+#openwebrx-panel-receiver {
+    background-color: #575757;
+    background-color: color-mix(in srgb, var(--panel-base-color) max(90%, var(--panel-background-opacity, 100%)), transparent);
+}
+body.has-theme #openwebrx-panel-receiver {
+    background-color: var(--theme-color2, #575757);
+    background-color: color-mix(in srgb, var(--panel-base-color) max(90%, var(--panel-background-opacity, 100%)), transparent);
+}
+.advanced-gain-row { flex-wrap: wrap; }

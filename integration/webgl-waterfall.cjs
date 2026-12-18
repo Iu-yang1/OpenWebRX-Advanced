@@ -141,8 +141,10 @@ const path = require('node:path');
             document.getElementById("openwebrx-airspy-gain-LNA").value=8;
             const panel=document.getElementById("openwebrx-airspy-gain-controls");
             const rspHidden=document.getElementById("openwebrx-rsp-gain-controls").hidden;
-            panel.querySelector("button").click();
-            panel.querySelectorAll("button")[1].click();
+            const click = label => Array.from(panel.querySelectorAll("button")).find(b => b.textContent === label).click();
+            click("Apply manual gain");
+            click("Hardware AGC");
+            click("Apply preset");
             const text=document.getElementById("dsp-hardware-readback").textContent;
             UI.configureHardwareGain({runtime_gain_family:"sdrplay"});
             return {sent,rspHidden,text,hidden:panel.hidden};
@@ -152,7 +154,8 @@ const path = require('node:path');
         assert.match(airspy.text,/not sample-aligned/);
         assert.deepEqual(airspy.sent.map(x=>x.params),[
             {name:"rf_gain",value:{LNA:8,MIX:5,VGA:5},key:"test-key"},
-            {name:"rf_gain",value:"auto",key:"test-key"}]);
+            {name:"rf_gain",value:"auto",key:"test-key"},
+            {name:"rf_gain",value:{mode:"linearity",level:15},key:"test-key"}]);
         console.log('Receiver gain controls visible, independent authorization, AGC restore and renderer migration passed');
 
         // Per-function preset contract with actual markup and wire messages.
