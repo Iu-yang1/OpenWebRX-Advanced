@@ -6,12 +6,35 @@ from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
+from unittest.mock import Mock
+from owrx.dtmb_video import ProgramStream
 from owrx.dtmb_guide import guide
 from owrx.dtmb_recording import TransportRecording
 from owrx.observation import ObservationManager
 
 
 class TelevisionTest(unittest.TestCase):
+    def test_stalled_encoder_is_reaped(self):
+        stream = ProgramStream(201, 0)
+        proc = Mock()
+        done = Mock()
+        done.wait.return_value = False
+        stream.last_output = -31
+        stream.monitor(proc, done)
+        proc.kill.assert_called_once_with()
+
+    def test_backpressure_is_per_viewer(self):
+        stream = ProgramStream(201, 0)
+        slow, live = queue.Queue(1), queue.Queue(1)
+        stream.clients.update((slow, live))
+        stream.distribute(b"init")
+        stream.distribute(b"first")
+        self.assertEqual(live.get_nowait(), b"first")
+        stream.distribute(b"second")
+        self.assertEqual(live.get_nowait(), b"second")
+        self.assertEqual(stream.clients, {live})
+        self.assertFalse(stream.stop.is_set())
+
     def test_server_recording(self):
         stream = queue.Queue()
         mux = SimpleNamespace(stop=threading.Event(), clients={stream})

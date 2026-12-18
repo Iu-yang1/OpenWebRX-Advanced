@@ -36,3 +36,41 @@ The synthetic AVS+ intra frames and silent stereo DRA packets in
 They do not model interlaced motion, multichannel audio or RF errors.
 For rollback reinstall both previous packages and restart openwebrx. No
 configuration migration is required.
+
+## 2.3 development receiver
+
+The normal receiver uses OnAir a63c3a8 with SI selection applied before
+binding the current frame body. The pre-fix C=1 PN595 SI 12 test skipped
+two packets on acquisition at both channel widths. The test uses numbered
+TS packets, verifies their payloads and rejects discontinuities from the first
+correct packet through flush. The matrix covers the generator's 22 SI values
+for six carrier/header/phase settings at each width. Independent standard
+conformance and real transmitter coverage remain open.
+
+Run `bash ci/dtmb/build.sh /path/to/onair test` from a clean scratch directory
+using the absolute script path. Use `./matrix 8` and `./matrix 6` for CSV output.
+For a long synthetic run use `./test_longrun 86400` (signal seconds).
+Timing a continuous RF source separately is necessary to establish real-time
+throughput. The GPU test prints SKIPPED without an available backend.
+
+The sweep sends identical samples to the native core, the SI fix, the previous
+centre patch and the experimental estimator. The profile labels describe
+synthetic settings. They contain no off-air recording of the named channel.
+The threshold report shows the lowest sampled C/N with packets and zero
+bad, dropped or skipped codewords through all higher points. One realization
+cannot establish a statistical threshold. Use multiple recordings and seeds
+before drawing a field sensitivity conclusion. Inspect actual backend and load
+when comparing results. A GPU request can execute on the CPU.
+
+The Web player requests remux for progressive 8-bit AVC up to level 4.1 and
+mono/stereo AAC-LC. Other tracks transcode independently. Unsupported browser
+MIME types and decode failures retry with transcoding. The mux remains alive
+for six seconds after its last subscriber leaves. A stalled encoder is killed
+after 30 seconds without output. No environment changes or data migrations
+are required. To roll back, reinstall the previous application and receiver
+packages together, or restore the previous image with the same volumes.
+
+Private decoder builds include davs2 and uavs3d, plus the AVS+ and DRA patch.
+Check decoders.txt in the package documentation for the compiled inventory.
+AVS2, AVS3, AVS1, HE-AAC v1/v2 and Layer I require independent playback
+samples. Do not infer broadcast compliance from the inventory.

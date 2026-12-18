@@ -356,10 +356,18 @@ globalThis.DtmbPlayer = {
         lamp.className = "drm-indicator " + (failed ? "drm-error" : on ? "drm-on" : "drm-off");
         lamp.title = name + (failed ? " · error" : on ? " · active" : " · waiting");
     },
+    setLock(label, state = "") {
+        const badge = Observation.get("tv-lock");
+        badge.textContent = label;
+        badge.dataset.state = state;
+    },
     report(info) {
         const lock = /^Lock ([012])/.exec(info.status);
         const state = lock ? Number(lock[1]) : -1;
         const m = info.metrics || [];
+        if (state === 2 && m[14]) this.setLock("TS locked", "ts");
+        else if (state >= 1) this.setLock(m[3] > 0 ? "FEC retry" : "PN sync", "sync");
+        else this.setLock("Searching");
         this.light("IQ", !!lock);
         this.light("PN", state >= 1);
         this.light("FEC", state === 2 && m[2] > 0, state === 1 && m[3] > 0 && !m[14]);
@@ -409,7 +417,7 @@ globalThis.DtmbPlayer = {
             for (let mhz = low; mhz <= high; mhz += width) {
                 const id = "dtmb-" + mhz;
                 if (!ids.has(currentprofile.sdr_id + "|" + id)) continue;
-                group.append(new Option(label + " · " + mhz + " MHz", id));
+                group.append(new Option(mhz + " MHz · " + label, id));
             }
             if (group.children.length) plan.append(group);
         }
@@ -653,6 +661,7 @@ globalThis.DtmbPlayer = {
         for (const name of ["IQ", "PN", "FEC", "TS", "Video", "Audio"]) this.light(name, false);
         Observation.get("tv-quality").textContent = "";
         Observation.get("tv-notice").textContent = "";
+        this.setLock("Idle");
         this.display("Stopped");
         this.searchTask?.abort();
         if (this.abort) this.abort.abort();
@@ -670,15 +679,17 @@ globalThis.DtmbPlayer = {
         this.url = null;
         Observation.get("tv-status").textContent = "";
     },
-    async start(mode) {
+    async start(mode, remux = true) {
         this.stop();
         const status = Observation.get("tv-status");
         const video = Observation.get("tv");
         const abort = this.abort = new AbortController();
         this.playing = mode === "mp4";
+        this.setLock("Searching");
         const params = this.params();
         params.set("program", Observation.get("tv-program").value);
         params.set("audio", Observation.get("tv-audio").value);
+        if (mode === "mp4" && remux) params.set("remux", "1");
         const request = type => Observation.api("/dtmb?" + params + "&mode=" + type, {signal: abort.signal});
         let file;
         try {
@@ -715,6 +726,7 @@ globalThis.DtmbPlayer = {
             let buffer, media;
             if (!file) {
                 const mime = response.headers.get("Content-Type") || "";
+                if (remux && !MediaSource.isTypeSupported(mime)) return this.start("mp4", false);
                 const radio = mime.startsWith("audio/");
                 const withAudio = mime.includes("mp4a") || !mime.includes("codecs");
                 Observation.get("tv-notice").textContent = response.headers.get("X-DTMB-Notice") || "";
@@ -722,7 +734,7 @@ globalThis.DtmbPlayer = {
                     if (!this.active || this.abort !== abort || !this.playing) return;
                     clearTimeout(this.retry);
                     this.display("Live stream interrupted · reconnecting");
-                    this.retry = setTimeout(() => this.start("mp4"), 1500);
+                    this.retry = setTimeout(() => this.start("mp4", remux && !video.error), 1500);
                 };
                 video.onplaying = () => {
                     this.videoReady = true;
@@ -788,6 +800,8 @@ globalThis.DtmbPlayer = {
         } catch (error) {
             if (!abort.signal.aborted) {
                 status.textContent = error.message;
+                if (mode === "mp4" && remux && error.message === "Video decode failed")
+                    return this.start("mp4", false);
                 const retry = mode === "mp4" && this.active && (error.status === 504 || error instanceof TypeError);
                 if (error.status === 422 && Observation.get("tv-program").length === 1)
                     await this.scan(abort.signal);
