@@ -85,6 +85,7 @@
                         <span class="drm-indicator drm-off" data-tv-light="FEC">FEC</span>
                         <span class="drm-indicator drm-off" data-tv-light="TS">TS</span>
                         <span class="drm-indicator drm-off" data-tv-light="Video">Video</span>
+                        <span class="drm-indicator drm-off" data-tv-light="Audio">Audio</span>
                         <span id="obs-tv-quality"></span>
                     </div>
                 </aside>
@@ -283,6 +284,8 @@
                                 </div>
                                 <label class="dsp-field"><span>Program</span><select id="obs-tv-program"><option value="0">Auto</option></select></label>
                                 <label class="dsp-field"><span>Audio</span><select id="obs-tv-audio"><option value="0">Default</option></select></label>
+                                <output id="obs-tv-service"></output>
+                                <output id="obs-tv-notice" role="status"></output>
                                 <output id="obs-tv-guide"></output>
                                 <div class="dsp-actions">
                                     <button type="button" class="dtmb-watch" data-observation-server disabled onclick="DtmbPlayer.start('mp4')">Watch</button>

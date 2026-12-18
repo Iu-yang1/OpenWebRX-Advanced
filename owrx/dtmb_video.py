@@ -1,9 +1,13 @@
 """Share one fragmented MP4 encoder per multiplex, service and audio track."""
 from contextlib import contextmanager
+import logging
 import os
 from queue import Empty, Full, Queue
 import subprocess
-from threading import Event, Lock, Thread
+from time import monotonic
+from threading import Event, Lock, Thread, Timer
+
+from owrx.dtmb_guide import PRIVATE, probe_programs
 
 
 def encoder_options(name):
@@ -16,14 +20,52 @@ def encoder_options(name):
             "-pix_fmt", "yuv420p"]
 
 
-def command(program, audio, encoder):
-    selector = f"0:p:{program}" if program else "0"
-    video = encoder_options(encoder)
-    device = video[:2] if encoder == "h264_vaapi" else []
-    return ["ffmpeg", "-loglevel", "error", *device, "-f", "mpegts", "-i", "pipe:0",
-            "-map", selector + ":v:0", "-map", selector + f":a:{audio}?",
-            *video[len(device):], "-g", "25", "-c:a", "aac", "-f", "mp4",
-            "-movflags", "frag_keyframe+empty_moov+default_base_moof", "pipe:1"]
+def select_tracks(services, program, audio):
+    available = [s for s in services if s["tracks"] and (not program or s["id"] == program)]
+    if not available:
+        raise ValueError("No audio or video tracks found · rescan channel")
+    service = next((s for s in available if any(not t["encrypted"] for t in s["tracks"])), available[0])
+    tracks = service["tracks"]
+    video = next((t for t in tracks if t["kind"] == "video"), None)
+    sounds = [t for t in tracks if t["kind"] == "audio"]
+    sound = sounds[audio] if audio < len(sounds) else None
+    private = PRIVATE / "ffmpeg"
+    messages = []
+
+    def usable(track):
+        if not track:
+            return False
+        if track["encrypted"]:
+            messages.append("Scrambled " + track["kind"])
+            return False
+        if track["codec"] in ("AVS+", "DRA") and not private.exists():
+            messages.append(track["codec"] + " decoder missing · update openwebrx-dtmb")
+            return False
+        return True
+
+    video = video if usable(video) else None
+    sound = sound if usable(sound) else None
+    if not video and not sound:
+        raise ValueError(" · ".join(messages) or "No playable track")
+    return video, sound, " · ".join(messages)
+
+
+def track_command(video, sound, encoder):
+    private = PRIVATE / "ffmpeg"
+    extended = private.exists() and any(t and t["codec"] in ("AVS+", "AVS1", "cavs", "DRA")
+                                        for t in (video, sound))
+    args = [str(private) if extended else "ffmpeg", "-loglevel", "error"]
+    options = encoder_options("libx264" if extended else encoder)
+    if video and options[0] == "-vaapi_device":
+        args.extend(options[:2])
+        options = options[2:]
+    args.extend(["-analyzeduration", "1500000", "-probesize", "1572864", "-f", "mpegts", "-i", "pipe:0"])
+    if video:
+        args.extend(["-map", f"0:i:{video['pid']}", *options, "-fps_mode", "passthrough", "-g", "25"])
+    if sound:
+        args.extend(["-map", f"0:i:{sound['pid']}", "-af", "aresample=async=1000:min_hard_comp=0.100", "-c:a", "aac", "-ac", "2"])
+    return args + ["-f", "mp4", "-movflags", "frag_keyframe+delay_moov+default_base_moof",
+                   "-frag_duration", "1000000" if not video else "0", "pipe:1"]
 
 
 def fragments(stream):
@@ -47,6 +89,8 @@ def fragments(stream):
 
 class ProgramStream:
     def __init__(self, program, audio):
+        self.ready = False
+        self.error = None
         self.program = program
         self.audio = audio
         self.init = None
@@ -64,42 +108,93 @@ class ProgramStream:
                 except Full:
                     self.clients.remove(client)
 
-    def feed(self, pipe, mux, source):
+    def feed(self, pipe, mux, source, sample):
         try:
+            pipe.write(sample)
+            last = monotonic()
             while not self.stop.is_set() and not mux.stop.is_set() and source in mux.clients:
-                packet = source.get(timeout=10)
+                try:
+                    packet = source.get(timeout=0.5)
+                except Empty:
+                    if monotonic() - last < 14:
+                        continue
+                    logging.warning("DTMB SID %s: TS stalled for 14s", self.program)
+                    break
+                last = monotonic()
                 if not packet:
                     break
                 pipe.write(packet)
-        except (OSError, Empty):
-            pass
+        except OSError as exc:
+            logging.debug("DTMB SID %s input closed: %s", self.program, exc)
         finally:
             try:
                 pipe.close()
-            except OSError:
-                pass
+            except OSError as exc:
+                logging.debug("DTMB pipe closed: %s", exc)
 
     def run(self, subscription):
         encoder = os.getenv("OWRX_DTMB_ENCODER", "libx264")
         try:
             with subscription as (mux, source):
-                for name in dict.fromkeys([encoder, "libx264"]):
-                    args = command(self.program, self.audio, name)
+                sample = bytearray(source.get(timeout=24))
+                while len(sample) < 1536 * 1024 and not self.stop.is_set():
+                    try:
+                        data = source.get(timeout=0.4)
+                    except Empty:
+                        break
+                    if not data:
+                        break
+                    sample.extend(data)
+                if not sample or self.stop.is_set():
+                    return
+                self.error = "Transport stream acquired · check program and codecs"
+                video, sound, self.notice = select_tracks(probe_programs(sample), self.program, self.audio)
+                attempts = [(video, sound, encoder)]
+                if video and encoder != "libx264":
+                    attempts.append((video, sound, "libx264"))
+                if video and sound:
+                    attempts.extend([(video, None, "libx264"), (None, sound, "libx264")])
+                for picture, audio, name in attempts:
+                    self.media = "av" if picture and audio else "video" if picture else "audio"
+                    if picture != video:
+                        self.notice = "Video unavailable · audio only"
+                    elif audio != sound:
+                        self.notice = "Audio unavailable · video only"
+                    args = track_command(picture, audio, name)
                     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
-                        writer = Thread(target=self.feed, args=(proc.stdin, mux, source), daemon=True)
+                        writer = Thread(target=self.feed, args=(proc.stdin, mux, source, sample), daemon=True)
                         writer.start()
+                        timer = Timer(7, proc.kill)
+                        timer.start()
                         try:
                             for fragment in fragments(proc.stdout):
                                 if self.stop.is_set():
                                     break
+                                if self.init:
+                                    timer.cancel()
+                                    self.ready = True
                                 self.distribute(fragment)
                         finally:
+                            timer.cancel()
                             proc.terminate()
                             writer.join()
-                    if self.init or self.stop.is_set() or mux.stop.is_set():
+                    if not self.stop.is_set():
+                        logging.warning("DTMB SID %s %s encoder ended, exit %s", self.program, self.media, proc.returncode)
+                    if self.ready or self.stop.is_set() or mux.stop.is_set():
                         break
+                    self.init = None
+                if not self.ready:
+                    self.error = "Decoder failed · " + " / ".join(t["codec"] for t in (video, sound) if t)
+        except Empty:
+            logging.info("DTMB SID %s: no TS during acquisition", self.program)
+        except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
+            self.error = str(exc)
         finally:
             self.stop.set()
+            with guard:
+                for client in self.clients:
+                    if client.empty():
+                        client.put_nowait(None)
 
 
 guard = Lock()
@@ -109,7 +204,7 @@ programs = {}
 @contextmanager
 def watch(key, program, audio, subscription):
     identity = key, program, audio
-    client = Queue(8)
+    client = Queue(16)
     with guard:
         stream = programs.get(identity)
         if stream is None or stream.stop.is_set():

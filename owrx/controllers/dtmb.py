@@ -1,6 +1,7 @@
 """Shared DTMB demodulation for authenticated observation clients."""
 from contextlib import contextmanager
 import json
+import logging
 import math
 import os
 import queue
@@ -51,6 +52,8 @@ class Multiplex:
                 self.plot = message[5:]
             elif message.startswith("metrics "):
                 self.metrics = json.loads(message[8:])
+            elif message.startswith("Reacquiring"):
+                logging.info("%s Hz: %s", self.frequency, message)
             elif message.startswith("Lock "):
                 self.status = message
 
@@ -60,17 +63,16 @@ class Multiplex:
                 try:
                     subscriber.put_nowait(data)
                 except queue.Full:
+                    logging.warning("DTMB %s Hz subscriber exceeded TS buffer", self.frequency)
                     self.clients.remove(subscriber)
 
     def dispatch(self):
-        # read1() may split a packet. New subscribers must start on a sync byte.
-        pending = bytearray()
-        while data := self.decoder.stdout.read1(65536):
-            pending.extend(data)
-            size = len(pending) // 188 * 188
+        # Budget the queue in TS packets, independent of LDPC callback size.
+        # 128 x 348 packets holds 9.3 s at 7.22 Mbps during probing.
+        while data := self.decoder.stdout.read(348 * 188):
+            size = len(data) // 188 * 188
             if size:
-                self.publish(bytes(pending[:size]))
-                del pending[:size]
+                self.publish(data[:size])
 
     def run(self):
         try:
@@ -135,7 +137,7 @@ class TelevisionController(ObservationController):
         frequency = int(query.get("frequency", ["0"])[0]) or center
         if abs(frequency - center) * 2 + (width or 6) * 1000000 > props["samp_rate"]:
             raise ValueError("DTMB channel outside active SDR passband")
-        threads = int(query.get("threads", [""])[0] or os.getenv("OWRX_DTMB_THREADS", "4"))
+        threads = int(query.get("threads", [""])[0] or os.getenv("OWRX_DTMB_THREADS", "0"))
         compute = int(query.get("compute", ["2"])[0])
         if not 0 <= threads <= 16 or compute not in (0, 1, 2):
             raise ValueError("Invalid LDPC settings")
@@ -170,7 +172,7 @@ class TelevisionController(ObservationController):
             return self.play(key, program, audio)
         with subscribe(key) as (mux, subscriber):
             try:
-                first = subscriber.get(timeout=12)
+                first = subscriber.get(timeout=24)
             except queue.Empty:
                 return self.reply({"error": mux.status}, 504)
             if mode == "scan":
@@ -181,9 +183,11 @@ class TelevisionController(ObservationController):
             except (OSError, queue.Empty):
                 return
 
-    def stream_headers(self, content_type):
+    def stream_headers(self, content_type, notice=""):
         self.handler.send_response(200)
         self.handler.send_header("Content-Type", content_type)
+        if notice:
+            self.handler.send_header("X-DTMB-Notice", notice)
         self.handler.send_header("Cache-Control", "no-store")
         self.handler.send_header("Connection", "close")
         self.handler.end_headers()
@@ -201,17 +205,24 @@ class TelevisionController(ObservationController):
 
     @staticmethod
     def forward(mux, subscriber, data, output):
-        while not mux.stop.is_set() and subscriber in mux.clients:
+        while data and subscriber in mux.clients:
             output.write(data)
-            data = subscriber.get(timeout=10)
+            if mux.stop.is_set() and subscriber.empty():
+                break
+            data = subscriber.get(timeout=18)
 
     def play(self, key, program, audio):
         with watch(key, program, audio, subscribe(key)) as (stream, client):
             try:
-                first = client.get(timeout=18)
+                first = client.get(timeout=48)
             except queue.Empty:
-                return self.reply({"error": "No decodable video for this service"}, 504)
-            self.stream_headers("video/mp4")
+                first = None
+            if first is None:
+                return self.reply({"error": stream.error or "No signal lock"}, 422 if stream.error else 504)
+            mime = {"av": 'video/mp4; codecs="avc1.640028,mp4a.40.2"',
+                    "video": 'video/mp4; codecs="avc1.640028"',
+                    "audio": 'audio/mp4; codecs="mp4a.40.2"'}
+            self.stream_headers(mime[stream.media], stream.notice)
             try:
                 self.handler.wfile.write(stream.init)
                 self.forward(stream, client, first, self.handler.wfile)

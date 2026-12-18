@@ -1,3 +1,28 @@
+openwebrx (1.2.133+advanced.v2.2.1) bookworm; urgency=medium
+
+  * Support AVS+ and DRA playback, PID selection and audio-only DTMB services.
+  * Preserve A/V timestamps and retain confirmed tuning during FEC recovery.
+
+ -- OpenWebRX-Advanced contributors <Iu-yang1@users.noreply.github.com>  Fri, 18 Dec 2026 05:00:00 +0000
+
+openwebrx (1.2.133+advanced.v1.2.1.live3) bookworm; urgency=medium
+
+  * Preserve broadcast audio/video timestamps and correct audio clock drift.
+
+ -- OpenWebRX-Advanced contributors <Iu-yang1@users.noreply.github.com>  Fri, 18 Dec 2026 03:35:00 +0000
+
+openwebrx (1.2.133+advanced.v1.2.1.live2) bookworm; urgency=medium
+
+  * Buffer live TS by packet count and recover interrupted DTMB playback.
+
+ -- OpenWebRX-Advanced contributors <Iu-yang1@users.noreply.github.com>  Fri, 18 Dec 2026 02:45:00 +0000
+
+openwebrx (1.2.133+advanced.v1.2.1) bookworm; urgency=medium
+
+  * Support private AVS+ and DRA decoding for DTMB broadcasts.
+
+ -- OpenWebRX-Advanced contributors <Iu-yang1@users.noreply.github.com>  Thu, 17 Dec 2026 14:30:00 +0000
+
 openwebrx (1.2.133+advanced.v1.2.0) bookworm; urgency=medium
 
   * Ship DTMB reception, playback and SDRplay channel plans.

@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 (async () => {
     const browser = await chromium.launch({channel:"chrome", headless:true});
     try {
-        for (const fixture of ["recovered.mp4", "shared.mp4"]) {
+        for (const fixture of ["recovered.mp4", "shared.mp4", "audio.mp4", "video.mp4", "broadcast.mp4"]) {
             const page = await browser.newPage();
             const html = fs.readFileSync("htdocs/index.html", "utf8");
             const start = html.indexOf('<section id="openwebrx-panel-dtmb"');
@@ -27,7 +27,9 @@ const assert = require("node:assert/strict");
                 if (!signal) return route.fulfill({status:504, json:{error:"No decodable video for this service"}});
                 if (url.searchParams.get("mode") === "status")
                     return route.fulfill({json:{status:"Lock 2",plot:""}});
-                return route.fulfill({contentType:"video/mp4", path:fixture});
+                const type = fixture === "audio.mp4" ? 'audio/mp4; codecs="mp4a.40.2"' :
+                    fixture === "video.mp4" ? 'video/mp4; codecs="avc1.640028"' : "video/mp4";
+                return route.fulfill({contentType:type, path:fixture});
             });
             await page.goto("http://station.test/");
             await page.addStyleTag({path:"htdocs/css/openwebrx.css"});
@@ -71,6 +73,7 @@ const assert = require("node:assert/strict");
             await page.evaluate(async () => {
                 if (!await DtmbPlayer.scan()) throw new Error("Scan failed");
                 const programs = Observation.get("tv-program"), audio = Observation.get("tv-audio");
+                if (!Observation.get("tv-service").textContent.includes("V-PID")) throw new Error("Missing PID");
                 if (programs.length !== 3 || audio.length !== 2 || !audio.options[1].text.includes("eng"))
                     throw new Error("Missing dual audio");
                 programs.value = "202";
@@ -92,21 +95,28 @@ const assert = require("node:assert/strict");
                     throw new Error("Missing DTMB modulation report");
                 DtmbPlayer.start("mp4");
             });
-            await page.waitForFunction(() => {
+            await page.waitForFunction(radio => {
                 const video = document.getElementById("obs-tv");
                 const status = document.getElementById("obs-tv-status").textContent;
                 if (video.error || /failed|unsupported/i.test(status))
                     throw new Error(video.error?.message || status);
-                return !video.hidden && video.videoWidth > 0 && video.currentTime > 0.1;
-            }, null, {timeout:15000});
-            await page.evaluate(() => {
-                if (!document.querySelector('[data-tv-light="Video"]').classList.contains("drm-on"))
-                    throw new Error("Missing video indicator");
+                return !video.hidden && (radio || video.videoWidth > 0) && video.currentTime > 0.1;
+            }, fixture === "audio.mp4", {timeout:15000});
+            if (fixture === "broadcast.mp4") {
+                await page.waitForFunction(() => Observation.get("tv").currentTime > 2.5);
+                const previous = await page.evaluate(() => DtmbPlayer.url);
+                await page.waitForFunction(old => DtmbPlayer.url && DtmbPlayer.url !== old &&
+                    Observation.get("tv").currentTime > 0.2, previous, {timeout:15000});
+            }
+            await page.evaluate(file => {
+                const lit = name => document.querySelector('[data-tv-light="' + name + '"]').classList.contains("drm-on");
+                if (lit("Video") !== (file !== "audio.mp4") || lit("Audio") !== (file !== "video.mp4"))
+                    throw new Error("Wrong playback lamps for " + file);
                 receiver.setMode("drm");
                 if (!Observation.get("tv-window").hidden || !document.querySelector("section").hidden || !Observation.get("tv").hidden ||
                     $(".openwebrx-secondary-demod-listbox").val() !== "drm")
                     throw new Error("Leaving DTMB did not restore DRM");
-            });
+            }, fixture);
             await page.close();
             console.log("Decoded and played", fixture);
         }

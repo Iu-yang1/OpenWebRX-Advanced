@@ -1,5 +1,16 @@
 # OpenWebRX-Advanced
 
+Full-local Docker image for Linux amd64. Use a named volume to keep station data across upgrades.
+
+```bash
+docker pull ghcr.io/iu-yang1/openwebrx-advanced:2.2.1
+docker run -d --name openwebrx --restart unless-stopped --shm-size=256m \
+  -p 8073:8073 -v station-data:/var/lib/openwebrx ghcr.io/iu-yang1/openwebrx-advanced:2.2.1
+docker exec -it openwebrx openwebrx admin adduser admin
+```
+
+[http://localhost:8073/](http://localhost:8073/) · [Docker Compose / USB](docker/advanced/README.md)
+
 **An enhanced, multi-user web SDR receiver for amateur radio, weak-signal listening and radio observation.**
 
 [Releases](https://github.com/Iu-yang1/OpenWebRX-Advanced/releases) · [Actions / builds](https://github.com/Iu-yang1/OpenWebRX-Advanced/actions) · [Issues](https://github.com/Iu-yang1/OpenWebRX-Advanced/issues) · [中文说明](README.zh-CN.md)

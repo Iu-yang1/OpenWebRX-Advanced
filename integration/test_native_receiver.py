@@ -246,10 +246,10 @@ class TestNativeReceiver(unittest.TestCase):
                 sock.bind(("127.0.0.1", 0))
                 return sock.getsockname()[1]
         control, data = port(), port()
-        with tempfile.TemporaryFile() as log:
+        with tempfile.TemporaryDirectory() as iqdir, tempfile.TemporaryFile() as log:
             proc = subprocess.Popen([binary, "-d", "driver=owrxgain_test", "-p", str(data),
                 "-c", str(control), "-f", "145000000", "-s", "250000", "-g", "IFGR=40"],
-                stdout=log, stderr=log, env={**os.environ, "SOAPY_SDR_PLUGIN_PATH":plugin})
+                stdout=log, stderr=log, env={**os.environ, "OWRX_IQ_DIR":iqdir, "SOAPY_SDR_PLUGIN_PATH":plugin})
             try:
                 sock = None
                 for _ in range(60):
@@ -280,6 +280,20 @@ class TestNativeReceiver(unittest.TestCase):
                     self.assertFalse(state["agc"])
                     self.assertEqual(state["gains"]["IFGR"]["value"], 35)
                     self.assertEqual(state["gains"]["RFGR"]["max"], 4)
+                    import json
+                    base = Path(iqdir) / f"iq-{proc.pid}"
+                    base.with_suffix(".request").mkdir()
+                    done = base.with_suffix(".done")
+                    for _ in range(100):
+                        if done.exists():
+                            break
+                        time.sleep(.1)
+                    meta = json.loads((done / "capture.json").read_text())
+                    self.assertEqual(meta["samples"], 750000)
+                    self.assertEqual(meta["format"], "CF32")
+                    iq = np.fromfile(done / "samples.iq", dtype="<f4")
+                    self.assertEqual(iq.size, 1500000)
+                    self.assertTrue(np.all(iq == np.float32(.01)))
             finally:
                 proc.terminate()
                 try:

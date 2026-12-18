@@ -34,6 +34,15 @@ def port(source):
         std::string queryGainState() override;""")
     cpp = source / "src/app/soapy_connector.cpp"
     replace(cpp, "#include <vector>", "#include <vector>\n#include <nlohmann/json.hpp>")
+    capture = Path(__file__).resolve().parents[2] / "native/dsp/iq_capture.hpp"
+    (cpp.parent / capture.name).write_bytes(capture.read_bytes())
+    replace(cpp, "#include <vector>", '#include <vector>\n#include "iq_capture.hpp"')
+    replace(cpp, "\n        dev->activateStream(stream);", """
+        dev->activateStream(stream);
+        DriverCapture capture(format, [this]() { return queryGainState(); });
+        const size_t stride = SoapySDR::formatToSize(format);""")
+    replace(cpp, "            if (samples_read > 0) {", """            capture.feed(buf, samples_read, stride, flags, timeNs);
+            if (samples_read > 0) {""")
     anchor = "void SoapyConnector::applyChange(std::string key, std::string value) {"
     replace(cpp, anchor, """std::string SoapyConnector::queryGainState() {
     std::lock_guard<std::mutex> lock(devMutex);

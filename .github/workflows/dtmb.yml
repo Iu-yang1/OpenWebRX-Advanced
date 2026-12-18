@@ -1,8 +1,8 @@
 name: DTMB receiver
 on:
   push:
-    branches: [master, test/dtmb-ui]
-    paths: [".github/workflows/dtmb.yml", "ci/dtmb/**", "debian/changelog", "owrx/controllers/dtmb.py", "integration/dtmb*"]
+    branches: [master, test/dtmb-ui, fix/dtmb-avs]
+    paths: [".github/workflows/dtmb.yml", "ci/dtmb/**", "debian/changelog", "owrx/controllers/dtmb.py", "owrx/dtmb*.py", "htdocs/lib/Observation.js", "integration/dtmb*"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,7 +15,7 @@ jobs:
         image: ['debian:12', 'ubuntu:26.04']
     container: ${{ matrix.image }}
     steps:
-      - run: apt-get update && apt-get install -y git ca-certificates g++ ffmpeg python3
+      - run: apt-get update && apt-get install -y git ca-certificates g++ ffmpeg python3 make nasm pkg-config libx264-dev patch
       - uses: actions/checkout@v4
       - name: Build and replay DTMB
         run: |
@@ -24,7 +24,12 @@ jobs:
             export DTMB_VULKAN=1
           fi
           bash ci/dtmb/package.sh test
+          for binary in ffmpeg ffprobe; do install -Dm755 "pkg/usr/lib/openwebrx/dtmb/$binary" "/usr/lib/openwebrx/dtmb/$binary"; done
+          /usr/lib/openwebrx/dtmb/ffmpeg -v error -f mpegts -i pipe:0 -c:v libx264 -c:a aac -f mp4 -movflags frag_keyframe+empty_moov+default_base_moof pipe:1 < fixture.ts > private.mp4
+          ffprobe -v error -show_entries stream=codec_name -of csv private.mp4 | grep -Fx stream,aac
           PYTHONPATH=. python3 integration/dtmb_shared.py
+          PYTHONPATH=. python3 integration/dtmb_codecs.py
+          PYTHONPATH=. python3 integration/dtmb_broadcast.py
           bash ci/dtmb/multiplex.sh
           PYTHONPATH=. python3 integration/dtmb_multiplex.py
           ffprobe -v error -show_entries stream=codec_name -of csv shared.mp4 | grep -Fx stream,h264
@@ -36,7 +41,7 @@ jobs:
       - name: Package native test builds
         run: |
           mkdir dist
-          cp openwebrx-dtmb.deb dist/openwebrx-dtmb_1.2.0-1_amd64.deb
+          cp openwebrx-dtmb.deb dist/openwebrx-dtmb_2.2.1-1_amd64.deb
           if [ "$DIST" = bookworm ]; then
             apt-get install -y --no-install-recommends build-essential dpkg-dev debhelper dh-python python3-all python3-setuptools python3-distutils-extra
             dpkg-buildpackage -b -us -uc
@@ -52,7 +57,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: matrix.image == 'debian:12'
         with:
-          name: openwebrx-dtmb-v1.2.0-app
+          name: openwebrx-dtmb-v2.2.1-app
           path: app/
       - uses: actions/upload-artifact@v4
         with:
@@ -65,6 +70,10 @@ jobs:
           path: |
             recovered.mp4
             shared.mp4
+            audio.mp4
+            video.mp4
+            broadcast.mp4
+            broadcast.ts
             services.json
             101-0.mp4
             101-1.mp4
@@ -93,7 +102,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: openwebrx-dtmb-v1.2.0-app
+          name: openwebrx-dtmb-v2.2.1-app
           path: app
       - uses: actions/download-artifact@v4
         with:
@@ -108,10 +117,10 @@ jobs:
           sha256sum *.deb > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: openwebrx-v1.2.0-update-resolute-amd64
+          name: openwebrx-v2.2.1-update-resolute-amd64
           path: dist/
   test-images:
-    if: github.ref_name == 'master'
+    if: github.ref_name != 'test/dtmb-ui'
     needs: [receiver, playback]
     runs-on: ubuntu-24.04
     steps:
@@ -138,11 +147,11 @@ jobs:
       - name: Build and verify published HTTP port and Full-local runtime
         run: |
           set -euo pipefail
-          image=openwebrx-advanced:v1.2.0
+          image=openwebrx-advanced:v2.2.1
           docker buildx build --load --build-context station=./station --build-arg OWRX_REVISION="$GITHUB_SHA" -f docker/advanced/Dockerfile -t "$image" .
           bash docker/advanced/smoke.sh "$image"
           docker run --rm "$image" openwebrx-dtmb 10000000 8 4 </dev/null
-          docker run --rm "$image" openwebrx --version 2>&1 | grep -F 'advanced.v1.2.0'
+          docker run --rm "$image" openwebrx --version 2>&1 | grep -F 'advanced.v2.2.1'
           mkdir out
           cp docker/advanced/{compose*.yaml,README.md,THIRD-PARTY.md} out/
           cd out
@@ -162,7 +171,7 @@ jobs:
           sha256sum *.tar.gz *.json *.yaml *.md > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: openwebrx-v1.2.0-docker-full-local-amd64
+          name: openwebrx-v2.2.1-docker-full-local-amd64
           path: out/
           compression-level: 0
 
@@ -179,11 +188,11 @@ jobs:
           cp out/licenses.tar.gz station/
           (cd station && sha256sum connectors/*.deb upgrade.sh THIRD-PARTY.md licenses.tar.gz > extras && sed -i '/  install.sh$/d' SHA256SUMS && cat extras >> SHA256SUMS && rm extras && sha256sum install.sh >> SHA256SUMS && sha256sum -c SHA256SUMS)
           docker run --rm -v "$PWD/station:/station:ro" -v "$PWD/ci/dtmb:/checks:ro" ubuntu:26.04 bash /checks/fresh.sh
-          tar -czf openwebrx-v1.2.0-resolute-amd64.tar.gz -C station .
-          sha256sum openwebrx-v1.2.0-resolute-amd64.tar.gz > SHA256SUMS
+          tar -czf openwebrx-v2.2.1-resolute-amd64.tar.gz -C station .
+          sha256sum openwebrx-v2.2.1-resolute-amd64.tar.gz > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: openwebrx-v1.2.0-resolute-full
+          name: openwebrx-v2.2.1-resolute-full
           path: |
-            openwebrx-v1.2.0-resolute-amd64.tar.gz
+            openwebrx-v2.2.1-resolute-amd64.tar.gz
             SHA256SUMS

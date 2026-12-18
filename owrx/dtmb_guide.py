@@ -1,5 +1,6 @@
 """Read actual-multiplex DVB EIT present/following from packet-aligned TS."""
 import json
+from pathlib import Path
 import subprocess
 from datetime import date, timedelta
 
@@ -84,22 +85,63 @@ def guide(data):
     return {key: sorted(values)[:2] for key, values in services.items()}
 
 
+PRIVATE = Path("/usr/lib/openwebrx/dtmb")
+
+
+def inspect_packets(sample):
+    """Read elementary sequence headers by PID, even across TS packet boundaries."""
+    encrypted, profiles, tails = set(), {}, {}
+    for pos in range(0, len(sample) - 187, 188):
+        packet = sample[pos:pos + 188]
+        if packet[0] != 0x47 or packet[1] & 128 or not packet[3] & 16:
+            continue
+        pid = ((packet[1] & 31) << 8) | packet[2]
+        if packet[3] & 192:
+            encrypted.add(pid)
+            continue
+        if pid == 8191 or pid in profiles:
+            continue
+        start = 5 + packet[4] if packet[3] & 32 else 4
+        if packet[1] & 64 and packet[start:start+3] == b"\0\0\1" and start + 9 <= 188:
+            start += 9 + packet[start + 8]
+        payload = tails.get(pid, b"") + packet[start:]
+        offset = payload.find(b"\0\0\1\xb0")
+        if 0 <= offset < len(payload) - 4:
+            profiles[pid] = payload[offset + 4]
+        tails[pid] = payload[-4:]
+    return encrypted, profiles
+
+
 def probe_programs(sample):
+    binary = PRIVATE / "ffprobe"
     probe = subprocess.run(
-        ["ffprobe", "-loglevel", "error", "-f", "mpegts", "-show_programs",
-         "-of", "json", "pipe:0"], input=sample, stdout=subprocess.PIPE, timeout=10)
+        [str(binary) if binary.exists() else "ffprobe", "-loglevel", "error",
+         "-f", "mpegts", "-show_programs", "-of", "json", "pipe:0"],
+        input=sample, stdout=subprocess.PIPE, timeout=6)
     if probe.returncode:
         raise ValueError("Failed to identify MPEG-TS programs")
     events = guide(sample)
+    encrypted, profiles = inspect_packets(sample)
     programs = []
     for item in json.loads(probe.stdout)["programs"]:
+        tracks = []
+        for stream in item.get("streams", []):
+            pid = int(str(stream.get("id", 0)), 0)
+            codec = stream.get("codec_name", "?")
+            kind = stream.get("codec_type")
+            if codec == "cavs":
+                codec = {0x48: "AVS+", 0x20: "AVS1"}.get(profiles.get(pid), "cavs")
+            if codec in ("dra", "libdra") or stream.get("codec_tag_string") == "DRA1":
+                codec, kind = "DRA", "audio"
+            if kind not in ("audio", "video"):
+                continue
+            tracks.append(dict(pid=pid, codec=codec, kind=kind, encrypted=pid in encrypted,
+                               language=stream.get("tags", {}).get("language", "Audio")))
         programs.append({
-            "id": item["program_id"],
+            "id": item["program_id"], "tracks": tracks,
             "name": item.get("tags", {}).get("service_name", ""),
             "events": events.get(item["program_id"], []),
-            "audio": [stream.get("tags", {}).get("language", "Audio") + " · " +
-                      stream.get("codec_name", "?") for stream in item["streams"]
-                      if stream.get("codec_type") == "audio"],
-            "codecs": [stream.get("codec_name", "?") for stream in item["streams"]]
+            "audio": [f"{t['language']} · {t['codec']} · PID {t['pid']}" for t in tracks if t["kind"] == "audio"],
+            "codecs": [t["codec"] for t in tracks]
         })
     return programs
