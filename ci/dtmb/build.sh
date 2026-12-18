@@ -5,7 +5,7 @@ src=$(realpath "$1")
 here=$(dirname "$(realpath "$0")")
 obj=$(mktemp -d)
 trap 'rm -rf "$obj"' EXIT
-flags=(-std=c++20 -O3 -ffunction-sections -fdata-sections -pthread -I"$src/core/include")
+flags=(-std=c++20 -O3 -ffunction-sections -fdata-sections -pthread -I"$src/core/include" -I"$src/core/src/dtmb")
 patch --batch --fuzz=0 -o "$obj/dtmb_rx.cpp" "$src/core/src/dtmb/dtmb_rx.cpp" < "$here/centre.patch"
 python3 "$here/experimental_demod.py" "$src/core/src/dtmb/dtmb_demod.cpp" "$obj/dtmb_demod.cpp"
 sources=("$src"/core/src/dtmb/dtmb_{chain,defs,fft,front,ldpc,ldpc_tables,map,sync}.cpp "$obj/dtmb_demod.cpp" "$obj/dtmb_rx.cpp"
