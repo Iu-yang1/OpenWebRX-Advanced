@@ -356,10 +356,18 @@ globalThis.DtmbPlayer = {
         lamp.className = "drm-indicator " + (failed ? "drm-error" : on ? "drm-on" : "drm-off");
         lamp.title = name + (failed ? " · error" : on ? " · active" : " · waiting");
     },
+    setLock(label, state = "") {
+        const badge = Observation.get("tv-lock");
+        badge.textContent = label;
+        badge.dataset.state = state;
+    },
     report(info) {
         const lock = /^Lock ([012])/.exec(info.status);
         const state = lock ? Number(lock[1]) : -1;
         const m = info.metrics || [];
+        if (state === 2 && m[14]) this.setLock("TS locked", "ts");
+        else if (state >= 1) this.setLock(m[3] > 0 ? "FEC retry" : "PN sync", "sync");
+        else this.setLock("Searching");
         this.light("IQ", !!lock);
         this.light("PN", state >= 1);
         this.light("FEC", state === 2 && m[2] > 0, state === 1 && m[3] > 0 && !m[14]);
@@ -409,7 +417,7 @@ globalThis.DtmbPlayer = {
             for (let mhz = low; mhz <= high; mhz += width) {
                 const id = "dtmb-" + mhz;
                 if (!ids.has(currentprofile.sdr_id + "|" + id)) continue;
-                group.append(new Option(label + " · " + mhz + " MHz", id));
+                group.append(new Option(mhz + " MHz · " + label, id));
             }
             if (group.children.length) plan.append(group);
         }
@@ -653,6 +661,7 @@ globalThis.DtmbPlayer = {
         for (const name of ["IQ", "PN", "FEC", "TS", "Video", "Audio"]) this.light(name, false);
         Observation.get("tv-quality").textContent = "";
         Observation.get("tv-notice").textContent = "";
+        this.setLock("Idle");
         this.display("Stopped");
         this.searchTask?.abort();
         if (this.abort) this.abort.abort();
@@ -676,6 +685,7 @@ globalThis.DtmbPlayer = {
         const video = Observation.get("tv");
         const abort = this.abort = new AbortController();
         this.playing = mode === "mp4";
+        this.setLock("Searching");
         const params = this.params();
         params.set("program", Observation.get("tv-program").value);
         params.set("audio", Observation.get("tv-audio").value);

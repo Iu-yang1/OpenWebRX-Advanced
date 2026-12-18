@@ -17,7 +17,7 @@ const assert = require("node:assert/strict");
             let signal = false;
             await page.route("http://station.test/**", async route => {
                 const url = new URL(route.request().url());
-                if (url.pathname === "/") return route.fulfill({contentType:"text/html", body:panel});
+                if (url.pathname === "/") return route.fulfill({contentType:"text/html; charset=utf-8", body:panel});
                 if (["/openwebrx-header.css", "/openwebrx-globals.css"].includes(url.pathname))
                     return route.fulfill({contentType:"text/css", path:"htdocs/css" + url.pathname});
                 if (!url.pathname.endsWith("/dtmb")) return route.abort();
@@ -62,6 +62,13 @@ const assert = require("node:assert/strict");
                     throw new Error("DTMB selection did not persist");
                 window.receiver = receiver;
                 DtmbPlayer.report({status:"Lock 0 | CPU",metrics:[]});
+                if (document.getElementById("obs-tv-lock").textContent !== "Searching") throw new Error("Stale lock");
+                const panel = document.querySelector("section");
+                for (const width of [200, 260, 320]) {
+                    panel.style.width = width + "px";
+                    if (panel.scrollWidth > panel.clientWidth) throw new Error("TV overflow at " + width);
+                }
+                panel.style.width = "";
                 if (Observation.get("tv-window").hidden || !Observation.get("tv-message").textContent.includes("no signal") ||
                     document.querySelector('[data-tv-light="PN"]').classList.contains("drm-on") ||
                     Observation.get("tv-plan").value !== "dtmb-554") throw new Error("Wrong no-signal state");
