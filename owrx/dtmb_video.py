@@ -59,7 +59,7 @@ def track_command(video, sound, encoder):
     if video and options[0] == "-vaapi_device":
         args.extend(options[:2])
         options = options[2:]
-    args.extend(["-analyzeduration", "1500000", "-probesize", "1572864", "-f", "mpegts", "-i", "pipe:0"])
+    args.extend(["-analyzeduration", "5000000", "-probesize", "4194304", "-f", "mpegts", "-i", "pipe:0"])
     if video:
         args.extend(["-map", f"0:i:{video['pid']}", *options, "-fps_mode", "passthrough", "-g", "25"])
     if sound:
@@ -137,7 +137,7 @@ class ProgramStream:
         try:
             with subscription as (mux, source):
                 sample = bytearray(source.get(timeout=24))
-                while len(sample) < 1536 * 1024 and not self.stop.is_set():
+                while len(sample) < 4 * 1024 * 1024 and not self.stop.is_set():
                     try:
                         data = source.get(timeout=0.4)
                     except Empty:
@@ -164,7 +164,7 @@ class ProgramStream:
                     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
                         writer = Thread(target=self.feed, args=(proc.stdin, mux, source, sample), daemon=True)
                         writer.start()
-                        timer = Timer(20, proc.kill)
+                        timer = Timer(30, proc.kill)
                         timer.start()
                         try:
                             for fragment in fragments(proc.stdout):
@@ -176,8 +176,14 @@ class ProgramStream:
                                 self.distribute(fragment)
                         finally:
                             timer.cancel()
-                            proc.terminate()
-                            writer.join()
+                            if proc.poll() is None:
+                                proc.terminate()
+                                try:
+                                    proc.wait(timeout=2)
+                                except subprocess.TimeoutExpired:
+                                    proc.kill()
+                                    proc.wait()
+                            writer.join(timeout=2)
                     if not self.stop.is_set():
                         logging.warning("DTMB SID %s %s encoder ended, exit %s", self.program, self.media, proc.returncode)
                     if self.ready or self.stop.is_set() or mux.stop.is_set():
@@ -193,8 +199,10 @@ class ProgramStream:
             self.stop.set()
             with guard:
                 for client in self.clients:
-                    if client.empty():
+                    try:
                         client.put_nowait(None)
+                    except Full:
+                        pass
 
 
 guard = Lock()

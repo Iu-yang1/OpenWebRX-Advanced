@@ -62,9 +62,9 @@ if [[ ${2:-} == test ]]; then
                 out="$tag-$mode-$algorithm"
                 start=$(date +%s%N)
                 if [[ $algorithm == experimental ]]; then
-                    DTMB_EXPERIMENTAL=1 ./openwebrx-dtmb 10000000 8 4 0 "$mode" < sweep.iq > "$out.ts" 2> "$out.log"
+                    env -u DTMB_BASELINE ./openwebrx-dtmb 10000000 8 4 0 "$mode" < sweep.iq > "$out.ts" 2> "$out.log"
                 else
-                    env -u DTMB_EXPERIMENTAL ./openwebrx-dtmb 10000000 8 4 0 "$mode" < sweep.iq > "$out.ts" 2> "$out.log"
+                    DTMB_BASELINE=1 ./openwebrx-dtmb 10000000 8 4 0 "$mode" < sweep.iq > "$out.ts" 2> "$out.log"
                 fi
                 elapsed=$(( ($(date +%s%N)-start)/1000000 ))
                 printf "%s," "$algorithm" >> performance.csv
