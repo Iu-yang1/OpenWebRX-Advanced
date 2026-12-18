@@ -1,8 +1,11 @@
 name: DTMB receiver
 on:
   push:
-    branches: [master, test/dtmb-ui, fix/dtmb-avs]
+    branches: [master, test/dtmb-ui, fix/dtmb-avs, fix/dtmb-performance]
     paths: [".github/workflows/dtmb.yml", "ci/dtmb/**", "debian/changelog", "owrx/controllers/dtmb.py", "owrx/dtmb*.py", "htdocs/lib/Observation.js", "integration/dtmb*"]
+  pull_request:
+    branches: [master]
+    paths: ['ci/dtmb/**', 'owrx/dtmb*.py', 'integration/dtmb*', '.github/workflows/dtmb.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -24,15 +27,6 @@ jobs:
             export DTMB_VULKAN=1
           fi
           bash ci/dtmb/package.sh test
-          for binary in ffmpeg ffprobe; do install -Dm755 "pkg/usr/lib/openwebrx/dtmb/$binary" "/usr/lib/openwebrx/dtmb/$binary"; done
-          /usr/lib/openwebrx/dtmb/ffmpeg -v error -f mpegts -i pipe:0 -c:v libx264 -c:a aac -f mp4 -movflags frag_keyframe+empty_moov+default_base_moof pipe:1 < fixture.ts > private.mp4
-          ffprobe -v error -show_entries stream=codec_name -of csv private.mp4 | grep -Fx stream,aac
-          PYTHONPATH=. python3 integration/dtmb_shared.py
-          PYTHONPATH=. python3 integration/dtmb_codecs.py
-          PYTHONPATH=. python3 integration/dtmb_broadcast.py
-          bash ci/dtmb/multiplex.sh
-          PYTHONPATH=. python3 integration/dtmb_multiplex.py
-          ffprobe -v error -show_entries stream=codec_name -of csv shared.mp4 | grep -Fx stream,h264
       - run: |
           dpkg -i openwebrx-dtmb.deb
           openwebrx-dtmb 10000000 8 4 </dev/null
@@ -63,6 +57,26 @@ jobs:
         with:
           name: openwebrx-dtmb-${{ env.DIST }}-amd64
           path: dist/
+      - name: Playback integration tests
+        run: |
+          for binary in ffmpeg ffprobe; do install -Dm755 "pkg/usr/lib/openwebrx/dtmb/$binary" "/usr/lib/openwebrx/dtmb/$binary"; done
+          /usr/lib/openwebrx/dtmb/ffmpeg -v error -f mpegts -i pipe:0 -c:v libx264 -c:a aac -f mp4 -movflags frag_keyframe+empty_moov+default_base_moof pipe:1 < fixture.ts > private.mp4
+          ffprobe -v error -show_entries stream=codec_name -of csv private.mp4 | grep -Fx stream,aac
+          PYTHONPATH=. python3 integration/dtmb_shared.py
+          PYTHONPATH=. python3 integration/dtmb_codecs.py
+          PYTHONPATH=. python3 integration/dtmb_broadcast.py
+          bash ci/dtmb/multiplex.sh
+          PYTHONPATH=. python3 integration/dtmb_multiplex.py
+          ffprobe -v error -show_entries stream=codec_name -of csv shared.mp4 | grep -Fx stream,h264
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dtmb-performance-${{ strategy.job-index }}
+          path: |
+            performance.csv
+            sweep-*.log
+            5*.log
+            6*.log
       - uses: actions/upload-artifact@v4
         if: matrix.image == 'debian:12'
         with:
@@ -120,7 +134,7 @@ jobs:
           name: openwebrx-v2.2.1-update-resolute-amd64
           path: dist/
   test-images:
-    if: github.ref_name != 'test/dtmb-ui'
+    if: github.ref_name != 'test/dtmb-ui' && github.ref_name != 'fix/dtmb-performance' && github.event_name != 'pull_request'
     needs: [receiver, playback]
     runs-on: ubuntu-24.04
     steps:

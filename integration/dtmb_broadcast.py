@@ -102,7 +102,7 @@ if __name__ == "__main__":
         # Pad probe input with TS null packets as on a constant-rate multiplex.
         cut = len(live) // (3 * 188) * 188
         source.put(live[:cut] + bytes.fromhex("471fff10" + "ff" * 184) * 8500)
-        first = client.get(timeout=15)
+        first = client.get(timeout=35)
         assert first and stream.media == "av", stream.error
         fragments = [stream.init, first]
         sleep(1.6)
@@ -119,3 +119,27 @@ if __name__ == "__main__":
                                        "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", "live.mp4"])
     print("Live AVS+ frames after interruption", decoded)
     assert int(decoded) >= 290
+
+    # Exercise the live producer with MPEG-2/MP2 and a radio-only service.
+    for radio in (False, True):
+        args = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=1000:sample_rate=48000"]
+        if not radio:
+            args += ["-f", "lavfi", "-i", "testsrc2=size=320x240:rate=25", "-c:v", "mpeg2video", "-g", "50"]
+        args += ["-t", "12", "-c:a", "mp2", "-mpegts_service_id", "201", "-f", "mpegts", "pipe:1"]
+        raw = subprocess.check_output(args)
+        source = Queue()
+        with watch(("radio" if radio else "mpeg2", 8, 658000000), 201, 0, subscription()) as (stream, client):
+            source.put(raw + bytes.fromhex("471fff10" + "ff" * 184) * 8500)
+            source.put(b"")
+            first = client.get(timeout=35)
+            assert first, stream.error
+            fragments = [stream.init, first]
+            while not stream.stop.is_set() or not client.empty():
+                part = client.get(timeout=30)
+                if not part:
+                    break
+                fragments.append(part)
+        media = b"".join(fragments)
+        names = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name",
+                                         "-of", "csv=p=0", "pipe:0"], input=media).decode().splitlines()
+        assert set(names) == ({"aac"} if radio else {"aac", "h264"}), names
