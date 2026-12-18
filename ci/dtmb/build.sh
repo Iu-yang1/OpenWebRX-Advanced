@@ -24,6 +24,7 @@ if [[ ${2:-} == test ]]; then
     link "$here/receiver.cpp" -o reference
 fi
 patch --batch --fuzz=0 -o "$obj/dtmb_rx.cpp" "$src/core/src/dtmb/dtmb_rx.cpp" < "$here/si.patch"
+patch --batch --fuzz=0 "$obj/dtmb_rx.cpp" < "$here/centre.patch"
 (cd "$obj" && g++ "${flags[@]}" -c dtmb_rx.cpp)
 link "$here/receiver.cpp" -o openwebrx-dtmb
 if [[ ${2:-} == test ]]; then

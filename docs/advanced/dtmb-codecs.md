@@ -53,7 +53,7 @@ For a long synthetic run use `./test_longrun 86400` (signal seconds).
 Timing a continuous RF source separately is necessary to establish real-time
 throughput. The GPU test prints SKIPPED without an available backend.
 
-The sweep sends identical samples to the native core, the SI fix, the previous
+The sweep sends identical samples to the native core, the SI and centre fixes, the previous
 centre patch and the experimental estimator. The profile labels describe
 synthetic settings. They contain no off-air recording of the named channel.
 The threshold report shows the lowest sampled C/N with packets and zero
@@ -74,3 +74,17 @@ Private decoder builds include davs2 and uavs3d, plus the AVS+ and DRA patch.
 Check decoders.txt in the package documentation for the compiled inventory.
 AVS2, AVS3, AVS1, HE-AAC v1/v2 and Layer I require independent playback
 samples. Do not infer broadcast compliance from the inventory.
+
+### 546 MHz acquisition regression
+
+Run `python3 ci/dtmb/field_replay.py CAPTURE_DIR ./openwebrx-dtmb` against the
+unpacked capture directory. The default check requires aligned packets and TS
+lock. Use `--tracking-only` for the separate centre-retention check. Keep the
+recording local.
+
+A three-second RSP1 CF32 recording at 10 MS/s identified PN945, C=3780,
+16QAM 0.8 IL2. The unmodified reference and dev1 moved the mixer about
+102.5 kHz after failed LDPC and mirror probes. Reapplying centre.patch
+after si.patch preserves the SI-confirmed tuning until reconfiguration.
+This resolves the secondary loss of tuning. The initial FEC failure remains
+reproducible even with the previous estimator and the correct centre.
