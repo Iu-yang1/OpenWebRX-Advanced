@@ -1,8 +1,10 @@
 """Share one fragmented MP4 encoder per multiplex, service and audio track."""
 from contextlib import contextmanager
+import logging
 import os
 from queue import Empty, Full, Queue
 import subprocess
+from time import monotonic
 from threading import Event, Lock, Thread, Timer
 
 from owrx.dtmb_guide import PRIVATE, probe_programs
@@ -109,24 +111,32 @@ class ProgramStream:
     def feed(self, pipe, mux, source, sample):
         try:
             pipe.write(sample)
+            last = monotonic()
             while not self.stop.is_set() and not mux.stop.is_set() and source in mux.clients:
-                packet = source.get(timeout=1)
+                try:
+                    packet = source.get(timeout=0.5)
+                except Empty:
+                    if monotonic() - last < 14:
+                        continue
+                    logging.warning("DTMB SID %s: TS stalled for 14s", self.program)
+                    break
+                last = monotonic()
                 if not packet:
                     break
                 pipe.write(packet)
-        except (OSError, Empty):
-            pass
+        except OSError as exc:
+            logging.debug("DTMB SID %s input closed: %s", self.program, exc)
         finally:
             try:
                 pipe.close()
-            except OSError:
-                pass
+            except OSError as exc:
+                logging.debug("DTMB pipe closed: %s", exc)
 
     def run(self, subscription):
         encoder = os.getenv("OWRX_DTMB_ENCODER", "libx264")
         try:
             with subscription as (mux, source):
-                sample = bytearray(source.get(timeout=10))
+                sample = bytearray(source.get(timeout=24))
                 while len(sample) < 1536 * 1024 and not self.stop.is_set():
                     try:
                         data = source.get(timeout=0.4)
@@ -168,13 +178,15 @@ class ProgramStream:
                             timer.cancel()
                             proc.terminate()
                             writer.join()
+                    if not self.stop.is_set():
+                        logging.warning("DTMB SID %s %s encoder ended, exit %s", self.program, self.media, proc.returncode)
                     if self.ready or self.stop.is_set() or mux.stop.is_set():
                         break
                     self.init = None
                 if not self.ready:
                     self.error = "Decoder failed · " + " / ".join(t["codec"] for t in (video, sound) if t)
         except Empty:
-            pass
+            logging.info("DTMB SID %s: no TS during acquisition", self.program)
         except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
             self.error = str(exc)
         finally:

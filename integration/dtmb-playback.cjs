@@ -102,6 +102,12 @@ const assert = require("node:assert/strict");
                     throw new Error(video.error?.message || status);
                 return !video.hidden && (radio || video.videoWidth > 0) && video.currentTime > 0.1;
             }, fixture === "audio.mp4", {timeout:15000});
+            if (fixture === "broadcast.mp4") {
+                await page.waitForFunction(() => Observation.get("tv").currentTime > 2.5);
+                const previous = await page.evaluate(() => DtmbPlayer.url);
+                await page.waitForFunction(old => DtmbPlayer.url && DtmbPlayer.url !== old &&
+                    Observation.get("tv").currentTime > 0.2, previous, {timeout:15000});
+            }
             await page.evaluate(file => {
                 const lit = name => document.querySelector('[data-tv-light="' + name + '"]').classList.contains("drm-on");
                 if (lit("Video") !== (file !== "audio.mp4") || lit("Audio") !== (file !== "video.mp4"))

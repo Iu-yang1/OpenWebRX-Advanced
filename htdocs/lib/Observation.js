@@ -367,7 +367,9 @@ globalThis.DtmbPlayer = {
         this.light("TS", state === 2 && !!m[14]);
         Observation.get("tv-quality").textContent = state > 0 && m.length ?
             "C/N " + m[0].toFixed(1) + " · MER " + m[1].toFixed(1) + " dB" : "";
-        if (!this.videoReady) this.display(["Searching · no signal lock", "PN sync · acquiring TS",
+        if (!this.videoReady && state === 1 && m[3] > 0 && !m[14]) {
+            this.display("PN sync · FEC failing · waiting for TS");
+        } else if (!this.videoReady) this.display(["Searching · no signal lock", "PN sync · acquiring TS",
             this.playing ? "Decoding · buffering" : "Transport stream"][state] || "Waiting for IQ");
     },
     toggleAnalysis(button) {
@@ -711,17 +713,28 @@ globalThis.DtmbPlayer = {
                 const radio = mime.startsWith("audio/");
                 const withAudio = mime.includes("mp4a") || !mime.includes("codecs");
                 Observation.get("tv-notice").textContent = response.headers.get("X-DTMB-Notice") || "";
+                const reconnect = () => {
+                    if (!this.active || this.abort !== abort || !this.playing) return;
+                    clearTimeout(this.retry);
+                    this.display("Live stream interrupted · reconnecting");
+                    this.retry = setTimeout(() => this.start("mp4"), 1500);
+                };
                 video.onplaying = () => {
                     this.videoReady = true;
                     this.light("Video", !radio);
                     this.light("Audio", withAudio);
                     this.display(radio ? "Radio · audio only" : "");
                 };
-                video.onwaiting = video.onended = video.onerror = () => {
+                video.onended = video.onerror = () => {
+                    this.light("Video", false);
+                    this.light("Audio", false);
+                    reconnect();
+                };
+                video.onwaiting = () => {
                     this.videoReady = false;
                     this.light("Video", false, !radio && !!video.error);
                     this.light("Audio", false, withAudio && !!video.error);
-                    this.display(video.error ? "Video decode failed" : video.ended ? "Stream ended" : "Buffering");
+                    this.display("Buffering");
                 };
                 video.hidden = false;
                 media = new MediaSource();
@@ -758,11 +771,11 @@ globalThis.DtmbPlayer = {
         } catch (error) {
             if (!abort.signal.aborted) {
                 status.textContent = error.message;
-                const retry = mode === "mp4" && error.status === 504 && this.active;
+                const retry = mode === "mp4" && this.active && (error.status === 504 || error instanceof TypeError);
                 if (error.status === 422 && Observation.get("tv-program").length === 1)
                     await this.scan(abort.signal);
                 if (abort.signal.aborted) return;
-                this.display(retry ? "No signal lock · retrying" : error.message);
+                this.display(retry ? "Waiting for live stream · retrying" : error.message);
                 if (retry) this.retry = setTimeout(() => this.start("mp4"), 3000);
             }
         } finally {

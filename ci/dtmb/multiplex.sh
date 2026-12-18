@@ -12,3 +12,12 @@ for width in 8 6; do
     grep '^Lock 2' "mux$width.log" | tail -1
     grep '^metrics ' "mux$width.log" | tail -1
 done
+# PN945 / 16QAM / 4/5 / IL2, continuous receiver across a weak-to-clean transition.
+{
+    ./replay 8 9 < multi.ts
+    ./replay 8 9 < multi.ts
+    ./replay 8 16 < multi.ts
+} | ./openwebrx-dtmb 10000000 8 4 0 0 > recovery.ts 2> recovery.log
+grep 'Reacquiring DTMB' recovery.log
+grep '^Lock 2' recovery.log | tail -1
+ffprobe -v quiet -show_entries program=program_id -of csv recovery.ts | grep '^program,101'

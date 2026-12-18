@@ -1,3 +1,9 @@
+openwebrx (1.2.133+advanced.v1.2.1+live1) bookworm; urgency=medium
+
+  * Buffer live TS by packet count and recover interrupted DTMB playback.
+
+ -- OpenWebRX-Advanced contributors <Iu-yang1@users.noreply.github.com>  Fri, 18 Dec 2026 02:45:00 +0000
+
 openwebrx (1.2.133+advanced.v1.2.1) bookworm; urgency=medium
 
   * Support private AVS+ and DRA decoding for DTMB broadcasts.

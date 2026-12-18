@@ -1,6 +1,7 @@
 """Shared DTMB demodulation for authenticated observation clients."""
 from contextlib import contextmanager
 import json
+import logging
 import math
 import os
 import queue
@@ -51,6 +52,8 @@ class Multiplex:
                 self.plot = message[5:]
             elif message.startswith("metrics "):
                 self.metrics = json.loads(message[8:])
+            elif message.startswith("Reacquiring"):
+                logging.info("%s Hz: %s", self.frequency, message)
             elif message.startswith("Lock "):
                 self.status = message
 
@@ -60,17 +63,16 @@ class Multiplex:
                 try:
                     subscriber.put_nowait(data)
                 except queue.Full:
+                    logging.warning("DTMB %s Hz subscriber exceeded TS buffer", self.frequency)
                     self.clients.remove(subscriber)
 
     def dispatch(self):
-        # read1() may split a packet. New subscribers must start on a sync byte.
-        pending = bytearray()
-        while data := self.decoder.stdout.read1(65536):
-            pending.extend(data)
-            size = len(pending) // 188 * 188
+        # Budget the queue in TS packets, independent of LDPC callback size.
+        # 128 x 348 packets holds 9.3 s at 7.22 Mbps during probing.
+        while data := self.decoder.stdout.read(348 * 188):
+            size = len(data) // 188 * 188
             if size:
-                self.publish(bytes(pending[:size]))
-                del pending[:size]
+                self.publish(data[:size])
 
     def run(self):
         try:
@@ -170,7 +172,7 @@ class TelevisionController(ObservationController):
             return self.play(key, program, audio)
         with subscribe(key) as (mux, subscriber):
             try:
-                first = subscriber.get(timeout=12)
+                first = subscriber.get(timeout=24)
             except queue.Empty:
                 return self.reply({"error": mux.status}, 504)
             if mode == "scan":
@@ -207,7 +209,7 @@ class TelevisionController(ObservationController):
             output.write(data)
             if mux.stop.is_set() and subscriber.empty():
                 break
-            data = subscriber.get(timeout=10)
+            data = subscriber.get(timeout=18)
 
     def play(self, key, program, audio):
         with watch(key, program, audio, subscribe(key)) as (stream, client):
