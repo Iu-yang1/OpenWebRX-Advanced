@@ -70,7 +70,7 @@ int main(int argc, char** argv) {
             seq = t.seq;
             // Reacquire a stale PN/SI solution only after sustained failures.
             // Throttled probes are not counted as failed codewords.
-            if (t.packets > previousPackets) {
+            if (t.packets != previousPackets) {
                 stalled = 0;
                 if (t.tsLock) attempts = 0;
             } else if (stalled >= rate * (3u << std::min(attempts, 2u))) {
@@ -88,6 +88,7 @@ int main(int argc, char** argv) {
         }
     }
     rx.flush();
+    if (rx.telemetry(t, seq)) report(t);
     if (std::fflush(stdout)) return 4;
     return std::ferror(stdin) ? 1 : 0;
 }

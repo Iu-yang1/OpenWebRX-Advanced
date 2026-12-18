@@ -48,16 +48,21 @@ if [[ ${2:-} == test ]]; then
         done
     done
     # Diagnostic sweep: record actual FEC counts and elapsed time, including failed locks.
-    echo 'profile,il,cn,compute,elapsed,good,bad,ts_bytes' > performance.csv
+    echo 'profile,il,cn,requested_backend,actual_backend,elapsed_ms,good,bad,dropped,skipped,packets,frame_loss_pct,codeword_error_rate,ts_bytes' > performance.csv
     for profile in "538 2 1 1" "546 2 2 2" "650 1 1 2" "658 0 1 0"; do
         read -r freq pn map rate <<< "$profile"
         for snr in 6 9 12 15 18 21 24 27; do
             tag="sweep-$freq-$snr"
             ./replay 8 "$snr" explicit "$pn" "$map" "$rate" 1 445 -0.7 -15 86 > sweep.iq
-            start=$(date +%s%N)
-            ./openwebrx-dtmb 10000000 8 4 0 0 < sweep.iq > "$tag.ts" 2> "$tag.log"
-            elapsed=$(( ($(date +%s%N)-start)/1000000 ))
-            python3 "$here/performance.py" "$freq" "$snr" "$elapsed" "$tag" >> performance.csv
+            modes=(0)
+            if [[ ${DTMB_VULKAN:-0} == 1 ]]; then modes+=(2); fi
+            for mode in "${modes[@]}"; do
+                out="$tag-$mode"
+                start=$(date +%s%N)
+                ./openwebrx-dtmb 10000000 8 4 0 "$mode" < sweep.iq > "$out.ts" 2> "$out.log"
+                elapsed=$(( ($(date +%s%N)-start)/1000000 ))
+                python3 "$here/performance.py" "$freq" "$snr" "$elapsed" "$out" "$mode" >> performance.csv
+            done
         done
     done
     rm -f sweep.iq
