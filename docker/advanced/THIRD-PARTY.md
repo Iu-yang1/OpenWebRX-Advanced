@@ -30,3 +30,9 @@ DTMB private FFmpeg 7.1.2 (GPL v2 or later, libx264 enabled) uses the
 `/usr/share/doc/openwebrx-dtmb/codecs`. libx264 is supplied by the distribution
 (GPL, see the installed package copyright). Software licenses do not grant
 separate patent rights.
+
+The private FFmpeg build also links [davs2](https://github.com/pkuvcl/davs2/tree/b41cf117452e2d73d827f02d3e30aa20f1c721ac)
+(GPL v2 license text) and [uavs3d](https://github.com/uavs3/uavs3d/tree/0e20d2c291853f196c68922a264bcd8471d75b68)
+(BSD 3-clause). Both source archives and COPYING files are included under
+`/usr/share/doc/openwebrx-dtmb/codecs`. Broadcast profile and patent licensing
+must be evaluated separately for distribution.

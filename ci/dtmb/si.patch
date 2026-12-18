@@ -1,0 +1,19 @@
+--- dtmb_rx.cpp
++++ dtmb_rx.cpp
+@@ -525,6 +525,8 @@
+             for (int i = 0; i < kDataSymbols; i++) { b.data[(size_t)i] = sym1[(size_t)(kSiSymbols + i)]; b.dvar[(size_t)i] = var1[(size_t)(kSiSymbols + i)]; }
+             normalise(b);
+         }
++        // Select the current SI hypothesis before binding the first decoded body.
++        { Prof::Scope pi(prof, 3); updateSi(tryOfdm, trySingle); }
+         Body& act = body[siOk && carriers == 1 ? 1 : 0];   // the one that carries the signal (before the system information is known: the multi-carrier one, for the display)
+         // The noise estimate comes from the headers; whatever hits the body alone (an impulse, a level step, interference that comes and goes) is not in it.
+         // The decision error of the frame is: when it is clearly larger than the estimate, the whole frame gets the larger variance, so that the decoder
+@@ -547,7 +549,6 @@
+             const double cn = noise > 0 ? 10.0 * std::log10(std::max(1e-6, chanEnergy / noise)) : 99.0;
+             if (!snrInit) { snrPn = cn; snrInit = true; } else snrPn += 0.2 * (cn - snrPn);
+         }
+-        { Prof::Scope pi(prof, 3); updateSi(tryOfdm, trySingle); }
+         // a lock that never produces system information: too weak to use, or the header fit is wrong (a bad carrier offset); look again
+         if (!siOk && frames >= 200 && snrPn < -15.0) { loseLock("signal too weak"); return true; }
+         // (a lock with a good header fit stays, whatever the body is: a signal this receiver does not know shows its constellation and C/N)

@@ -5,7 +5,7 @@ import os
 from queue import Empty, Full, Queue
 import subprocess
 from time import monotonic
-from threading import Event, Lock, Thread, Timer
+from threading import Event, Lock, Thread
 
 from owrx.dtmb_guide import PRIVATE, probe_programs
 
@@ -50,20 +50,26 @@ def select_tracks(services, program, audio):
     return video, sound, " · ".join(messages)
 
 
-def track_command(video, sound, encoder):
+def track_command(video, sound, encoder, remux=True):
     private = PRIVATE / "ffmpeg"
-    extended = private.exists() and any(t and t["codec"] in ("AVS+", "AVS1", "cavs", "DRA")
+    extended = private.exists() and any(t and t["codec"] in ("AVS+", "AVS1", "cavs", "avs2", "avs3", "DRA")
                                         for t in (video, sound))
     args = [str(private) if extended else "ffmpeg", "-loglevel", "error"]
     options = encoder_options("libx264" if extended else encoder)
-    if video and options[0] == "-vaapi_device":
+    copy_video = remux and video and video.get("remux")
+    copy_audio = remux and sound and sound.get("remux")
+    if video and not copy_video and options[0] == "-vaapi_device":
         args.extend(options[:2])
         options = options[2:]
-    args.extend(["-analyzeduration", "5000000", "-probesize", "4194304", "-f", "mpegts", "-i", "pipe:0"])
+    # The first burst must yield a fragment without waiting for more TS or EOF.
+    args.extend(["-analyzeduration", "1500000", "-probesize", "1048576", "-f", "mpegts", "-i", "pipe:0"])
     if video:
-        args.extend(["-map", f"0:i:{video['pid']}", *options, "-fps_mode", "passthrough", "-g", "25"])
+        args.extend(["-map", f"0:i:{video['pid']}"])
+        args.extend(["-c:v", "copy"] if copy_video else [*options, "-fps_mode", "passthrough", "-g", "25"])
     if sound:
-        args.extend(["-map", f"0:i:{sound['pid']}", "-af", "aresample=async=1000:min_hard_comp=0.100", "-c:a", "aac", "-ac", "2"])
+        args.extend(["-map", f"0:i:{sound['pid']}"])
+        args.extend(["-c:a", "copy", "-bsf:a", "aac_adtstoasc"] if copy_audio else
+                    ["-af", "aresample=async=1000:min_hard_comp=0.100", "-c:a", "aac", "-ac", "2"])
     return args + ["-f", "mp4", "-movflags", "frag_keyframe+delay_moov+default_base_moof",
                    "-frag_duration", "1000000", "pipe:1"]
 
@@ -134,13 +140,19 @@ class ProgramStream:
             except OSError as exc:
                 logging.debug("DTMB pipe closed: %s", exc)
 
-    def run(self, subscription):
+    def monitor(self, proc, done):
+        while not done.wait(0.5):
+            if self.stop.is_set() or monotonic() - self.last_output > 30:
+                proc.kill()
+                return
+
+    def run(self, subscription, remux=True):
         encoder = os.getenv("OWRX_DTMB_ENCODER", "libx264")
         try:
             with subscription as (mux, source):
                 sample = bytearray(source.get(timeout=24) or b"")
                 eof = not sample
-                while len(sample) < 4 * 1024 * 1024 and not self.stop.is_set():
+                while not eof and len(sample) < 4 * 1024 * 1024 and not self.stop.is_set():
                     try:
                         data = source.get(timeout=0.4)
                     except Empty:
@@ -158,28 +170,34 @@ class ProgramStream:
                     attempts.append((video, sound, "libx264"))
                 if video and sound:
                     attempts.extend([(video, None, "libx264"), (None, sound, "libx264")])
-                for picture, audio, name in attempts:
+                copy = remux and any(t and t.get("remux") for t in (video, sound))
+                if copy:
+                    attempts.insert(0, (video, sound, encoder))
+                for index, (picture, audio, name) in enumerate(attempts):
                     self.media = "av" if picture and audio else "video" if picture else "audio"
                     if picture != video:
                         self.notice = "Video unavailable · audio only"
                     elif audio != sound:
                         self.notice = "Audio unavailable · video only"
-                    args = track_command(picture, audio, name)
+                    args = track_command(picture, audio, name, copy and index == 0)
                     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
                         writer = Thread(target=self.feed, args=(proc.stdin, mux, source, sample, eof), daemon=True)
                         writer.start()
-                        timer = Timer(30, proc.kill)
-                        timer.start()
+                        done = Event()
+                        self.last_output = monotonic()
+                        monitor = Thread(target=self.monitor, args=(proc, done), daemon=True)
+                        monitor.start()
                         try:
                             for fragment in fragments(proc.stdout):
                                 if self.stop.is_set():
                                     break
                                 if self.init:
-                                    timer.cancel()
+                                    self.last_output = monotonic()
                                     self.ready = True
                                 self.distribute(fragment)
                         finally:
-                            timer.cancel()
+                            done.set()
+                            monitor.join()
                             if proc.poll() is None:
                                 proc.terminate()
                                 try:
@@ -214,14 +232,14 @@ programs = {}
 
 
 @contextmanager
-def watch(key, program, audio, subscription):
-    identity = key, program, audio
+def watch(key, program, audio, subscription, remux=True):
+    identity = key, program, audio, remux
     client = Queue(16)
     with guard:
         stream = programs.get(identity)
         if stream is None or stream.stop.is_set():
             stream = programs[identity] = ProgramStream(program, audio)
-            Thread(target=stream.run, args=(subscription,), daemon=True).start()
+            Thread(target=stream.run, args=(subscription, remux), daemon=True).start()
         stream.clients.add(client)
     try:
         yield stream, client

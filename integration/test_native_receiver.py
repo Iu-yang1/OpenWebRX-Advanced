@@ -761,6 +761,8 @@ class TestNativeReceiver(unittest.TestCase):
     def test_airspy_runtime_gain_connector_commands(self):
         from owrx.source.airspy import AirspySource
         source = AirspySource.__new__(AirspySource)
+        source.gainFile = None
+        source.savedGain = None
         source.commandMapper = None
         source.advancedConnector = True
         source.modificationLock = threading.RLock()

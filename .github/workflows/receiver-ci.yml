@@ -4,6 +4,9 @@ on:
     branches: [master, feature/p0-p2-receiver, release/v1.0.0, feature/v1.1-spectrum-dsp]
   pull_request:
   workflow_dispatch:
+env:
+  AISLOP_NO_TELEMETRY: "1"
+  AISLOP_NO_UPDATE_NOTIFIER: "1"
 permissions:
   contents: read
 jobs:

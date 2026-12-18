@@ -27,6 +27,7 @@ class Multiplex:
         self.channel = NativeObservation(SdrService.getSource(source), request)
         self.width = width
         self.clients = set()
+        self.retirement = None
         self.stop = threading.Event()
         self.status = "Waiting for IQ"
         self.decoder = None
@@ -104,6 +105,14 @@ lock = threading.Lock()
 active = {}
 
 
+def retire(key, mux):
+    with lock:
+        if active.get(key) is mux and not mux.clients:
+            del active[key]
+            mux.stop.set()
+            mux.channel.cancel()
+
+
 @contextmanager
 def subscribe(key):
     subscriber = queue.Queue(128)
@@ -112,6 +121,9 @@ def subscribe(key):
         if mux is None or mux.stop.is_set():
             mux = active[key] = Multiplex(*key)
             threading.Thread(target=mux.run, daemon=True).start()
+        if mux.retirement:
+            mux.retirement.cancel()
+            mux.retirement = None
         mux.clients.add(subscriber)
     try:
         yield mux, subscriber
@@ -119,9 +131,10 @@ def subscribe(key):
         with lock:
             mux.clients.discard(subscriber)
             if not mux.clients and active.get(key) is mux:
-                del active[key]
-                mux.stop.set()
-                mux.channel.cancel()
+                # Keep the demodulator locked across browser retries and SID changes.
+                mux.retirement = threading.Timer(6, retire, args=(key, mux))
+                mux.retirement.daemon = True
+                mux.retirement.start()
 
 
 class TelevisionController(ObservationController):
@@ -212,17 +225,23 @@ class TelevisionController(ObservationController):
             data = subscriber.get(timeout=18)
 
     def play(self, key, program, audio):
-        with watch(key, program, audio, subscribe(key)) as (stream, client):
+        remux = self.request.query.get("remux") == ["1"]
+        with watch(key, program, audio, subscribe(key), remux) as (stream, client):
             try:
                 first = client.get(timeout=48)
             except queue.Empty:
                 first = None
             if first is None:
                 return self.reply({"error": stream.error or "No signal lock"}, 422 if stream.error else 504)
-            mime = {"av": 'video/mp4; codecs="avc1.640028,mp4a.40.2"',
-                    "video": 'video/mp4; codecs="avc1.640028"',
-                    "audio": 'audio/mp4; codecs="mp4a.40.2"'}
-            self.stream_headers(mime[stream.media], stream.notice)
+            codecs = []
+            if stream.media != "audio":
+                pos = stream.init.find(b"avcC")
+                profile = stream.init[pos+5:pos+8].hex() if pos >= 0 else "640028"
+                codecs.append("avc1." + profile)
+            if stream.media != "video":
+                codecs.append("mp4a.40.2")
+            kind = "audio" if stream.media == "audio" else "video"
+            self.stream_headers(f'{kind}/mp4; codecs="{",".join(codecs)}"', stream.notice)
             try:
                 self.handler.wfile.write(stream.init)
                 self.forward(stream, client, first, self.handler.wfile)

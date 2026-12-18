@@ -135,7 +135,15 @@ def probe_programs(sample):
                 codec, kind = "DRA", "audio"
             if kind not in ("audio", "video"):
                 continue
-            tracks.append(dict(pid=pid, codec=codec, kind=kind, encrypted=pid in encrypted,
+            # Only progressive 8-bit AVC and ordinary ADTS AAC-LC are candidates
+            # for the browser copy path. LATM requires decoding.
+            copy = (codec == "h264" and stream.get("pix_fmt") == "yuv420p"
+                    and stream.get("field_order") == "progressive"
+                    and stream.get("profile") in ("Constrained Baseline", "Main", "High")
+                    and 0 < stream.get("level", 0) <= 41) or (
+                        codec == "aac" and stream.get("profile") == "LC"
+                        and stream.get("channels") in (1, 2))
+            tracks.append(dict(remux=copy, pid=pid, codec=codec, kind=kind, encrypted=pid in encrypted,
                                language=stream.get("tags", {}).get("language", "Audio")))
         programs.append({
             "id": item["program_id"], "tracks": tracks,

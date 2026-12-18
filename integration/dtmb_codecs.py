@@ -54,3 +54,40 @@ for delay in (0.44, -0.36):
         return float(streams[1]["start_time"]) - float(streams[0]["start_time"])
     print("A/V offset", offset(ts), offset(media))
     assert abs(offset(ts) - offset(media)) < 0.05
+
+# Confirm the copy path preserves the decoded pictures, including B-frame order.
+avc = subprocess.check_output(["ffmpeg", "-v", "error", "-i", "fixture.ts", "-c:v", "libx264",
+                               "-pix_fmt", "yuv420p", "-g", "25", "-c:a", "aac", "-f", "mpegts", "pipe:1"])
+v, a, _ = select_tracks(probe_programs(avc), 0, 0)
+assert v["remux"] and a["remux"], (v, a)
+cmd = track_command(v, a, "libx264")
+assert cmd.count("copy") == 2 and "copy" not in track_command(v, a, "libx264", False)
+remuxed = subprocess.check_output(cmd, input=avc, timeout=20)
+
+
+def picture_hash(data):
+    return subprocess.check_output(["ffmpeg", "-v", "error", "-i", "pipe:0", "-map", "0:v",
+                                    "-fps_mode", "passthrough", "-f", "hash", "pipe:1"], input=data)
+
+
+assert picture_hash(avc) == picture_hash(remuxed)
+
+# Exercise real transport encapsulation and decode, including LATM signalling.
+for picture, audio_codec, flags in [
+    ("mpeg1video", "mp3", []),
+    ("mpeg4", "ac3", []),
+    ("mpeg2video", "eac3", []),
+    ("h264", "aac", ["-mpegts_flags", "+latm"]),
+    ("hevc", "aac", ["-x265-params", "pools=1:log-level=error"]),
+]:
+    raw = subprocess.check_output([
+        "ffmpeg", "-v", "error", "-i", "fixture.ts", "-t", "2",
+        "-c:v", picture, "-c:a", audio_codec, *flags, "-f", "mpegts", "pipe:1"])
+    video, audio_track, _ = select_tracks(probe_programs(raw), 0, 0)
+    assert video["codec"] == picture, video
+    assert audio_track["codec"] == ("aac_latm" if picture == "h264" else audio_codec), audio_track
+    converted = subprocess.check_output(track_command(video, audio_track, "libx264"), input=raw, timeout=30)
+    counts = subprocess.check_output([
+        "ffprobe", "-v", "error", "-count_frames", "-show_entries", "stream=nb_read_frames",
+        "-of", "csv=p=0", "pipe:0"], input=converted).splitlines()
+    assert len(counts) == 2 and min(map(int, counts)) >= 40, (picture, audio_codec, counts)
