@@ -41,7 +41,7 @@ COPY ci/native-decoders/sources.json /usr/share/openwebrx-advanced/source-lock.j
 RUN python3 /usr/local/bin/owrx-collect-licenses
 COPY docker/advanced/entrypoint.sh /usr/local/bin/owrx-entrypoint
 RUN chmod 755 /usr/local/bin/owrx-entrypoint
-USER openwebrx
+USER root
 WORKDIR /tmp
 EXPOSE 8073
 VOLUME ["/var/lib/openwebrx"]

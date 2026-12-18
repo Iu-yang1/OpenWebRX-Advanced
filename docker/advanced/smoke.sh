@@ -28,16 +28,19 @@ start() {
 }
 start
 if [[ $(docker image inspect -f '{{index .Config.Labels "io.openwebrx.variant"}}' "$image") == full-local ]]; then
-    docker exec "$name" python3 -c 'from digiham.modules import MbeSynthesizer; assert MbeSynthesizer.hasAmbe("")'
-    docker exec "$name" sh -ec 'command -v tetrarx; dpkg-query -W dxlaprs-tetra codecserver-driver-softmbe-neo libmbe-neo2'
+    docker exec -u openwebrx "$name" python3 -c 'from digiham.modules import MbeSynthesizer; assert MbeSynthesizer.hasAmbe("")'
+    docker exec -u openwebrx "$name" sh -ec 'command -v tetrarx; dpkg-query -W dxlaprs-tetra codecserver-driver-softmbe-neo libmbe-neo2'
 fi
-docker exec "$name" python3 -c 'import json; from pathlib import Path; p=Path("/usr/share/openwebrx-advanced/licenses"); m=json.loads((p/"packages.json").read_text()); assert m["packages"]; assert all(row["license_file"] is None or (p/row["license_file"]).is_file() for row in m["packages"])'
+docker exec -u openwebrx "$name" python3 -c 'import json; from pathlib import Path; p=Path("/usr/share/openwebrx-advanced/licenses"); m=json.loads((p/"packages.json").read_text()); assert m["packages"]; assert all(row["license_file"] is None or (p/row["license_file"]).is_file() for row in m["packages"])'
 # Disposable credential only, validates the real CLI and persisted user state.
-docker exec -e OWRX_PASSWORD=ci-only-disposable-password "$name" openwebrx admin --noninteractive adduser image-smoke
-docker exec "$name" openwebrx admin hasuser image-smoke
+docker exec -u openwebrx -e OWRX_PASSWORD=ci-only-disposable-password "$name" openwebrx admin --noninteractive adduser image-smoke
+docker exec -u openwebrx "$name" openwebrx admin hasuser image-smoke
 docker stop -t 30 "$name"
 docker rm "$name"
+# Simulate a previous image with incompatible ownership and private credentials.
+docker run --rm --user root --entrypoint sh -v "$volume":/var/lib/openwebrx "$image" -ec 'chown -R 12345:12345 /var/lib/openwebrx; chmod 700 /var/lib/openwebrx; chmod 600 /var/lib/openwebrx/users.json; sha256sum /var/lib/openwebrx/users.json > /var/lib/openwebrx/ci-users.sha256'
 start
-docker exec "$name" openwebrx admin hasuser image-smoke
+docker exec -u openwebrx "$name" sh -ec 'sha256sum -c /var/lib/openwebrx/ci-users.sha256; test "$(stat -c %a /var/lib/openwebrx/users.json)" = 600; test "$(stat -c %u /var/lib/openwebrx/users.json)" = "$(id -u)"'
+docker exec -u openwebrx "$name" openwebrx admin hasuser image-smoke
 docker stop -t 30 "$name"
 docker logs "$name"
