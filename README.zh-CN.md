@@ -1,5 +1,16 @@
 # OpenWebRX-Advanced 中文说明
 
+适用于 Linux amd64 的 Full-local 镜像。使用命名卷保留台站数据，升级前请先备份。
+
+```bash
+docker pull ghcr.io/iu-yang1/openwebrx-advanced:2.2.1
+docker run -d --name openwebrx --restart unless-stopped --shm-size=256m \
+  -p 8073:8073 -v station-data:/var/lib/openwebrx ghcr.io/iu-yang1/openwebrx-advanced:2.2.1
+docker exec -it openwebrx openwebrx admin adduser admin
+```
+
+[http://localhost:8073/](http://localhost:8073/) · [Docker Compose / USB](docker/advanced/README.md)
+
 [English README](README.md) · [版本发布](https://github.com/Iu-yang1/OpenWebRX-Advanced/releases)
 
 OpenWebRX-Advanced 是基于 OpenWebRX+ 的独立社区分支，面向业余无线电、弱信号收听和无线电观测，重点建设专业接收 DSP、原生解码器、网络接收机界面与可复现的台站升级流程。

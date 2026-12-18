@@ -41,7 +41,7 @@ jobs:
       - name: Package native test builds
         run: |
           mkdir dist
-          cp openwebrx-dtmb.deb dist/openwebrx-dtmb_1.2.1-4_amd64.deb
+          cp openwebrx-dtmb.deb dist/openwebrx-dtmb_2.2.1-1_amd64.deb
           if [ "$DIST" = bookworm ]; then
             apt-get install -y --no-install-recommends build-essential dpkg-dev debhelper dh-python python3-all python3-setuptools python3-distutils-extra
             dpkg-buildpackage -b -us -uc
@@ -57,7 +57,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: matrix.image == 'debian:12'
         with:
-          name: openwebrx-dtmb-v1.2.1-app
+          name: openwebrx-dtmb-v2.2.1-app
           path: app/
       - uses: actions/upload-artifact@v4
         with:
@@ -102,7 +102,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: openwebrx-dtmb-v1.2.1-app
+          name: openwebrx-dtmb-v2.2.1-app
           path: app
       - uses: actions/download-artifact@v4
         with:
@@ -117,7 +117,7 @@ jobs:
           sha256sum *.deb > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: openwebrx-v1.2.1-update-resolute-amd64
+          name: openwebrx-v2.2.1-update-resolute-amd64
           path: dist/
   test-images:
     if: github.ref_name != 'test/dtmb-ui'
@@ -147,11 +147,11 @@ jobs:
       - name: Build and verify published HTTP port and Full-local runtime
         run: |
           set -euo pipefail
-          image=openwebrx-advanced:v1.2.1
+          image=openwebrx-advanced:v2.2.1
           docker buildx build --load --build-context station=./station --build-arg OWRX_REVISION="$GITHUB_SHA" -f docker/advanced/Dockerfile -t "$image" .
           bash docker/advanced/smoke.sh "$image"
           docker run --rm "$image" openwebrx-dtmb 10000000 8 4 </dev/null
-          docker run --rm "$image" openwebrx --version 2>&1 | grep -F 'advanced.v1.2.1'
+          docker run --rm "$image" openwebrx --version 2>&1 | grep -F 'advanced.v2.2.1'
           mkdir out
           cp docker/advanced/{compose*.yaml,README.md,THIRD-PARTY.md} out/
           cd out
@@ -171,7 +171,7 @@ jobs:
           sha256sum *.tar.gz *.json *.yaml *.md > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: openwebrx-v1.2.1-docker-full-local-amd64
+          name: openwebrx-v2.2.1-docker-full-local-amd64
           path: out/
           compression-level: 0
 
@@ -188,11 +188,11 @@ jobs:
           cp out/licenses.tar.gz station/
           (cd station && sha256sum connectors/*.deb upgrade.sh THIRD-PARTY.md licenses.tar.gz > extras && sed -i '/  install.sh$/d' SHA256SUMS && cat extras >> SHA256SUMS && rm extras && sha256sum install.sh >> SHA256SUMS && sha256sum -c SHA256SUMS)
           docker run --rm -v "$PWD/station:/station:ro" -v "$PWD/ci/dtmb:/checks:ro" ubuntu:26.04 bash /checks/fresh.sh
-          tar -czf openwebrx-v1.2.1-resolute-amd64.tar.gz -C station .
-          sha256sum openwebrx-v1.2.1-resolute-amd64.tar.gz > SHA256SUMS
+          tar -czf openwebrx-v2.2.1-resolute-amd64.tar.gz -C station .
+          sha256sum openwebrx-v2.2.1-resolute-amd64.tar.gz > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: openwebrx-v1.2.1-resolute-full
+          name: openwebrx-v2.2.1-resolute-full
           path: |
-            openwebrx-v1.2.1-resolute-amd64.tar.gz
+            openwebrx-v2.2.1-resolute-amd64.tar.gz
             SHA256SUMS

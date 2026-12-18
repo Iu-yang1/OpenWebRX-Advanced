@@ -1,3 +1,10 @@
+openwebrx (1.2.133+advanced.v2.2.1) bookworm; urgency=medium
+
+  * Support AVS+ and DRA playback, PID selection and audio-only DTMB services.
+  * Preserve A/V timestamps and retain confirmed tuning during FEC recovery.
+
+ -- OpenWebRX-Advanced contributors <Iu-yang1@users.noreply.github.com>  Fri, 18 Dec 2026 05:00:00 +0000
+
 openwebrx (1.2.133+advanced.v1.2.1.live3) bookworm; urgency=medium
 
   * Preserve broadcast audio/video timestamps and correct audio clock drift.
