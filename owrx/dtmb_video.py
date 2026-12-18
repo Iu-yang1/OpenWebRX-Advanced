@@ -61,7 +61,7 @@ def track_command(video, sound, encoder):
         options = options[2:]
     args.extend(["-analyzeduration", "1500000", "-probesize", "1572864", "-f", "mpegts", "-i", "pipe:0"])
     if video:
-        args.extend(["-map", f"0:i:{video['pid']}", *options, "-g", "25"])
+        args.extend(["-map", f"0:i:{video['pid']}", *options, "-fps_mode", "passthrough", "-g", "25"])
     if sound:
         args.extend(["-map", f"0:i:{sound['pid']}", "-af", "aresample=async=1000:min_hard_comp=0.100", "-c:a", "aac", "-ac", "2"])
     return args + ["-f", "mp4", "-movflags", "frag_keyframe+delay_moov+default_base_moof",
