@@ -108,9 +108,11 @@ class ProgramStream:
                 except Full:
                     self.clients.remove(client)
 
-    def feed(self, pipe, mux, source, sample):
+    def feed(self, pipe, mux, source, sample, eof=False):
         try:
             pipe.write(sample)
+            if eof:
+                return
             last = monotonic()
             while not self.stop.is_set() and not mux.stop.is_set() and source in mux.clients:
                 try:
@@ -136,13 +138,15 @@ class ProgramStream:
         encoder = os.getenv("OWRX_DTMB_ENCODER", "libx264")
         try:
             with subscription as (mux, source):
-                sample = bytearray(source.get(timeout=24))
+                sample = bytearray(source.get(timeout=24) or b"")
+                eof = not sample
                 while len(sample) < 4 * 1024 * 1024 and not self.stop.is_set():
                     try:
                         data = source.get(timeout=0.4)
                     except Empty:
                         break
                     if not data:
+                        eof = True
                         break
                     sample.extend(data)
                 if not sample or self.stop.is_set():
@@ -162,7 +166,7 @@ class ProgramStream:
                         self.notice = "Audio unavailable · video only"
                     args = track_command(picture, audio, name)
                     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
-                        writer = Thread(target=self.feed, args=(proc.stdin, mux, source, sample), daemon=True)
+                        writer = Thread(target=self.feed, args=(proc.stdin, mux, source, sample, eof), daemon=True)
                         writer.start()
                         timer = Timer(30, proc.kill)
                         timer.start()

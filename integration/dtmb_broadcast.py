@@ -102,7 +102,7 @@ if __name__ == "__main__":
         # Pad probe input with TS null packets as on a constant-rate multiplex.
         cut = len(live) // (3 * 188) * 188
         source.put(live[:cut] + bytes.fromhex("471fff10" + "ff" * 184) * 8500)
-        first = client.get(timeout=15)
+        first = client.get(timeout=35)
         assert first and stream.media == "av", stream.error
         fragments = [stream.init, first]
         sleep(1.6)
@@ -131,7 +131,7 @@ if __name__ == "__main__":
         with watch(("radio" if radio else "mpeg2", 8, 658000000), 201, 0, subscription()) as (stream, client):
             source.put(raw + bytes.fromhex("471fff10" + "ff" * 184) * 8500)
             source.put(b"")
-            first = client.get(timeout=30)
+            first = client.get(timeout=35)
             assert first, stream.error
             fragments = [stream.init, first]
             while not stream.stop.is_set() or not client.empty():

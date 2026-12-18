@@ -54,7 +54,8 @@ if [[ ${2:-} == test ]]; then
         read -r freq pn map rate <<< "$profile"
         for snr in 6 9 12 15 18 21 24 27; do
             tag="sweep-$freq-$snr"
-            ./replay 8 "$snr" explicit "$pn" "$map" "$rate" 1 445 -0.7 -15 86 > sweep.iq
+            ./replay 8 "$snr" explicit "$pn" "$map" "$rate" 1 445 -0.7 -15 86 < fixture.ts > sweep.iq
+            echo "A/B sweep: $freq MHz C/N $snr dB"
             modes=(0)
             if [[ ${DTMB_VULKAN:-0} == 1 ]]; then modes+=(2); fi
             for mode in "${modes[@]}"; do

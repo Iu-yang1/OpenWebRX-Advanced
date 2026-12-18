@@ -28,7 +28,10 @@ int main(int argc, char** argv) {
     dect2::dtmb::Signal signal(config, [](uint8_t* packet) {
         if (std::fread(packet, 188, 1, stdin) != 1) {
             std::rewind(stdin);
-            if (std::fread(packet, 188, 1, stdin) != 1) std::exit(2);
+            if (std::fread(packet, 188, 1, stdin) != 1) {
+                std::fprintf(stderr, "replay: expected a nonempty seekable MPEG-TS fixture on stdin\n");
+                std::exit(2);
+            }
         }
     });
     std::vector<dect2::cf32> samples(32768);
