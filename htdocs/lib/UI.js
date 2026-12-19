@@ -6,7 +6,7 @@
 function UI() {}
 
 // We start with these values
-UI.theme = 'default';
+UI.theme = null;
 UI.theme0 = 'default';
 UI.wfTheme = null;
 UI.frame = false;
@@ -39,7 +39,7 @@ UI.sections = {
 
 // Load UI settings from local storage.
 UI.loadSettings = function() {
-    this.setTheme(LS.has('ui_theme')? LS.loadStr('ui_theme') : this.theme0);
+    this.setTheme(LS.has('ui_theme')? LS.loadStr('ui_theme') : '');
     this.setOpacity(LS.has('ui_opacity')? LS.loadInt('ui_opacity') : 100);
     this.toggleOpacity(LS.has('ui_opacityBump')? LS.loadBool('ui_opacityBump') : false);
     this.toggleCrossFreq(LS.has('ui_crossfreq')? LS.loadBool('ui_crossfreq') : false);
@@ -618,13 +618,11 @@ UI.bumpOpacity = function() {
 // Set initial user interface theme.
 UI.setDefaultTheme = function(theme) {
     this.theme0 = theme;
+    if (this.theme === "") this.setTheme("");
 };
 
 // Set user interface theme.
 UI.setTheme = function(theme) {
-    // Do not set twice
-    if (this.theme === theme) return;
-
     // Save current theme name
     this.theme = theme;
     LS.save('ui_theme', theme);

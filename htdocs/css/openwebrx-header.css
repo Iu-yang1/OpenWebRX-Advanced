@@ -29,7 +29,7 @@
 }
 
 .webrx-top-bar {
-    height:67px;
+    min-height: 67px;
 
     background: rgba(128, 128, 128, 0.15);
     margin:0;
@@ -105,7 +105,13 @@
 
 .openwebrx-main-buttons .button {
     display: block;
-    width: 55px;
+    box-sizing: border-box;
+    flex: 1 0 auto;
+    width: max-content;
+    min-width: 52px;
+    padding: 3px 5px;
+    line-height: 16px;
+    white-space: nowrap;
     cursor:pointer;
 }
 
@@ -116,7 +122,10 @@
 
 .openwebrx-main-buttons .button img,
 .openwebrx-main-buttons .button svg {
-    height: 38px;
+    display: block;
+    margin: 0 auto 2px;
+    width: 33px;
+    height: 33px;
     filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.75));
 }
 
@@ -134,6 +143,20 @@
 }
 
 
+.openwebrx-main-buttons .button br { display: none; }
+.webrx-top-bar > .openwebrx-main-buttons {
+    flex: 0 1 auto;
+    min-width: 0;
+    align-items: center;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    gap: 3px;
+}
+@media (max-width: 540px) {
+    .webrx-top-bar > .webrx-rx-avatar { display: none; }
+    .openwebrx-main-buttons .button { min-width: 38px; padding-inline: 3px; }
+    .openwebrx-main-buttons .button svg { width: 26px; height: 26px; }
+}
 .openwebrx-main-buttons {
     padding: 5px;
     display: flex;
@@ -243,7 +266,7 @@ html:lang(zh) :is(.container, .login-container, .modal, .openwebrx-map-legend) :
     font-family: var(--receiver-sc);
 }
 body > .container > #receiver-language, .login > #receiver-language, #openwebrx-map-selectors > #receiver-language {
-    background: #033745;
+    background: var(--theme-color2, #373737);
     color: #f3f9fc;
     border: 1px solid #43707a;
     border-radius: 5px;
