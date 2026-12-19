@@ -131,7 +131,7 @@ MarkerManager.prototype.remove = function(id) {
 MarkerManager.prototype.ageAll = function() {
     var now = new Date().getTime();
     var data = this.markers;
-    $.each(data, function(id, x) {
+    $.each(data, (id, x) => {
         if (x.ttl && now >= x.ttl)
             this.remove(id);
         else if (x.lastseen && !x.age(now - x.lastseen))
@@ -153,6 +153,42 @@ MarkerManager.prototype.clear = function() {
 //
 
 function Marker() {}
+
+Marker.prototype.updateTrail = function(update) {
+    if (update.trailStart == null) {
+        if (this.trailLine) this.trailLine.setMap(null);
+        this.trailLine = this.trail = null;
+        return;
+    }
+    const {lat, lon} = update.location;
+    const points = update.trail || (this.mode === update.mode && this.trail) || [];
+    const length = points.length;
+    while (points.length && points[0][0] < update.trailStart) points.shift();
+    const last = points[points.length - 1];
+    if (last && last[1] === lat && last[2] === lon) {
+        last[0] = update.lastseen;
+        if (!update.trail && length === points.length && this.trail === points) return;
+    } else {
+        points.push([update.lastseen, lat, lon]);
+        if (points.length > 128) points.shift();
+    }
+    this.trail = points;
+    if (points.length < 2) {
+        if (this.trailLine) this.trailLine.setMap(null);
+        this.trailLine = null;
+        return;
+    }
+    if (!this.trailLine) this.trailLine = this.createTrail();
+    // Unwrap longitudes backwards so the latest point stays on the marker's world.
+    let east = lon;
+    const path = [];
+    for (let i = points.length - 1; i >= 0; i--) {
+        const [, latitude, longitude] = points[i];
+        east = longitude + 360 * Math.round((east - longitude) / 360);
+        path[i] = [latitude, east];
+    }
+    this.trailLine.setPath(path);
+};
 
 // Set marker's opacity based on the supplied age. Returns TRUE
 // if the marker should still be visible, FALSE if it has to be

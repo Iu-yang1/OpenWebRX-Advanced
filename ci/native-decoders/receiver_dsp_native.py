@@ -10,7 +10,7 @@ def build_extensions(root, work, dist, lock, checkout, run):
     run("apt-get", "install", "-y", "--no-install-recommends",
         "autoconf", "automake", "libtool", "libsoapysdr-dev", "nlohmann-json3-dev")
     package = "openwebrx-dsp-native"
-    version = "1.0.0+advanced.resolute2"
+    version = "1.0.0+advanced.resolute3"
     stage = work / package
     native = stage / "usr/lib/openwebrx-advanced"
     native.mkdir(parents=True)

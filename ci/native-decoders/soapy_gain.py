@@ -35,14 +35,34 @@ def port(source):
     cpp = source / "src/app/soapy_connector.cpp"
     replace(cpp, "#include <vector>", "#include <vector>\n#include <nlohmann/json.hpp>")
     capture = Path(__file__).resolve().parents[2] / "native/dsp/iq_capture.hpp"
+    vga = capture.with_name("airspy_vga.hpp")
+    (cpp.parent / vga.name).write_bytes(vga.read_bytes())
+    replace(cpp, '#include <algorithm>', '#include <algorithm>\n#include <chrono>\n#include "airspy_vga.hpp"')
     (cpp.parent / capture.name).write_bytes(capture.read_bytes())
     replace(cpp, "#include <vector>", '#include <vector>\n#include "iq_capture.hpp"')
     replace(cpp, "\n        dev->activateStream(stream);", """
         dev->activateStream(stream);
+        const auto driver = dev->getDriverKey();
+        const bool airspy = driver == "Airspy" || driver == "airspy";
+        AirspyVga vga;
         DriverCapture capture(format, [this]() { return queryGainState(); });
         const size_t stride = SoapySDR::formatToSize(format);""")
     replace(cpp, "            if (samples_read > 0) {", """            capture.feed(buf, samples_read, stride, flags, timeNs);
-            if (samples_read > 0) {""")
+            if (samples_read > 0) {
+                if (airspy) {
+                    using namespace std::chrono;
+                    auto now = duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+                    bool ready = format == SOAPY_SDR_CF32
+                        ? vga.feed(static_cast<const float*>(buf), samples_read, 1.0f, now)
+                        : vga.feed(static_cast<const int16_t*>(buf), samples_read, 1.0f/32768, now);
+                    if (ready) {
+                        std::lock_guard<std::mutex> lock(devMutex);
+                        bool automatic = dev->getGainMode(SOAPY_SDR_RX, channel);
+                        int current = dev->getGain(SOAPY_SDR_RX, channel, "VGA");
+                        int next = vga.step(current, automatic);
+                        if (next != current) dev->setGain(SOAPY_SDR_RX, channel, "VGA", next);
+                    }
+                }""")
     anchor = "void SoapyConnector::applyChange(std::string key, std::string value) {"
     replace(cpp, anchor, """std::string SoapyConnector::queryGainState() {
     std::lock_guard<std::mutex> lock(devMutex);
@@ -68,6 +88,8 @@ def port(source):
         result["agc_supported"] = dev->hasGainMode(SOAPY_SDR_RX, channel);
         if (result["agc_supported"] == true)
             result["agc"] = dev->getGainMode(SOAPY_SDR_RX, channel);
+        if (result["driver"] == "Airspy" || result["driver"] == "airspy")
+            result["adaptive_vga"] = result.value("agc", false);
         result["gains"] = json::object();
         for (const auto &name : dev->listGains(SOAPY_SDR_RX, channel)) {
             if (name == "CURRENT") {
@@ -119,9 +141,15 @@ def port(source):
     if (key == "antenna") {
         antenna = value;""")
     # Airspy hardware AGC controls LNA/MIX only; initialize an unset VGA.
-    replace(cpp, "            dev->setGainMode(SOAPY_SDR_RX, channel, true);", """            if (dev->getDriverKey() == "Airspy" || dev->getDriverKey() == "airspy") {
-                if (dev->getGain(SOAPY_SDR_RX, channel, "VGA") == 0)
-                    dev->setGain(SOAPY_SDR_RX, channel, "VGA", 10);
+    replace(cpp, "            dev->setGainMode(SOAPY_SDR_RX, channel, true);", """            const auto driver = dev->getDriverKey();
+            if (driver == "Airspy" || driver == "airspy") {
+                dev->setGain(SOAPY_SDR_RX, channel, "VGA", 10);
+            } else if (driver == "AirspyHF" || driver == "airspyhf") {
+                // Restore SoapyAirspyHF startup settings after a manual override.
+                for (const auto &stage : dev->listGains(SOAPY_SDR_RX, channel)) {
+                    if (stage == "LNA") dev->setGain(SOAPY_SDR_RX, channel, stage, 0);
+                    if (stage == "RF") dev->setGain(SOAPY_SDR_RX, channel, stage, -24);
+                }
             }
             dev->setGainMode(SOAPY_SDR_RX, channel, true);""")
     # Private executable, not a replacement for libowrx-connector or soapy_connector.

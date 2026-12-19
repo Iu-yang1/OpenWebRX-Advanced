@@ -1259,7 +1259,9 @@ UI.updateHardwareReadback = function(state) {
     if (state.gain_family === "airspy" || state.gain_family === "airspyhf") {
         for (const [name,gain] of Object.entries(gains)) parts.push(name+" "+gain.value+(state.gain_family==="airspy"?" index":" nominal dB"));
         parts.push("Cached control state; not sample-aligned");
-        if (state.gain_family==="airspy" && state.agc) parts.push("LNA/MIX AGC; VGA fixed");
+        if (state.gain_family==="airspy" && state.agc) parts.push(state.adaptive_vga
+            ? (document.documentElement.lang === "zh-CN" ? "LNA/MIX 自动增益，VGA 自适应" : "LNA/MIX AGC + adaptive VGA")
+            : "LNA/MIX AGC; VGA fixed");
         if (state.requested_gain != null) parts.push("Saved request: "+JSON.stringify(state.requested_gain));
         if (state.gain_family==="airspyhf") parts.push("Internal digital AGC not observable");
     }

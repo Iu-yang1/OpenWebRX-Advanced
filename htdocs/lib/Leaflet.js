@@ -24,7 +24,16 @@ LMarker.prototype.setMarkerOptions = function(options) {
     }
 };
 
+LMarker.prototype.createTrail = function() {
+    const line = window.L.polyline([], {color:"#1677ce", weight:3, opacity:0.8, interactive:false});
+    return {
+        setPath: points => line.setLatLngs(points),
+        setMap: map => map ? line.addTo(map) : line.remove()
+    };
+};
+
 LMarker.prototype.setMap = function (map = null) {
+    if (this.trailLine) this.trailLine.setMap(map);
     if (map) this._marker.addTo(map); else this._marker.remove();
 };
 

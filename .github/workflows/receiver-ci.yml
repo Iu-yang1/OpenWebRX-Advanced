@@ -29,7 +29,9 @@ jobs:
           node --check htdocs/openwebrx.js
           for f in htdocs/lib/{UI,Modes,Demodulator,DemodulatorPanel,Spectrum,Waterfall,WaterfallWorker,GpuWaterfall,Observation,ReceiverControls}.js; do node --check "$f" || exit 1; done
       - name: Rendering regression
-        run: node --test test/receiver-rendering.test.cjs
+        run: node --test test/receiver-rendering.test.cjs test/map-trails.test.cjs
+      - name: Airspy VGA loop
+        run: c++ -std=c++11 -Wall -Wextra -Werror native/dsp/test_airspy_vga.cpp -o /tmp/test-vga && /tmp/test-vga
   quality:
     runs-on: ubuntu-24.04
     steps:

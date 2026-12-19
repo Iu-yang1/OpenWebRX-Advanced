@@ -200,6 +200,7 @@ MapManager.prototype.processUpdates = function(updates) {
                 self.mman.addType(update.mode);
 
                 // Update marker attributes and age
+                marker.updateTrail(update);
                 marker.update(update);
 
                 // Assign marker to map
