@@ -6,11 +6,13 @@ import tarfile
 from soapy_gain import port as port_soapy
 
 
-def build_extensions(root, work, dist, lock, checkout, run):
+def build_extensions(root, work, dist, lock, checkout, run, install=True):
     run("apt-get", "install", "-y", "--no-install-recommends",
         "autoconf", "automake", "libtool", "libsoapysdr-dev", "nlohmann-json3-dev")
     package = "openwebrx-dsp-native"
-    version = "1.0.0+advanced.resolute2"
+    bookworm = 'VERSION_CODENAME=bookworm' in Path("/etc/os-release").read_text()
+    version = "1.0.0+advanced.bookworm3" if bookworm else "1.0.0+advanced.resolute3"
+    csdr_version = "0.18.45" if bookworm else "0.18.45+advanced.resolute3"
     stage = work / package
     native = stage / "usr/lib/openwebrx-advanced"
     native.mkdir(parents=True)
@@ -42,12 +44,13 @@ def build_extensions(root, work, dist, lock, checkout, run):
                                     "See rnnoise-COPYING and connector-LICENSE for upstream licenses.\n")
     (control / "control").write_text(f"Package: {package}\nVersion: {version}\nArchitecture: amd64\n"
         "Maintainer: OpenWebRX-Advanced contributors <Iu-yang1@users.noreply.github.com>\n"
-        "Depends: libcsdr0 (>= 0.18.45+advanced.resolute3), libsoapysdr0.8, libc6, libstdc++6, libgcc-s1\n"
+        f"Depends: libcsdr0 (>= {csdr_version}), libsoapysdr0.8, libc6, libstdc++6, libgcc-s1\n"
         "Description: Private native receiver DSP and Soapy driver readback\n"
         " RNNoise, SIMD IQ correction and an isolated Soapy connector.\n")
     deb = dist / f"{package}_{version}_amd64.deb"
     run("dpkg-deb", "--build", "--root-owner-group", str(stage), str(deb))
-    run("apt-get", "install", "-y", "--no-install-recommends", str(deb))
+    if install:
+        run("apt-get", "install", "-y", "--no-install-recommends", str(deb))
     run("ldd", str(native / "soapy_connector_advanced"))
     test_plugin = work / "soapy-test"
     test_plugin.mkdir()

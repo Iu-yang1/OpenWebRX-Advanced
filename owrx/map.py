@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 from owrx.config import Config
 from owrx.bands import Band
 from abc import abstractmethod, ABC, ABCMeta
+from collections import deque
 import threading
 import time
 import sys
@@ -67,7 +68,7 @@ class Map(object):
         self.clients.append(client)
         with self.positionsLock:
             positions = [
-                self._makeRecord(key, record) for (key, record) in self.positions.items()
+                self._makeRecord(key, record, snapshot=True) for (key, record) in self.positions.items()
             ] + [
                 self._makeCall(call) for call in self.calls
             ]
@@ -91,8 +92,8 @@ class Map(object):
             "band": call["band"].getName() if call["band"] is not None else None
         }
 
-    def _makeRecord(self, callsign, record):
-        return {
+    def _makeRecord(self, callsign, record, snapshot=False):
+        result = {
             "callsign": callsign,
             "location": record["location"].__dict__(),
             "lastseen": record["updated"].timestamp() * 1000,
@@ -100,6 +101,31 @@ class Map(object):
             "band": record["band"].getName() if record["band"] is not None else None,
             "hops": record["hops"]
         }
+
+        trail = record.get("trail")
+        if trail:
+            # A joining client needs history. Live updates already carry the newest fix.
+            result["trailStart"] = trail[0][0]
+            if snapshot:
+                result["trail"] = list(trail)
+        return result
+
+    @staticmethod
+    def _recordFix(record, loc, mode, timestamp):
+        if mode not in ("APRS", "AIS", "ADSB") or not isinstance(loc, LatLngLocation):
+            record.pop("trail", None)
+            return
+        if record.get("mode") != mode or "trail" not in record:
+            record["trail"] = deque(maxlen=128)
+        trail = record["trail"]
+        cutoff = (timestamp - loc.getTTL()).timestamp() * 1000
+        while trail and trail[0][0] < cutoff:
+            trail.popleft()
+        point = (timestamp.timestamp() * 1000, loc.lat, loc.lon)
+        if trail and trail[-1][1:] == point[1:]:
+            trail[-1] = point
+        else:
+            trail.append(point)
 
     def updateCall(self, key, callee, mode: str, band: Band = None, timestamp: datetime = None):
         # if we get an external timestamp, make sure it's not already expired
@@ -153,14 +179,19 @@ class Map(object):
         if not ignoreIndirect or len(hops)==0:
             # prefer messages with shorter hop count unless preferRecent set
             with self.positionsLock:
-                if key not in self.positions:
-                    self.positions[key] = { "location": loc, "updated": timestamp, "mode": mode, "band": band, "hops": hops }
-                    broadcast = self._makeRecord(key, self.positions[key])
-                elif preferRecent or len(hops) <= len(self.positions[key]["hops"]):
+                record = self.positions.get(key)
+                if record is not None:
+                    if not preferRecent and len(hops) > len(record["hops"]):
+                        return
+                    if mode in ("APRS", "AIS", "ADSB") and timestamp < record["updated"]:
+                        return
                     if isinstance(loc, IncrementalUpdate):
-                        loc.update(self.positions[key]["location"])
-                    self.positions[key].update({ "location": loc, "updated": timestamp, "mode": mode, "band": band, "hops": hops })
-                    broadcast = self._makeRecord(key, self.positions[key])
+                        loc.update(record["location"])
+                else:
+                    record = self.positions[key] = {}
+                self._recordFix(record, loc, mode, timestamp)
+                record.update(location=loc, updated=timestamp, mode=mode, band=band, hops=hops)
+                broadcast = self._makeRecord(key, record)
 
         if broadcast is not None:
             self.broadcast([broadcast])

@@ -389,6 +389,14 @@
                                 <input id="openwebrx-gain-key" type="password" autocomplete="off" title="Shared SDR gain authorization; not saved">
                             </div>
                             <div id="openwebrx-rsp-gain-controls">
+                                <div class="gain-presets">
+                                    <button type="button" data-gain="auto" onclick="UI.applyRspGain('auto')">Automatic IF</button>
+                                    <button type="button" data-gain="40" onclick="UI.applyRspGain(40)">Balanced</button>
+                                    <button type="button" data-gain="52" onclick="UI.applyRspGain(52)">Strong signals</button>
+                                    <button type="button" data-gain="25" onclick="UI.applyRspGain(25)">Weak signals</button>
+                                </div>
+                                <div class="advanced-control-status">IF presets leave the RF / LNA state unchanged.</div>
+                                <details class="gain-advanced"><summary>Advanced gain</summary>
                             <div class="advanced-gain-row">
                                 <label for="openwebrx-rf-state">RF / LNA state</label>
                                 <input id="openwebrx-rf-state" type="number" min="0" max="27" step="1" value="0">
@@ -410,6 +418,12 @@
                                 <input id="openwebrx-agc-setpoint" type="number" min="-60" max="0" step="1" value="-30">
                                 <button type="button" onclick="UI.setHardwareGain('agc_setpoint', document.getElementById('openwebrx-agc-setpoint').value)">Apply</button>
                             </div>
+                                <div id="gain-memory-actions" class="advanced-gain-row">
+                                    <button type="button" onclick="UI.gainMemory('save')">Save manual preset</button>
+                                    <button type="button" onclick="UI.gainMemory('load')">Use mine</button>
+                                    <button type="button" onclick="UI.gainMemory('clear')">Clear preset</button>
+                                </div>
+                                </details>
                             </div>
                             <div id="openwebrx-airspy-gain-controls" hidden></div>
                             <div id="openwebrx-gain-status" class="advanced-control-status" aria-live="polite">Waiting for SDR capabilities</div>

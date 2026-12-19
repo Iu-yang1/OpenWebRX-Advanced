@@ -1064,7 +1064,7 @@ function on_ws_recv(evt) {
                     case "hardwaregain":
                         $("#openwebrx-gain-status").text(json.value.accepted ?
                             (json.value.state === "pending" ? "Saved for next SDR start" :
-                            "Connector command sent: " + json.value.name + "=" + json.value.value + " (see driver status)") :
+                            "Gain command sent. Check driver readback.") :
                             (json.value.reason || "Gain request not accepted"));
                         break;
                     case "cpuusage":

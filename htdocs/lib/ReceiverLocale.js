@@ -2,6 +2,24 @@
 (() => {
     const zh = new Map(Object.entries({
         ...globalThis.SettingsLocale,
+        "Save manual preset":"保存手动预设", "Use mine":"应用个人预设", "Clear preset":"清除预设",
+        "Personal gain preset cleared":"已清除个人增益预设", "Gain preset saved in this browser":"增益预设已保存在当前浏览器",
+        "No personal gain preset":"尚未保存个人增益预设",
+        "Fully automatic":"全自动", "Automatic IF":"中频自动",
+        "Strong signals":"强信号", "Weak signals":"弱信号", "Advanced gain":"高级增益设置",
+        "IF presets leave the RF / LNA state unchanged.":"预设仅调整中频，保留射频和 LNA 档位。",
+        "LNA index":"低噪声放大器档位", "MIX index":"混频器档位", "VGA index":"可变增益放大器档位",
+        "LNA nominal dB":"低噪声放大器（dB）", "RF nominal dB":"射频增益（dB）",
+        linearity:"线性优先", sensitivity:"灵敏度优先", "Apply manual gain":"应用手动增益",
+        "Shared hardware · magic key required if configured":"共享接收机，如已配置请填写授权密钥",
+        "Sending request...":"正在发送请求…", "Gain command sent. Check driver readback.":"已发送增益指令，请核对驱动回读。",
+        "Selected SDR does not advertise live gain control":"当前设备不支持实时增益控制",
+        "Driver does not expose adjustable gain stages":"驱动未提供可调增益级",
+        "Legacy connector: no driver readback":"旧版连接器不支持驱动回读", "SDR not running":"接收机未运行",
+        "Invalid SDRplay gain request":"SDRplay 增益参数无效", "RFGR outside driver-advertised range":"射频档位超出驱动范围",
+        "Airspy driver gain readback unavailable":"无法读取 Airspy 增益", "Invalid Airspy preset or level":"Airspy 预设或档位无效",
+        "Driver exposes no adjustable Airspy gain stages":"驱动未提供可调 Airspy 增益级",
+        "Driver does not advertise adjustable AGC":"驱动不支持调节 AGC",
         "⌫ TRANSMIT":"⌫ 发射", MAP:"地图", SUN:"太阳", "Solar Weather":"太阳活动与传播", Rig:"电台控制", Key:"授权密钥",
         Close:"关闭", Start:"开始", Save:"保存", Clear:"清空", Enable:"启用", Disable:"禁用", Connect:"连接", Disconnect:"断开连接",
         "This receiver is currently unavailable due to technical issues.":"接收机当前不可用，请检查下方错误信息。",
@@ -211,6 +229,14 @@
     function translate(text, diagnostic) {
         const normalized = text.replace(/\s+/g, " ");
         if (zh.has(normalized)) return zh.get(normalized);
+        if (normalized.startsWith("Driver-reported · ")) return normalized
+            .replace("Driver-reported", "驱动回读").replace("AGC Auto","自动增益").replace("AGC Manual","手动增益")
+            .replace("AGC unknown","AGC 状态未知").replace("Cached control state; not sample-aligned","驱动缓存值，未与采样同步")
+            .replace("Internal digital AGC not observable","无法读取内部数字 AGC")
+            .replace("LNA/MIX AGC + adaptive VGA","LNA/MIX 自动增益，VGA 自适应")
+            .replace("LNA/MIX AGC; VGA fixed","LNA/MIX 自动增益，VGA 固定")
+            .replace(/ index/g," 档").replace(/ nominal dB/g," 标称 dB").replace("Nominal GR","标称增益衰减")
+            .replace("API CURRENT","API 当前增益").replace("Target","目标").replace("linearity","线性优先").replace("sensitivity","灵敏度优先");
         const busy = "Server is currently busy: ";
         if (text.startsWith(busy)) {
             const reason = text.slice(busy.length);
@@ -354,7 +380,7 @@
         const modes = document.querySelector(".openwebrx-modes");
         if (modes) new MutationObserver(modeGroups).observe(modes, {childList:true});
         document.addEventListener("owrx-plugin-mounted", event => localizePlugin(event.target));
-        const dynamic = diagnostics + ", #openwebrx-error-overlay .errormessage, #openwebrx-messages, #obs-tv-notice, .optional-select, .advanced-control-status, #openwebrx-agc-status, .openwebrx-map-legend .features, #openwebrx-map-extralayers, .openwebrx-section-divider, select[id^='dsp-function-'], #obs-analysis-preset, #obs-tv-lock, #obs-tv-status, #obs-tv-message, #obs-tv-channels, #obs-tv-plan, #obs-tv-audio, #obs-tv-program";
+        const dynamic = diagnostics + ", #openwebrx-airspy-gain-controls, #openwebrx-error-overlay .errormessage, #openwebrx-messages, #obs-tv-notice, .optional-select, .advanced-control-status, #openwebrx-agc-status, .openwebrx-map-legend .features, #openwebrx-map-extralayers, .openwebrx-section-divider, select[id^='dsp-function-'], #obs-analysis-preset, #obs-tv-lock, #obs-tv-status, #obs-tv-message, #obs-tv-channels, #obs-tv-plan, #obs-tv-audio, #obs-tv-program";
         document.querySelectorAll(dynamic).forEach(el => observer.observe(el, {childList:true, subtree:true, characterData:true}));
     });
 })();

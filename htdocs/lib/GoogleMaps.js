@@ -5,6 +5,19 @@
 function GMarker() {}
 GMarker.prototype = new google.maps.OverlayView();
 
+GMarker.prototype.createTrail = function() {
+    const line = new window.google.maps.Polyline({strokeColor:"#1677ce", strokeWeight:3, strokeOpacity:0.8, clickable:false});
+    return {
+        setPath: points => line.setPath(points.map(([lat,lon]) => new window.google.maps.LatLng(lat,lon,true))),
+        setMap: map => line.setMap(map)
+    };
+};
+
+GMarker.prototype.setMap = function(map = null) {
+    if (this.trailLine) this.trailLine.setMap(map);
+    window.google.maps.OverlayView.prototype.setMap.call(this, map);
+};
+
 GMarker.prototype.setMarkerOptions = function(options) {
     this.setOptions(options);
     this.draw();
