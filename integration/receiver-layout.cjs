@@ -64,6 +64,21 @@ module.exports = async function testLayout(browser) {
                 }
             }
         }
+        await page.selectOption("#receiver-language","zh-CN");
+        await page.evaluate(() => {
+            const ui=window.UI;
+            ui.configureHardwareGain({runtime_gain_supported:true,allow_hardware_gain_changes:true,runtime_gain_family:"airspy"});
+            const gains=Object.fromEntries(["LNA","MIX","VGA"].map(name=>[name,{min:0,max:15,value:8,step:1}]));
+            ui.updateHardwareReadback({supported:true,hardware:"Airspy",gain_family:"airspy",agc_supported:true,adaptive_vga:true,agc:true,gains});
+        });
+        const quick = page.locator("#openwebrx-airspy-gain-controls .gain-presets button");
+        assert.deepEqual(await quick.allTextContents(),["全自动","均衡","强信号","弱信号"]);
+        assert.match(await page.locator("#dsp-hardware-readback").textContent(),/VGA 自适应/);
+        await page.selectOption("#receiver-language","en");
+        assert.equal(await quick.first().textContent(),"Fully automatic");
+        await page.evaluate(()=>window.UI.configureHardwareGain({runtime_gain_family:"sdrplay"}));
+        await page.selectOption("#receiver-language","zh-CN");
+        assert.equal(await page.locator("#openwebrx-rsp-gain-controls summary").textContent(),"高级增益设置");
         // 0xAF screenshot plugin wraps REC and sets inline sizes on both siblings.
         await page.evaluate(() => {
             const rec = window.$(".receiver-display-tools > .openwebrx-record-button").text("REC");

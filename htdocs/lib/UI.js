@@ -766,6 +766,7 @@ UI.configureHardwareGain = function(config) {
     if ("runtime_gain_family" in config && config.runtime_gain_family !== this.hardwareGainFamily) {
         this.hardwareGainFamily = config.runtime_gain_family;
         this.airspyGainSignature = null;
+        this.gainDeviceKey = null;
         document.getElementById("openwebrx-airspy-gain-controls").replaceChildren();
     }
     const airspy = this.hardwareGainFamily === "airspy";
@@ -791,6 +792,38 @@ UI.configureHardwareGain = function(config) {
         }
     }
 };
+UI.gainMemory = function(action) {
+    const airspy = this.hardwareGainFamily === "airspy";
+    const fields = airspy ? Array.from(document.querySelectorAll("#openwebrx-airspy-gain-controls input[id]"))
+        : [document.getElementById("openwebrx-ifgr")];
+    const key = "gain-preset-" + (this.gainDeviceKey || this.hardwareGainFamily);
+    const status = document.getElementById("openwebrx-gain-status");
+    if (action === "clear") {
+        LS.delete(key);
+        status.textContent = "Personal gain preset cleared";
+    } else if (action === "save") {
+        if (!fields.length || !fields.every(field=>field.value && field.reportValidity())) return;
+        LS.save(key,JSON.stringify(Object.fromEntries(fields.map(field=>[field.id,field.valueAsNumber]))));
+        status.textContent = "Gain preset saved in this browser";
+    } else if (LS.has(key)) {
+        const saved = JSON.parse(LS.loadStr(key));
+        for (const field of fields) field.value = saved[field.id];
+        if (!fields.every(field=>field.value && field.reportValidity())) return;
+        if (airspy) document.getElementById("airspy-apply-manual").click();
+        else this.applyRspGain(fields[0].valueAsNumber);
+    } else status.textContent = "No personal gain preset";
+};
+
+UI.applyRspGain = function(value) {
+    const field = document.getElementById("openwebrx-ifgr");
+    if (value !== "auto") {
+        value = Math.max(Number(field.min), Math.min(Number(field.max), value));
+        field.value = value;
+    }
+    document.getElementById("openwebrx-hardware-agc").value = value === "auto" ? "auto" : "manual";
+    this.setHardwareGain("rf_gain",value);
+};
+
 UI.setHardwareGain = function(name, value) {
     if (!this.hardwareGainSupported || !this.hardwareGainAllowed || !ws || ws.readyState !== WebSocket.OPEN) return;
     const panel = this.getDemodulatorPanel();
@@ -1192,7 +1225,7 @@ UI.updateAirspyGainControls = function(state) {
     const stages = Object.entries(state.supported ? state.gains || {} : {}).filter(([name,g]) =>
         ["LNA","MIX","VGA","RF"].includes(name) && !g.read_only &&
         Number.isFinite(g.min) && Number.isFinite(g.max) && Number.isFinite(g.value));
-    const signature = JSON.stringify([state.gain_family, state.serial, state.agc_supported,
+    const signature = JSON.stringify([state.gain_family, state.serial, state.agc_supported, state.adaptive_vga !== undefined,
         stages.map(([name,g])=>[name,g.min,g.max,g.step])]);
     if (signature !== this.airspyGainSignature) {
         this.airspyGainSignature=signature;
@@ -1201,6 +1234,28 @@ UI.updateAirspyGainControls = function(state) {
             container.textContent="Driver does not expose adjustable gain stages";
             return;
         }
+        const quick = document.createElement("div");
+        quick.className = "gain-presets";
+        const addPreset = (title, value) => {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.textContent = title;
+            button.dataset.gain = JSON.stringify(value);
+            button.onclick = () => this.setHardwareGain("rf_gain",value);
+            quick.append(button);
+        };
+        if (state.agc_supported) addPreset(state.adaptive_vga !== undefined ? "Fully automatic" : "Hardware AGC","auto");
+        if (state.gain_family === "airspy") {
+            addPreset("Balanced", {mode:"linearity",level:14});
+            addPreset("Strong signals", {mode:"linearity",level:8});
+            addPreset("Weak signals", {mode:"sensitivity",level:17});
+        }
+        const advanced = document.createElement("details");
+        advanced.className = "gain-advanced";
+        const summary = document.createElement("summary");
+        summary.textContent = "Advanced gain";
+        advanced.append(summary);
+        container.append(quick,advanced);
         const inputs={};
         for (const [name,g] of stages) {
             const row=document.createElement("div"), label=document.createElement("label"), input=document.createElement("input");
@@ -1208,32 +1263,33 @@ UI.updateAirspyGainControls = function(state) {
             input.id="openwebrx-airspy-gain-"+name;
             label.htmlFor=input.id;
             label.textContent=name+(state.gain_family==="airspy"?" index":" nominal dB");
-            input.type="number";input.min=g.min;input.max=g.max;
+            input.type="number";input.required=true;input.min=g.min;input.max=g.max;
             input.step=g.step>0?g.step:state.gain_family==="airspy"?1:6;
             input.value=g.value;
             inputs[name]=input;
-            row.append(label,input);container.append(row);
+            row.append(label,input);advanced.append(row);
         }
         const row=document.createElement("div");row.className="advanced-gain-row";
-        const manual=document.createElement("button");manual.type="button";manual.textContent="Apply manual gain";
-        manual.onclick=()=>this.setHardwareGain("rf_gain",Object.fromEntries(Object.entries(inputs).map(([name,input])=>[name,Number(input.value)])));
+        const manual=document.createElement("button");manual.type="button";manual.id="airspy-apply-manual";manual.textContent="Apply manual gain";
+        manual.onclick=()=>{
+            if (Object.values(inputs).every(input=>input.reportValidity()))
+                this.setHardwareGain("rf_gain",Object.fromEntries(Object.entries(inputs).map(([name,input])=>[name,input.valueAsNumber])));
+        };
         row.append(manual);
-        if (state.agc_supported) {
-            const auto=document.createElement("button");auto.type="button";auto.textContent="Hardware AGC";
-            auto.onclick=()=>this.setHardwareGain("rf_gain","auto");row.append(auto);
-        }
         if (state.gain_family === "airspy") {
             const presetRow=document.createElement("div");presetRow.className="advanced-gain-row";
             const mode=document.createElement("select");
             for (const name of ["linearity","sensitivity"]) mode.add(new Option(name,name));
-            const level=document.createElement("input");level.type="number";level.min=0;level.max=21;level.step=1;level.value=15;
+            const level=document.createElement("input");level.type="number";level.min=0;level.max=21;level.step=1;level.value=15;level.required=true;
             const apply=document.createElement("button");apply.type="button";apply.textContent="Apply preset";
-            apply.onclick=()=>this.setHardwareGain("rf_gain",{mode:mode.value,level:Number(level.value)});
-            presetRow.append(mode,level,apply);container.append(presetRow);
+            apply.onclick=()=>{if (level.reportValidity()) this.setHardwareGain("rf_gain",{mode:mode.value,level:level.valueAsNumber});};
+            presetRow.append(mode,level,apply);advanced.append(presetRow);
         }
         const read=document.createElement("button");read.type="button";read.textContent="Read current";
         read.onclick=()=>{for(const [name,input] of Object.entries(inputs)) input.value=this.airspyGainReadback[name].value;};
-        row.append(read);container.append(row);
+        row.append(read);advanced.append(row);
+        advanced.append(document.getElementById("gain-memory-actions").cloneNode(true));
+        advanced.lastElementChild.removeAttribute("id");
     }
     this.airspyGainReadback=Object.fromEntries(stages);
     for (const element of container.querySelectorAll("input,button,select")) element.disabled=!this.hardwareGainAllowed || !this.hardwareGainSupported;
@@ -1246,8 +1302,15 @@ UI.updateHardwareReadback = function(state) {
         output.textContent = state.reason || state.error || "Driver readback unavailable";
         return;
     }
+    this.gainDeviceKey = JSON.stringify([state.gain_family || "sdrplay",state.hardware,state.serial]);
     const parts = [state.hardware || "SDR", state.agc === undefined ? "AGC unknown" : "AGC " + (state.agc ? "Auto" : "Manual")];
     const gains = state.gains || {};
+    const active = this.hardwareGainFamily === "airspy"
+        ? JSON.stringify(state.agc ? "auto" : state.requested_gain)
+        : (state.agc ? "auto" : String(gains.IFGR?.value));
+    const panel = document.getElementById(this.hardwareGainFamily === "airspy" ? "openwebrx-airspy-gain-controls" : "openwebrx-rsp-gain-controls");
+    for (const button of panel.querySelectorAll("[data-gain]"))
+        button.setAttribute("aria-pressed", String(button.dataset.gain === active));
     for (const [name, field] of [["RFGR", "openwebrx-rf-state"], ["IFGR", "openwebrx-ifgr"]]) {
         const gain = gains[name];
         if (!gain) continue;
@@ -1259,10 +1322,8 @@ UI.updateHardwareReadback = function(state) {
     if (state.gain_family === "airspy" || state.gain_family === "airspyhf") {
         for (const [name,gain] of Object.entries(gains)) parts.push(name+" "+gain.value+(state.gain_family==="airspy"?" index":" nominal dB"));
         parts.push("Cached control state; not sample-aligned");
-        if (state.gain_family==="airspy" && state.agc) parts.push(state.adaptive_vga
-            ? (document.documentElement.lang === "zh-CN" ? "LNA/MIX 自动增益，VGA 自适应" : "LNA/MIX AGC + adaptive VGA")
-            : "LNA/MIX AGC; VGA fixed");
-        if (state.requested_gain != null) parts.push("Saved request: "+JSON.stringify(state.requested_gain));
+        if (state.gain_family==="airspy" && state.agc) parts.push(state.adaptive_vga ? "LNA/MIX AGC + adaptive VGA" : "LNA/MIX AGC; VGA fixed");
+        if (state.requested_gain?.mode) parts.push(state.requested_gain.mode+" "+state.requested_gain.level);
         if (state.gain_family==="airspyhf") parts.push("Internal digital AGC not observable");
     }
     if (Number.isFinite(state.driver_current_gain_db)) parts.push("API CURRENT " + state.driver_current_gain_db.toFixed(2) + " dB");

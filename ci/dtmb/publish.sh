@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-tag=v2.4.1
+tag=v2.4.2
 image=ghcr.io/iu-yang1/openwebrx-advanced
 local_image=openwebrx-advanced:$tag
 bundle=packages/openwebrx-$tag-docker-full-local-amd64
@@ -19,17 +19,10 @@ test "$id" = "$(jq -r '.[0].Id' "$bundle/image-inspect.json")"
 echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 trap 'docker logout ghcr.io' EXIT
 if gh release view "$tag" --json isDraft,targetCommitish > existing.json; then
-    # Only replace the original v2.4.1 build or retry this same publication.
-    original=e4da479756e82f7af6235f1edc632d5e5ca5a28a
-    jq -e --arg sha "$GITHUB_SHA" --arg old "$original" '.targetCommitish == $sha or .targetCommitish == $old' existing.json
-    ref_sha=$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha)
-    if [[ "$ref_sha" != "$GITHUB_SHA" ]]; then
-        test "$ref_sha" = "$original"
-        gh api --method PATCH "repos/$GH_REPO/git/refs/tags/$tag" -f sha="$GITHUB_SHA" -F force=false
-    fi
+    jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha' existing.json
     gh release upload "$tag" assets/* --clobber
 else
-    gh release create "$tag" --target "$GITHUB_SHA" --draft --title "OpenWebRX-Advanced $tag — Receiver layout and theme fixes" --notes-file ci/dtmb/release.md assets/*
+    gh release create "$tag" --target "$GITHUB_SHA" --draft --title "OpenWebRX-Advanced $tag — Map tracks and receiver gain controls" --notes-file ci/dtmb/release.md assets/*
 fi
 gh release view "$tag" --json assets --jq '.assets[] | [.digest,.name] | @tsv' > uploaded
 test "$(wc -l < uploaded)" -eq "$(ls assets | wc -l)"

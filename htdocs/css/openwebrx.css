@@ -2657,3 +2657,36 @@ html:lang(zh) :is(#openwebrx-panel-receiver, #obs-tv-window, .openwebrx-main-but
     }
     #openwebrx-panel-plugins .openwebrx-plugin-button { flex: none; }
 }
+
+#openwebrx-hardware-gain {
+    border-top: 1px solid var(--rx-line);
+    margin-top: 7px;
+    padding-top: 5px;
+}
+.gain-presets {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px;
+    margin: 5px 0;
+}
+.gain-presets button:only-child { grid-column: 1 / -1; }
+#openwebrx-hardware-gain button {
+    min-height: 30px;
+    padding: 4px 6px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font: 600 12px/1.35 var(--rx-font);
+}
+#openwebrx-hardware-gain button[aria-pressed=true] {
+    color: #092d32;
+    background: #71e1c9;
+}
+.gain-advanced summary {
+    cursor: pointer;
+    padding: 6px 0;
+    font-weight: 600;
+}
+.gain-advanced .advanced-gain-row input[type=number] { width: 65px; }
+.gain-advanced .advanced-gain-row button { flex: 1 1 auto; }
+.gain-advanced .advanced-gain-row label { flex: 2 1 78px; }
+.gain-advanced .advanced-gain-row select { flex: 1 1 96px; min-width: 0; }
