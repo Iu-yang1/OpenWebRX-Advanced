@@ -245,6 +245,7 @@
                     <div class="openwebrx-plugin-stack" id="openwebrx-panel-plugins"></div>
                     <div class="openwebrx-receiver-toolbar">
                         <span>Receiver</span>
+                        <select id="receiver-language" aria-label="Language / 语言"><option value="en">English</option><option value="zh-CN">简体中文</option></select>
                         <button type="button" class="openwebrx-button" title="Collapse all receiver sections and return to the top" onclick="UI.collapseReceiverSections()">Collapse all</button>
                     </div>
                     <div id="openwebrx-receiver-scroll" class="openwebrx-receiver-scroll" role="region" aria-label="Receiver controls" tabindex="0">
@@ -354,7 +355,7 @@
                             </div>
                             <input title="Waterfall maximum level" id="openwebrx-waterfall-color-max" class="openwebrx-panel-slider" type="range" min="-200" max="100" value="50" step="1" onchange="Waterfall.updateColors(1);">
                         </div>
-                        <div class="openwebrx-panel-line">
+                        <div class="openwebrx-panel-line receiver-renderer-row">
                             <label for="openwebrx-waterfall-renderer">Waterfall</label>
                             <select id="openwebrx-waterfall-renderer" class="openwebrx-panel-listbox" onchange="UI.setWaterfallRenderer(this.value);">
                                 <option value="webgl" selected>WebGL 2 + Worker</option>

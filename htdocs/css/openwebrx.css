@@ -2482,3 +2482,84 @@ body.has-theme #openwebrx-panel-receiver {
     background-color: color-mix(in srgb, var(--panel-base-color) max(90%, var(--panel-background-opacity, 100%)), transparent);
 }
 .advanced-gain-row { flex-wrap: wrap; }
+
+/* Receiver chrome follows the active panel theme and keeps the frequency readout intact. */
+#openwebrx-panel-receiver, .openwebrx-main-buttons, #obs-tv-window {
+    --rx-font: "Source Han Sans SC", "Noto Sans CJK SC", "Noto Sans SC", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+    --rx-accent: #6de4ca;
+    --rx-line: #aadce333;
+    font-family: var(--rx-font);
+}
+#openwebrx-panel-receiver .openwebrx-receiver-toolbar {
+    font-size: 12px;
+    flex-wrap: wrap;
+    padding-bottom: 7px;
+    border-bottom: 1px solid var(--rx-line);
+}
+#openwebrx-panel-receiver .openwebrx-section-divider {
+    font: 600 12px/1.45 var(--rx-font);
+    color: #d3eeef;
+    border-bottom: 1px solid var(--rx-line);
+    margin: 4px 0;
+    padding-block: 5px;
+}
+#openwebrx-panel-receiver .openwebrx-section-divider:hover,
+#openwebrx-panel-receiver summary:hover { color: var(--rx-accent); }
+#openwebrx-panel-receiver .openwebrx-receiver-scroll {
+    scrollbar-color: #89bcbf70 transparent;
+    padding-inline-end: 3px;
+    accent-color: var(--rx-accent);
+}
+#openwebrx-panel-receiver :is(.openwebrx-section,.openwebrx-receiver-toolbar,.openwebrx-panel-line) :is(select,input:not([type=range],[type=checkbox],[type=radio]),button) {
+    box-sizing: border-box;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 28px;
+    padding: 4px 5px;
+    border: 1px solid var(--rx-line);
+    border-radius: 5px;
+    font: 12px/1.35 var(--rx-font);
+    text-overflow: ellipsis;
+    background: #001820b3;
+    color: #f3f9fc;
+    color-scheme: dark;
+}
+#openwebrx-panel-receiver #receiver-language { width: auto; margin: 0; }
+#openwebrx-panel-receiver :is(.openwebrx-section,.openwebrx-receiver-toolbar) :is(.openwebrx-button,button),
+.openwebrx-main-buttons .button {
+    background: #084452aa;
+    color: #f3f9fc;
+    box-shadow: inset 0 0 0 1px var(--rx-line);
+    border-radius: 5px;
+    cursor: pointer;
+}
+#openwebrx-panel-receiver .openwebrx-modes-grid .openwebrx-demodulator-button {
+    font: 650 13px/19px var(--rx-font);
+}
+#openwebrx-panel-receiver :is(.openwebrx-section,.openwebrx-receiver-toolbar) :is(.openwebrx-button,button:enabled):hover,
+.openwebrx-main-buttons .button:hover { background: #165965; }
+#openwebrx-panel-receiver .openwebrx-section .openwebrx-button.highlighted,
+#openwebrx-panel-receiver .openwebrx-section button[aria-pressed=true] {
+    background: var(--rx-accent);
+    color: #052e2b;
+}
+#openwebrx-panel-receiver .openwebrx-section button:disabled { opacity: .55; cursor: default; }
+#openwebrx-panel-receiver :focus-visible, .openwebrx-main-buttons .button:focus-visible {
+    outline: 2px solid var(--rx-accent);
+    outline-offset: -2px;
+}
+#openwebrx-panel-receiver .dsp-group {
+    border-color: var(--rx-line);
+    border-radius: 6px;
+    background: #00182026;
+}
+#openwebrx-panel-receiver .dsp-group legend { color: #bcf3ea; font-size: 12px; }
+#openwebrx-panel-receiver .dsp-field { font-size: 12px; line-height: 1.4; }
+#openwebrx-panel-receiver .dtmb-panel .dsp-field > span { font-size: 11px; }
+#openwebrx-panel-receiver .dsp-actions button { flex: 1 1 auto; }
+#openwebrx-panel-receiver .receiver-renderer-row {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+}
+#openwebrx-waterfall-renderer { flex: 1; }

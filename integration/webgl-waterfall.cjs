@@ -19,6 +19,7 @@ const path = require('node:path');
     let browser;
     try {
         browser = await chromium.launch({headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+        await require('./receiver-locale.cjs')(browser, 'http://127.0.0.1:' + server.address().port);
         const page = await browser.newPage();
         await page.goto('http://127.0.0.1:'+server.address().port);
         const result = await page.evaluate(async()=>{
