@@ -7,7 +7,7 @@ module.exports = async function testReceiverLocale(browser, origin) {
         const html = fs.readFileSync("htdocs/index.html", "utf8");
         const start = html.indexOf('<div class="openwebrx-panel" id="openwebrx-panel-receiver"');
         const header = fs.readFileSync("htdocs/include/header.include.html", "utf8").match(/<section class="openwebrx-main-buttons">.*?<\/section>/s)[0].replace(/<script>.*?<\/script>/s, "");
-        const panel = html.slice(start, html.indexOf('<div id="openwebrx-error-overlay"', start));
+        const panel = '<div id="openwebrx-messages"></div>' + html.slice(start, html.indexOf('<div id="openwebrx-error-overlay"', start));
         const script = fs.readFileSync("htdocs/lib/ReceiverLocale.js", "utf8");
         const css = ["openwebrx-globals", "openwebrx", "themes"].map(name =>
             fs.readFileSync("htdocs/css/" + name + ".css", "utf8")).join("\n");
@@ -44,10 +44,26 @@ module.exports = async function testReceiverLocale(browser, origin) {
         assert.equal(await page.locator("html").getAttribute("lang"), "en");
         await page.selectOption("#receiver-language", "zh-CN");
         const diagnostics = page.locator("#dsp-advanced-status");
+        await page.addScriptTag({path:"htdocs/lib/Plugins.js"});
+        await page.evaluate(() => {
+            const host = document.getElementById("openwebrx-panel-plugins");
+            host.innerHTML = '<div class="openwebrx-plugin-button">SUN</div><button data-zh-cn="信标列表">Beacon list</button>';
+            window.Plugins.localize(host);
+            const error = document.createElement("span");
+            error.className = "webrx-error";
+            error.textContent = "No SDR Devices available";
+            document.querySelector("#openwebrx-messages").append(error);
+        });
+        assert.equal(await page.locator(".openwebrx-plugin-button").textContent(), "太阳");
+        assert.equal(await page.locator("[data-zh-cn]").textContent(), "信标列表");
+        assert.equal(await page.locator(".webrx-error").textContent(), "没有可用的 SDR 设备");
+        assert.equal(await page.locator(".webrx-error").getAttribute("title"), "No SDR Devices available");
         await diagnostics.evaluate(el => { el.textContent = "front: 1024 samples · latency 2 ms | audio: bypassed"; });
         assert.equal(await diagnostics.textContent(), "前端: 1024 个采样点 · 延迟 2 ms | 音频: 已旁路");
         await page.selectOption("#receiver-language", "en");
         assert.equal(await diagnostics.textContent(), "front: 1024 samples · latency 2 ms | audio: bypassed");
+        assert.equal(await page.locator(".webrx-error").textContent(), "No SDR Devices available");
+        assert.equal(await page.locator("[data-zh-cn]").textContent(), "Beacon list");
 
         // Load the actual page templates on the same origin without external map tiles or APIs.
         await page.unroute("**/*");
@@ -60,7 +76,7 @@ module.exports = async function testReceiverLocale(browser, origin) {
             if (!route.request().isNavigationRequest()) return route.abort();
             const template = fs.readFileSync("htdocs" + path, "utf8").replace(/<script[^>]*>.*?<\/script>/gs, "");
             const settings = path.includes("map-") ? "" : admin;
-            const form = '<form><label>Receiver name</label><input name="station" value="Map"><button>Apply and save</button></form>';
+            const form = '<form><label>Receiver name</label><input name="station" value="Map"><button>Apply and save</button></form><div class="form-group"><small>Packs two 12-bit samples into 3 bytes. Lowers USB bandwidth consumption, increases CPU load</small><div class="invalid-feedback">Value must be between 0 and 27</div></div>';
             const body = template.replace("${content}", form).replace("${header}", header)
                 .replace("</head>", "<style>" + stylesheet + "</style><script>" + settings + script + "</script></head>");
             return route.fulfill({contentType:"text/html; charset=utf-8", body});
@@ -76,6 +92,8 @@ module.exports = async function testReceiverLocale(browser, origin) {
         await page.goto("/settings/general.html");
         assert.equal(await page.locator("form label").textContent(), "接收机名称");
         assert.equal(await page.locator("form button").textContent(), "应用并保存");
+        assert.match(await page.locator("small").textContent(), /两个 12 位采样值/);
+        assert.equal(await page.locator(".invalid-feedback").textContent(), "数值须在 0 至 27 之间");
         assert.equal(await page.locator("form").evaluate(form => new FormData(form).get("station")), "Map");
         await page.goto("/login.html");
         assert.equal(await page.locator(".btn-login").textContent(), "登录");

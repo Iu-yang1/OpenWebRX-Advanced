@@ -4,6 +4,11 @@
 
 function Plugins() {}
 
+// Call again after replacing dynamic controls. data-zh-cn supplies a plugin-owned label.
+Plugins.localize = function(element) {
+    element.dispatchEvent(new CustomEvent("owrx-plugin-mounted", {bubbles:true}));
+};
+
 //
 // Add plugin invocation button.
 //
@@ -22,6 +27,7 @@ Plugins.addButton = function(id, title, handler = null, color = null) {
     if (handler) $button.on('click', handler);
 
     $stack.append($button);
+    Plugins.localize($button[0]);
     return $button[0];
 };
 
@@ -112,6 +118,7 @@ Plugins.addWindow = function(id, title, content = '') {
 
     $window.hide();
     $page.append($window);
+    Plugins.localize($window[0]);
     return $window[0];
 };
 
@@ -135,6 +142,8 @@ Plugins.addSection = function(id, title, content = '') {
 
     $section.insertBefore('#openwebrx-section-settings');
     UI.toggleSection($section[0], LS.has(id)? LS.loadBool(id) : false);
+    Plugins.localize($section[0]);
+    Plugins.localize($section[0].nextElementSibling);
     return $section[0].nextElementSibling;
 };
 
@@ -225,6 +234,7 @@ KeyPlugin.init = function() {
     + '</div>'
     );
 
+    Plugins.localize(settings.querySelector('label[for=magic-key-input]'));
     var input = settings.querySelector('#magic-key-input');
     input.value = UI.getDemodulatorPanel().getMagicKey() || LS.loadStr('magic-key') || '';
     UI.getDemodulatorPanel().setMagicKey(input.value);
@@ -276,7 +286,7 @@ RigPlugin.init = function() {
 
     var content =
       '<div class="openwebrx-panel-line" style="display:grid;justify-items:center;">'
-    + '<input type="button" class="openwebrx-button" value="&#9003; TRANSMIT" '
+    + '<input type="button" class="openwebrx-button" value="&#9003; TRANSMIT" data-zh-value="&#9003; 发射" '
     + 'style="width:95%;font-size:12pt;font-weight:bold;background:white;color:red;">'
     + '</div>';
     var ptt = Plugins.addSection(this.myname, 'Rig', content).querySelector('input');
