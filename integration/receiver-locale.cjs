@@ -39,8 +39,63 @@ module.exports = async function testReceiverLocale(browser, origin) {
             assert.equal(await page.locator("#openwebrx-section-modes").textContent(), "▴\u00a0" + (locale === "en" ? "Modes" : "解调模式"));
         }
         await page.reload();
+        await page.locator("#openwebrx-panel-receiver").evaluate(el => { el.style.transform = "none"; });
         assert.equal(await language.inputValue(), "en");
         assert.equal(await page.locator("html").getAttribute("lang"), "en");
+        await page.selectOption("#receiver-language", "zh-CN");
+        const diagnostics = page.locator("#dsp-advanced-status");
+        await diagnostics.evaluate(el => { el.textContent = "front: 1024 samples · latency 2 ms | audio: bypassed"; });
+        assert.equal(await diagnostics.textContent(), "前端: 1024 个采样点 · 延迟 2 ms | 音频: 已旁路");
+        await page.selectOption("#receiver-language", "en");
+        assert.equal(await diagnostics.textContent(), "front: 1024 samples · latency 2 ms | audio: bypassed");
+
+        // Load the actual page templates on the same origin without external map tiles or APIs.
+        await page.unroute("**/*");
+        const admin = fs.readFileSync("htdocs/lib/SettingsLocale.js", "utf8");
+        const stylesheet = fs.readFileSync("htdocs/css/openwebrx-header.css", "utf8");
+        await page.route("**/*", route => {
+            const path = new URL(route.request().url()).pathname;
+            if (path === "/fonts/ReceiverSC.woff2")
+                return route.fulfill({path:"htdocs/fonts/ReceiverSC.woff2", contentType:"font/woff2"});
+            if (!route.request().isNavigationRequest()) return route.abort();
+            const template = fs.readFileSync("htdocs" + path, "utf8").replace(/<script[^>]*>.*?<\/script>/gs, "");
+            const settings = path.includes("map-") ? "" : admin;
+            const form = '<form><label>Receiver name</label><input name="station" value="Map"><button>Apply and save</button></form>';
+            const body = template.replace("${content}", form).replace("${header}", header)
+                .replace("</head>", "<style>" + stylesheet + "</style><script>" + settings + script + "</script></head>");
+            return route.fulfill({contentType:"text/html; charset=utf-8", body});
+        });
+        await page.goto("/settings.html");
+        assert.equal(await language.inputValue(), "en");
+        await language.selectOption("zh-CN");
+        assert.equal(await page.locator(".settings-grid a").first().textContent(), "常规设置");
+        assert.ok(await page.evaluate(async () => {
+            const faces = await document.fonts.load('14px "OpenWebRX UI SC"', "常规设置");
+            return faces.length === 1 && faces[0].status === "loaded";
+        }));
+        await page.goto("/settings/general.html");
+        assert.equal(await page.locator("form label").textContent(), "接收机名称");
+        assert.equal(await page.locator("form button").textContent(), "应用并保存");
+        assert.equal(await page.locator("form").evaluate(form => new FormData(form).get("station")), "Map");
+        await page.goto("/login.html");
+        assert.equal(await page.locator(".btn-login").textContent(), "登录");
+        for (const engine of ["google","leaflet"]) {
+            await page.goto("/map-" + engine + ".html");
+            const colors = page.locator("#openwebrx-map-colormode");
+            await colors.selectOption("mode");
+            await page.locator(".features").evaluate(el => {
+                const li = document.createElement("li");
+                li.dataset.selector = li.textContent = "Repeaters";
+                el.append(li);
+            });
+            const repeater = page.locator('li[data-selector="Repeaters"]');
+            assert.equal(await repeater.textContent(), "中继台");
+            assert.equal(await colors.locator("option:checked").textContent(), "按模式");
+            await language.selectOption("en");
+            assert.equal(await repeater.textContent(), "Repeaters");
+            assert.equal(await colors.inputValue(), "mode");
+            await language.selectOption("zh-CN");
+        }
     } finally {
         await page.close();
     }

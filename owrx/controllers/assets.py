@@ -158,6 +158,7 @@ class CompiledAssetsController(GzipMixin, ModificationAwareController):
         "map-google.js": [
             "lib/jquery-3.7.1.min.js",
             "lib/chroma.min.js",
+            "lib/ReceiverLocale.js",
             "lib/Header.js",
             "lib/MapCalls.js",
             "lib/MapLocators.js",
@@ -172,6 +173,7 @@ class CompiledAssetsController(GzipMixin, ModificationAwareController):
         "map-leaflet.js": [
             "lib/jquery-3.7.1.min.js",
             "lib/chroma.min.js",
+            "lib/ReceiverLocale.js",
             "lib/Header.js",
             "lib/MapCalls.js",
             "lib/MapLocators.js",
@@ -187,6 +189,8 @@ class CompiledAssetsController(GzipMixin, ModificationAwareController):
             "lib/jquery-3.7.1.min.js",
             "lib/bootstrap.bundle.min.js",
             "lib/location-picker.min.js",
+            "lib/SettingsLocale.js",
+            "lib/ReceiverLocale.js",
             "lib/Header.js",
             "lib/settings/MapInput.js",
             "lib/settings/ImageUpload.js",

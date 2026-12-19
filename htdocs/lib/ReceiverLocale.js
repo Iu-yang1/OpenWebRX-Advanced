@@ -1,6 +1,20 @@
 // Only translate receiver chrome. Station labels, mode identifiers and user data stay intact.
 (() => {
     const zh = new Map(Object.entries({
+        ...globalThis.SettingsLocale,
+        "Additional optional settings":"添加可选设置", "OpenWebRX+ Map":"OpenWebRX+ 地图",
+        Colors:"着色方式", "By Band":"按频段", "By Mode":"按模式", Features:"地图要素",
+        Stations:"电台", Repeaters:"中继台", SONDE:"无线电探空仪", "WeatherRadar-USA":"美国气象雷达",
+        "Maidenhead-QTH":"梅登黑德网格", "Waiting for DSP confirmation…":"等待 DSP 确认…",
+        "Waiting for DSP status…":"等待 DSP 状态…", "Check parameters":"请检查参数",
+        "Check parameter ranges":"请检查参数范围", "Edited — Apply to use":"已编辑，应用后生效",
+        "Applied · modified from preset":"已应用 · 已微调预设", "Read current passband or enter valid cutoffs":"请读取当前通带或输入有效截止频率",
+        "High-pass must be below low-pass":"高通截止频率必须低于低通截止频率",
+        "NR requested; mono audio only":"已请求降噪，仅支持单声道", "NR requested; not active":"已请求降噪，尚未启用",
+        "NR off":"降噪已关闭", "NR active":"降噪已启用", "IF NB requested; not active":"已请求中频消噪，尚未启用",
+        "IF NB off":"中频消噪已关闭", "Audio notch requested; not active":"已请求音频陷波，尚未启用",
+        "Audio notch: mono audio only":"音频陷波仅支持单声道", "Audio notch off":"音频陷波已关闭",
+        "ANF searching":"自动陷波搜索中", "initializing model":"正在初始化模型", relative:"相对偏移",
         "Digital broadcast":"数字广播", "Digital signals / data":"数字信号与数据", Help:"帮助", Status:"状态", Chat:"聊天", Receiver:"接收机", Map:"地图", Files:"文件", Settings:"设置",
         "Receiver controls":"接收机控制", "Collapse all":"全部收起", "Collapse all receiver sections and return to the top":"收起所有分区并返回顶部",
         Modes:"解调模式", Controls:"接收控制", "RF hardware / demodulator AGC":"射频前端与解调增益",
@@ -101,21 +115,55 @@
         "Relative FFT measurements; bin spacing is not calibrated RBW.":"FFT 相对测量，频点间隔不等于校准后的分辨率带宽。"
     }));
 
-    function translate(text) {
+    const metrics = new Map(Object.entries({
+        "IF NB":"中频消噪", "Audio notch":"音频陷波", "samples blanked":"个采样点已消隐",
+        "samples processed":"个采样点已处理", "ANF locked":"自动陷波已锁定", threshold:"阈值",
+        front:"前端", audio:"音频", bypassed:"已旁路", samples:"个采样点", "AF gain":"音频增益",
+        latency:"延迟", frames:"帧数", "speech probability":"语音概率", kernel:"计算内核",
+        interpolated:"已插值", "DSP/real-time":"处理耗时占比", "model SNR":"模型信噪比", tracks:"跟踪数"
+    }));
+    const metricPattern = new RegExp("\\b(" + [...metrics.keys()].join("|") + ")\\b", "g");
+
+    function translate(text, diagnostic) {
         if (zh.has(text)) return zh.get(text);
-        return text.split(" | ").map(field => field.split(" · ").map(part => zh.get(part) || part.replace(/ Hz width$/, " Hz 带宽")).join(" · ")).join(" | ");
+        return text.split(" | ").map(field => field.split(" · ").map(part => {
+            if (zh.has(part)) return zh.get(part);
+            if (diagnostic) return part.replace(metricPattern, match => metrics.get(match));
+            return part.replace(/ Hz width$/, " Hz 带宽");
+        }).join(" · ")).join(" | ");
     }
 
     document.addEventListener("DOMContentLoaded", () => {
-        const picker = document.getElementById("receiver-language");
-        if (!picker) return;
+        let picker = document.getElementById("receiver-language");
+        if (!picker) {
+            const host = document.querySelector("#openwebrx-map-selectors, body > .container, .login-container .login");
+            if (!host) return;
+            picker = document.createElement("select");
+            picker.id = "receiver-language";
+            picker.setAttribute("aria-label", "Language / 语言");
+            picker.add(new Option("English", "en"));
+            picker.add(new Option("简体中文", "zh-CN"));
+            host.prepend(picker);
+        }
         const key = "openwebrx.receiver.language";
         let language = /^zh\b/i.test(navigator.language) ? "zh-CN" : "en";
         try {
             const saved = localStorage.getItem(key);
             if (saved === "en" || saved === "zh-CN") language = saved;
         } catch { /* Private sessions can still switch language. */ }
-        const roots = document.querySelectorAll(".openwebrx-main-buttons, .openwebrx-receiver-toolbar, #openwebrx-receiver-scroll, #obs-tv-window");
+        const diagnostics = "#dsp-advanced-status, #openwebrx-interference-status, #openwebrx-nr-status, #dsp-afc-status";
+        const admin = [
+            ".ban-duration", ".settings-grid a", ".settings-header", ".container label", ".container th", ".container button",
+            ".container .btn", ".optional-select", ".modal h5", ".modal p", ".modal .btn", ".emptytext td",
+            ".login label", ".login button", ".login .alert-primary", ".login input", "#broadcast-text",
+            ".bookmarks-help", ".breadcrumb-item:first-child", ".breadcrumb-item:nth-child(2)", ".nav-link[href$='/newprofile']"
+        ];
+        if (!document.querySelector(".nav-tabs")) admin.push("body > .container h1");
+        const roots = document.querySelectorAll([
+            ".openwebrx-main-buttons", ".openwebrx-receiver-toolbar", "#openwebrx-receiver-scroll", "#obs-tv-window",
+            "#openwebrx-map-selectors h3", "#openwebrx-map-colormode", "#openwebrx-map-extralayers", ".openwebrx-map-legend .features",
+            ...(globalThis.SettingsLocale ? admin : [])
+        ].join(", "));
         const originals = new WeakMap();
 
         function render(node) {
@@ -134,7 +182,7 @@
             const source = saved && node.data === saved.output ? saved.source : node.data;
             const label = source.replace(/^[\s▴▾]+/, "").trimEnd();
             if (!label) return;
-            const output = language === "en" ? source : source.replace(label, () => translate(label));
+            const output = language === "en" ? source : source.replace(label, () => translate(label, parent.matches(diagnostics)));
             if (output === source && !saved) return;
             originals.set(node, {source, output});
             if (node.data !== output) node.data = output;
@@ -153,6 +201,9 @@
             while (walker.nextNode()) render(walker.currentNode);
         }
 
+        document.querySelectorAll(".form-group[data-field] > label").forEach(label => {
+            label.dataset.sourceLabel = label.textContent.trim();
+        });
         const attributes = [];
         for (const root of roots) {
             for (const element of [root, ...root.querySelectorAll("[title],[aria-label],[placeholder]")]) {
@@ -166,6 +217,7 @@
             picker.value = language;
             document.documentElement.lang = language;
             roots.forEach(visit);
+            if (document.querySelector("title")) visit(document.querySelector("title"));
             modeGroups();
             for (const {element, name, source} of attributes)
                 element.setAttribute(name, language === "en" ? source : zh.get(source));
@@ -186,7 +238,7 @@
         });
         const modes = document.querySelector(".openwebrx-modes");
         if (modes) new MutationObserver(modeGroups).observe(modes, {childList:true});
-        const dynamic = ".openwebrx-section-divider, select[id^='dsp-function-'], #obs-analysis-preset, #obs-tv-lock, #obs-tv-status, #obs-tv-message, #obs-tv-channels, #obs-tv-plan, #obs-tv-audio, #obs-tv-program";
+        const dynamic = diagnostics + ", .optional-select, .advanced-control-status, #openwebrx-agc-status, .openwebrx-map-legend .features, #openwebrx-map-extralayers, .openwebrx-section-divider, select[id^='dsp-function-'], #obs-analysis-preset, #obs-tv-lock, #obs-tv-status, #obs-tv-message, #obs-tv-channels, #obs-tv-plan, #obs-tv-audio, #obs-tv-program";
         document.querySelectorAll(dynamic).forEach(el => observer.observe(el, {childList:true, subtree:true, characterData:true}));
     });
 })();

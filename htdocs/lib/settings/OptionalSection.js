@@ -20,7 +20,7 @@ $.fn.optionalSection = function(){
             group.find('input, select').prop('disabled', true);
             $optionalInputs.append(group);
             var $label = group.find('label');
-            var $option = $('<option value="' + group.data('field') + '">' + $label.text() + '</option>');
+            var $option = $("<option>").val(group.data("field")).text($label.attr("data-source-label") || $label.text());
             $select.append($option);
 
             return false;

@@ -2563,3 +2563,6 @@ body.has-theme #openwebrx-panel-receiver {
     align-items: center;
 }
 #openwebrx-waterfall-renderer { flex: 1; }
+html:lang(zh) :is(#openwebrx-panel-receiver, #obs-tv-window, .openwebrx-main-buttons) {
+    --rx-font: var(--receiver-sc);
+}
