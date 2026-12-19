@@ -1276,11 +1276,17 @@ var was_error = 0;
 function divlog(what, is_error) {
     is_error = !!is_error;
     was_error |= is_error;
+    const messages = document.getElementById("openwebrx-messages");
     if (is_error) {
-        what = "<span class=\"webrx-error\">" + what + "</span>";
-        toggle_panel("openwebrx-panel-log", true); //show panel if any error is present
+        const error = document.createElement("span");
+        error.className = "webrx-error";
+        error.textContent = what;
+        messages.append(error);
+        toggle_panel("openwebrx-panel-log", true);
+    } else {
+        messages.insertAdjacentHTML("beforeend", what);
     }
-    $('#openwebrx-messages')[0].innerHTML += what + "<br />";
+    messages.append(document.createElement("br"));
     var nano = $('#openwebrx-log-scroll');
     nano.nanoScroller();
     nano.nanoScroller({scroll: 'bottom'});

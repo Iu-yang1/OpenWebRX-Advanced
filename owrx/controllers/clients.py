@@ -39,7 +39,7 @@ class ClientController(AuthorizationMixin, WebpageController):
                         <td></td>
                         <td></td>
                         <td></td>
-                        <td colspan="2" style="text-align:right;">
+                        <td colspan="2" class="ban-duration" style="text-align:right;">
                             ban for
                             <select id="ban-minutes">
                                 <option value="15">15 minutes</option>

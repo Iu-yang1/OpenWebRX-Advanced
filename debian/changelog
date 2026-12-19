@@ -1,3 +1,11 @@
+openwebrx (1.2.133+advanced.v2.4.0) bookworm; urgency=medium
+
+  * Unify receiver controls and add English and Simplified Chinese menus.
+  * Localize settings, device help, maps, plugin controls and diagnostics.
+  * Bundle a subset of Noto Sans CJK SC with the SIL Open Font License.
+
+ -- OpenWebRX-Advanced contributors <codex@openai.com>  Sat, 19 Dec 2026 11:30:00 +0800
+
 openwebrx (1.2.133+advanced.v2.3.0) bookworm; urgency=medium
 
   * Align DTMB reception with OnAir and compare experimental processing.

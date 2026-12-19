@@ -226,3 +226,32 @@
 .openwebrx-rx-details-arrow--up .up {
     display: initial;
 }
+
+/* Offline SC interface subset. Other glyphs fall back to the device's fonts. */
+@font-face {
+    font-family: "OpenWebRX UI SC";
+    src: url("../fonts/ReceiverSC.woff2") format("woff2");
+    font-weight: 400;
+    font-display: swap;
+    unicode-range: U+3000-303F, U+3400-9FFF, U+FF00-FFEF;
+}
+html:lang(zh) {
+    --receiver-sc: "OpenWebRX UI SC", "Noto Sans CJK SC", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+}
+html:lang(zh) :is(body, .openwebrx-map-legend, .openwebrx-main-buttons, .container, .login-container, .modal),
+html:lang(zh) :is(.container, .login-container, .modal, .openwebrx-map-legend) :is(button, select, input, textarea) {
+    font-family: var(--receiver-sc);
+}
+body > .container > #receiver-language, .login > #receiver-language, #openwebrx-map-selectors > #receiver-language {
+    background: #033745;
+    color: #f3f9fc;
+    border: 1px solid #43707a;
+    border-radius: 5px;
+    padding: 4px 8px;
+    margin: 8px 0;
+    display: block;
+    margin-inline-start: auto;
+    font-size: 13px;
+    line-height: 1.5;
+}
+#openwebrx-map-selectors > #receiver-language { width: 100%; }

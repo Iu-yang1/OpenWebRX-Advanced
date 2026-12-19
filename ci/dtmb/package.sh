@@ -16,7 +16,7 @@ cp "$here"/{si.patch,centre.patch,receiver.cpp,matrix.cpp,replay.cpp,multiplex.s
 git -C onair archive --format=tar.gz -o "../$doc/onair-source.tar.gz" HEAD core rust tests/dtmb tests/real/test_real_dtmb.cpp tests/common tests/data/dtmb LICENSE
 cat > pkg/DEBIAN/control <<CONTROL
 Package: openwebrx-dtmb
-Version: 2.3.0-1
+Version: 2.4.0-1
 Architecture: $(dpkg --print-architecture)
 Maintainer: OpenWebRX-Advanced contributors
 Depends: libc6, libstdc++6, libgcc-s1, ffmpeg, $(ldd pkg/usr/lib/openwebrx/dtmb/ffmpeg | sed -n 's@.*libx264\.so\.\([0-9]*\) .*@libx264-\1@p' | head -1)
