@@ -64,6 +64,33 @@ module.exports = async function testLayout(browser) {
                 }
             }
         }
+        // 0xAF screenshot plugin wraps REC and sets inline sizes on both siblings.
+        await page.evaluate(() => {
+            const rec = window.$(".receiver-display-tools > .openwebrx-record-button").text("REC");
+            rec.wrap('<div class="openwebrx-button openwebrx-square-button" style="background:none;width:2rem"></div>');
+            rec.after('<div id="screenshot-btn" class="openwebrx-button openwebrx-square-button">PIC</div>');
+            rec.add("#screenshot-btn").css({float:"none",marginTop:0,width:"2rem",textAlign:"center",padding:"2px 8px"});
+        });
+        for (const locale of ["zh-CN","en"]) {
+            await page.selectOption("#receiver-language",locale);
+            for (const width of [1280, 764, 390, 320]) {
+                await page.setViewportSize({width,height:800});
+                const [rec,pic,group,row] = await page.evaluate(() => {
+                    const pic = document.querySelector("#screenshot-btn");
+                    pic.scrollIntoView({block:"center"});
+                    return [pic.previousElementSibling,pic,pic.parentElement,pic.parentElement.parentElement].map(el => {
+                        const r = el.getBoundingClientRect();
+                        return {...r.toJSON(),hit:document.elementFromPoint(r.x+r.width/2,r.y+r.height/2) === el,
+                            fits:el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight};
+                    });
+                });
+                assert.equal(rec.height,pic.height);
+                assert.equal(rec.width,pic.width);
+                assert.equal(rec.left,pic.left);
+                assert.ok(rec.bottom < pic.top && rec.hit && pic.hit && rec.fits && pic.fits);
+                assert.ok(rec.left >= group.left && pic.right <= group.right && group.right <= row.right + 0.1);
+            }
+        }
     } finally {
         await page.close();
     }

@@ -1,9 +1,11 @@
 ## Receiver layout and theme fixes
 
+- Rebuilt v2.4.1 with equal REC/PIC buttons for the 0xAF screenshot plugin. Existing v2.4.1 users can install the revised openwebrx package (1.2.133+advanced.v2.4.1-1) or pull the image again and recreate the container.
+
 - Fit translated toolbar and plugin labels. Reflow zoom and recording controls on narrow screens.
 - Apply live theme changes to navigation, plugins, receiver controls and DTMB menus.
 - Upgrade directly from v2.4.0 using the matching update archive or image below. Preserve existing volumes and settings. Hard-refresh the browser after upgrading.
-- Third-party PIC layouts were simulated in Chromium. Custom plugin styles may differ. No DSP changes.
+- The screenshot plugin layout is covered by a Chromium regression test. Custom plugin styles may differ. No DSP changes.
 - Known limitations: the short 546 MHz RSP1 field capture did not achieve sustained FEC or usable TS. GPU parity, all broadcast codecs and 24-hour reception have not been verified.
 
 ## Docker Full-local · Linux amd64
