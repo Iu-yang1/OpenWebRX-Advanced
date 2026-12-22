@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-tag=v2.4.2
+tag=v2.4.3
 image=ghcr.io/iu-yang1/openwebrx-advanced
 local_image=openwebrx-advanced:$tag
 bundle=packages/openwebrx-$tag-docker-full-local-amd64
@@ -22,7 +22,7 @@ if gh release view "$tag" --json isDraft,targetCommitish > existing.json; then
     jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha' existing.json
     gh release upload "$tag" assets/* --clobber
 else
-    gh release create "$tag" --target "$GITHUB_SHA" --draft --title "OpenWebRX-Advanced $tag — Map tracks and receiver gain controls" --notes-file ci/dtmb/release.md assets/*
+    gh release create "$tag" --target "$GITHUB_SHA" --draft --title "OpenWebRX-Advanced $tag — Airspy automatic gain, background APRS and DTMB streaming" --notes-file ci/dtmb/release.md assets/*
 fi
 gh release view "$tag" --json assets --jq '.assets[] | [.digest,.name] | @tsv' > uploaded
 test "$(wc -l < uploaded)" -eq "$(ls assets | wc -l)"

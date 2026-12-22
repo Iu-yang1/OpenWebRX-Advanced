@@ -17,7 +17,7 @@ data = json.loads(manifest.read_text())
 assert data["complete"] and data["target"]["architecture"] == "amd64"
 assert data["target"]["version"] == "26.04"
 packages = data["packages"]
-versions = {"openwebrx": "1.2.133+advanced.v2.4.2", "openwebrx-dtmb": "2.4.2-1",
+versions = {"openwebrx": "1.2.133+advanced.v2.4.3", "openwebrx-dtmb": "2.4.3-1",
             "openwebrx-dsp-native": "1.0.0+advanced.resolute4"}
 for name, expected in versions.items():
     if name in packages:

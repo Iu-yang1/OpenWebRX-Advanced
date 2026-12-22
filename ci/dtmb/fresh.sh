@@ -3,7 +3,7 @@ set -euo pipefail
 printf '#!/bin/sh\nexit 101\n' >/usr/sbin/policy-rc.d
 chmod +x /usr/sbin/policy-rc.d
 bash /station/install.sh --packages-only
-openwebrx --version 2>&1 | grep -F 'advanced.v2.4.2'
+openwebrx --version 2>&1 | grep -F 'advanced.v2.4.3'
 openwebrx-dtmb 10000000 8 4 </dev/null
 python3 - <<'PY'
 import json, subprocess

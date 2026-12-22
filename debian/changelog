@@ -1,3 +1,11 @@
+openwebrx (1.2.133+advanced.v2.4.3) bookworm; urgency=medium
+
+  * Coordinate automatic Airspy LNA, mixer and VGA gain.
+  * Keep configured in-band packet services active without a viewer.
+  * Stream IQ directly to DTMB and retry short connector writes.
+
+ -- OpenWebRX-Advanced contributors <codex@openai.com>  Tue, 22 Dec 2026 15:00:00 +0800
+
 openwebrx (1.2.133+advanced.v2.4.2) bookworm; urgency=medium
 
   * Show APRS, AIS and ADS-B tracks on both map backends.
