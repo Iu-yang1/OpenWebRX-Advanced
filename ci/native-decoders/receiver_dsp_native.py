@@ -11,7 +11,7 @@ def build_extensions(root, work, dist, lock, checkout, run, install=True):
         "autoconf", "automake", "libtool", "libsoapysdr-dev", "nlohmann-json3-dev")
     package = "openwebrx-dsp-native"
     bookworm = 'VERSION_CODENAME=bookworm' in Path("/etc/os-release").read_text()
-    version = "1.0.0+advanced.bookworm3" if bookworm else "1.0.0+advanced.resolute3"
+    version = "1.0.0+advanced.bookworm4" if bookworm else "1.0.0+advanced.resolute4"
     csdr_version = "0.18.45" if bookworm else "0.18.45+advanced.resolute3"
     stage = work / package
     native = stage / "usr/lib/openwebrx-advanced"

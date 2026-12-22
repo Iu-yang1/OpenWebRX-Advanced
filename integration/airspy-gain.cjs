@@ -7,7 +7,7 @@ module.exports = async function testAirspyGain(page) {
         window.ws={readyState:WebSocket.OPEN,send:value=>sent.push(JSON.parse(value))};
         UI.configureHardwareGain({runtime_gain_supported:true,runtime_gain_family:"airspy",allow_hardware_gain_changes:true});
         const gains=Object.fromEntries(["LNA","MIX","VGA"].map(name=>[name,{value:5,min:0,max:15,step:1}]));
-        UI.updateHardwareReadback({supported:true,hardware:"Airspy",gain_family:"airspy",agc:true,agc_supported:true,adaptive_vga:true,gains});
+        UI.updateHardwareReadback({supported:true,hardware:"Airspy",gain_family:"airspy",agc:true,agc_supported:true,auto_level:14,hardware_agc:false,gains});
         document.getElementById("openwebrx-airspy-gain-LNA").value=8;
         const panel=document.getElementById("openwebrx-airspy-gain-controls");
         const rspHidden=document.getElementById("openwebrx-rsp-gain-controls").hidden;
@@ -24,6 +24,7 @@ module.exports = async function testAirspyGain(page) {
         click("Clear preset");
         click("Apply manual gain");
         click("Fully automatic");
+        click("Hardware AGC");
         click("Apply preset");
         const text=document.getElementById("dsp-hardware-readback").textContent;
         UI.configureHardwareGain({runtime_gain_family:"sdrplay"});
@@ -39,5 +40,6 @@ module.exports = async function testAirspyGain(page) {
         {name:"rf_gain",value:{LNA:8,MIX:5,VGA:5},key:"test-key"},
         {name:"rf_gain",value:{LNA:8,MIX:5,VGA:5},key:"test-key"},
         {name:"rf_gain",value:"auto",key:"test-key"},
+        {name:"rf_gain",value:"hardware",key:"test-key"},
         {name:"rf_gain",value:{mode:"linearity",level:15},key:"test-key"}]);
 };

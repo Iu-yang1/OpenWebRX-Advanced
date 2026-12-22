@@ -8,6 +8,29 @@ from owrx.observation_native import build_channel
 
 
 class NativeObservationTest(unittest.TestCase):
+    def test_direct_iq(self):
+        import socket
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from owrx.observation_native import NativeObservation, SdrSourceState
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen()
+            source = Mock(advancedConnector=True)
+            source.getProps.return_value = {"center_freq":546000000,"samp_rate":10000000}
+            source.getPort.return_value = listener.getsockname()[1]
+            source.addClient.side_effect = lambda c: c.onStateChange(SdrSourceState.RUNNING)
+            channel = NativeObservation(source, SimpleNamespace(kind="iq", source_id="test"))
+            self.addCleanup(channel.close)
+            channel.open(threading.Event(), direct_iq=True)
+            with listener.accept()[0] as peer:
+                peer.settimeout(2)
+                peer.sendall(b"12345678")
+                self.assertEqual(channel.iq_socket.recv(8, socket.MSG_WAITALL), b"12345678")
+                source.getBuffer.assert_not_called()
+                channel.cancel()
+                self.assertEqual(peer.recv(1), b"")
+
     def test_independent_if_and_af_chain(self):
         rate = 48000
         center = 14000000

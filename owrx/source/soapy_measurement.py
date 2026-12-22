@@ -22,6 +22,7 @@ class AirspyMeasurementSource(SoapyConnectorSource):
         self.gainQuery = GainQuery()
         self.gainStatus = {}
         self.gainStatusTime = 0.
+        self.backgroundGains = PropertyLayer()
         self.savedGain = None
         self.gainFile = None
         if self.getDriver() == "airspy":
@@ -37,10 +38,25 @@ class AirspyMeasurementSource(SoapyConnectorSource):
         if self.savedGain is not None:
             self.runtimeGains["rf_gain"] = self.savedGain["command"]
         self.props.addLayer(-1, self.runtimeGains)
+        self.props.addLayer(-2, self.backgroundGains)
+
+    def setPacketBackground(self, active):
+        if self.getDriver() != "airspy":
+            return
+        with self.modificationLock:
+            if active:
+                # Respect explicit station gains. A viewer's manual preset
+                # must not silently replace the unattended packet profile.
+                settings = self.profileCarousel if "rf_gain" in self.profileCarousel else self.deviceGainDefaults
+                self.backgroundGains["rf_gain"] = settings["rf_gain"] if "rf_gain" in settings else "auto"
+            elif "rf_gain" in self.backgroundGains:
+                del self.backgroundGains["rf_gain"]
 
     def getCommandValues(self):
         values = super().getCommandValues()
-        if self.savedGain is not None:
+        if "rf_gain" in self.backgroundGains:
+            values["rf_gain"] = self.backgroundGains["rf_gain"]
+        elif self.savedGain is not None:
             values["rf_gain"] = self.savedGain["command"]
         return values
 
@@ -94,6 +110,8 @@ class AirspyMeasurementSource(SoapyConnectorSource):
         with self.modificationLock:
             valid = profile_id in self.getProfiles()
             super().activateProfile(profile_id)
+            if valid and "rf_gain" in self.backgroundGains:
+                self.setPacketBackground(True)
             if self.gainFile is None and valid and "rf_gain" in self.runtimeGains and ("rf_gain" in self.profileCarousel or "rf_gain" in self.deviceGainDefaults):
                 del self.runtimeGains["rf_gain"]
 
@@ -109,7 +127,7 @@ class AirspyMeasurementSource(SoapyConnectorSource):
             try:
                 state = self.gainQuery.read(self.controlSocket)
                 state = airspy_gain_status(self.getDriver(), state)
-                if self.savedGain is not None:
+                if self.savedGain is not None and "rf_gain" not in self.backgroundGains:
                     state["requested_gain"] = self.savedGain["selection"]
             except (OSError, ValueError) as exc:
                 state = {"supported": False, "reason": str(exc)}

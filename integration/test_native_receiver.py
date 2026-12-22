@@ -758,6 +758,35 @@ class TestNativeReceiver(unittest.TestCase):
         self.assertEqual(source.setRuntimeGain("rf_gain", 45), "pending")
         self.assertEqual(source.props["rf_gain"], 45)
 
+    def test_packet_demand(self):
+        from unittest.mock import patch
+        from owrx.service import ServiceHandler, Bandplan, SdrClientClass, SdrBusyState
+        handler = ServiceHandler.__new__(ServiceHandler)
+        handler.running = True
+        handler.source = Mock()
+        props = {"center_freq": 144640000, "samp_rate": 2500000}
+        handler.source.getProps.return_value = props
+        handler.source.hasClients.return_value = False
+        handler.isSupported = Mock(return_value=True)
+        with patch.object(Bandplan, "getSharedInstance") as plan:
+            dials = plan.return_value.collectDialFrequencies
+            dials.return_value = [{"mode":"packet"}]
+            handler._updatePacketDemand()
+            dials.assert_called_with((143390000,145890000))
+            self.assertEqual(handler.getClientClass(), SdrClientClass.BACKGROUND)
+            handler.onBusyStateChange(SdrBusyState.BUSY)
+            handler.source.setPacketBackground.assert_called_with(False)
+            handler.onBusyStateChange(SdrBusyState.IDLE)
+            handler.source.setPacketBackground.assert_called_with(True)
+            props["schedule"] = "night"
+            handler._updatePacketDemand()
+            self.assertEqual(handler.getClientClass(), SdrClientClass.INACTIVE)
+            del props["schedule"]
+            dials.return_value = []
+            handler._updatePacketDemand()
+            self.assertEqual(handler.getClientClass(), SdrClientClass.INACTIVE)
+            handler.source.setPacketBackground.assert_called_with(False)
+
     def test_airspy_runtime_gain_connector_commands(self):
         from owrx.source.airspy import AirspySource
         source = AirspySource.__new__(AirspySource)
@@ -781,6 +810,13 @@ class TestNativeReceiver(unittest.TestCase):
             for name in ("LNA","MIX","VGA")}})
         self.assertEqual(source.setRuntimeGain("rf_gain", {"LNA": 8, "MIX": 5, "VGA": 10}), "sent")
         source.controlSocket.sendall.assert_called_once_with(b"rf_gain:LNA=8,MIX=5,VGA=10\n")
+        self.assertEqual(source.props["rf_gain"], "LNA=8,MIX=5,VGA=10")
+        source.profileCarousel = PropertyLayer()
+        source.backgroundGains = PropertyLayer()
+        source.props.addLayer(-2, source.backgroundGains)
+        source.setPacketBackground(True)
+        self.assertEqual(source.props["rf_gain"], "auto")
+        source.setPacketBackground(False)
         self.assertEqual(source.props["rf_gain"], "LNA=8,MIX=5,VGA=10")
         source.setRuntimeGain("rf_gain", "auto")
         source.controlSocket.sendall.assert_called_with(b"rf_gain:auto\n")

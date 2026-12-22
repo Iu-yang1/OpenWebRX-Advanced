@@ -24,6 +24,9 @@ class AirspyGainTest(unittest.TestCase):
             for name in ("LNA", "MIX", "VGA")}}
         self.assertEqual(encode_airspy_runtime_gain(state, {"LNA": 3, "MIX": 4, "VGA": 5}), "LNA=3,MIX=4,VGA=5")
         self.assertEqual(encode_airspy_runtime_gain(state, "auto"), "auto")
+        with self.assertRaises(ValueError):
+            encode_airspy_runtime_gain(state, "hardware")
+        self.assertEqual(encode_airspy_runtime_gain({**state, "auto_level":14}, "hardware"), "HWAGC=1")
         for value in ({"LNA": 3, "MIX": 4}, {"LNA": 16, "MIX": 4, "VGA": 5},
                       {"LNA": 3.5, "MIX": 4, "VGA": 5}, {"LNA": True, "MIX": 4, "VGA": 5}):
             with self.subTest(value=value), self.assertRaises(ValueError):

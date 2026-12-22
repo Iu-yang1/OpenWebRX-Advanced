@@ -1,6 +1,7 @@
 """Independent receive-only native observation channel (no physical retune)."""
 from threading import Event, Lock
 import sys
+import socket
 from array import array
 from owrx.source import SdrSourceEventClient, SdrSourceState, SdrClientClass
 from owrx.signal_stream import SignalDescriptor, DIGITAL_VOICE_IF_RATES
@@ -121,6 +122,7 @@ class NativeObservation(SdrSourceEventClient):
         self.cancelled = Event()
         self.lock = Lock()
         self.reader = None
+        self.iq_socket = None
         self.chain = None
         self.buffer = None
         self.attached = False
@@ -149,7 +151,7 @@ class NativeObservation(SdrSourceEventClient):
         props = self.source.getProps()
         return int(props["samp_rate"]), int(props["center_freq"]), self.source.getProfileId()
 
-    def open(self, halt):
+    def open(self, halt, direct_iq=False):
         self.attached = True
         self.source.addClient(self)
         if not self.ready.wait(15) or halt.is_set() or self.cancelled.is_set():
@@ -161,7 +163,14 @@ class NativeObservation(SdrSourceEventClient):
         with self.lock:
             if self.cancelled.is_set():
                 raise RuntimeError("Observation cancelled")
-            if self.chain is None:
+            # A connector exposes a dedicated loopback CF32 stream per reader.
+            # Give the DTMB subprocess its own fd instead of pumping 80 MB/s
+            # through the shared Python reader at 10 MS/s.
+            if (direct_iq and self.chain is None and request.kind == "iq" and sys.byteorder == "little"
+                    and getattr(self.source, "advancedConnector", False) is True):
+                self.iq_socket = socket.create_connection(("127.0.0.1", self.source.getPort()), timeout=3)
+                self.iq_socket.setblocking(True)
+            elif self.chain is None:
                 self.reader = self.source.getBuffer().getReader()
             else:
                 self.buffer = Buffer(self.chain.getOutputFormat())
@@ -198,6 +207,13 @@ class NativeObservation(SdrSourceEventClient):
         self.cancelled.set()
         self.ready.set()
         with self.lock:
+            if self.iq_socket is not None:
+                try:
+                    self.iq_socket.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass  # The connector may already have exited.
+                self.iq_socket.close()
+                self.iq_socket = None
             if self.reader is not None:
                 self.reader.stop()
 

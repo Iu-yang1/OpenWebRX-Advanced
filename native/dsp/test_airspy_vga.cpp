@@ -2,26 +2,33 @@
 #include <cassert>
 
 int main() {
-    AirspyVga vga;
-    int64_t now = 0;
-    auto feed = [&](float amplitude, int gain, bool automatic = true) {
-        const float buf[] = {0, -amplitude};
-        assert(!vga.feed(buf, 1, 1, now));
-        now += 100;
-        assert(vga.feed(buf, 1, 1, now));
-        return vga.step(gain, automatic);
-    };
-    assert(feed(1, 10) == 7);
-    assert(feed(.8f, 7) == 6);
-    assert(feed(.4f, 6) == 6);
-    for (int i=0; i<7; ++i) assert(feed(.01f, 6) == 6);
-    assert(feed(.01f, 6) == 7);
-    for (int i=0; i<10; ++i) assert(feed(.01f, 15) == 15);
-    assert(feed(1, 1) == 0);
-    assert(feed(1, 11, false) == 11);
-    assert(feed(0, 10) == 10);
-    const int16_t raw[] = {-32768, 0};
-    assert(!vga.feed(raw, 1, 1.f/32768, now));
-    assert(vga.feed(raw, 1, 1.f/32768, now+100));
-    assert(vga.step(9, true) == 6);
+    AirspyGain loop;
+    float iq[128] = {};
+    iq[0] = 1;
+    assert(!loop.feed(iq, 64, 1, 0));
+    assert(loop.feed(iq, 64, 1, 100));
+    assert(loop.step(14, 100) == 14);
+    std::fill_n(iq, 128, 1.f);
+    assert(loop.feed(iq, 64, 1, 101));
+    assert(loop.step(14, 101) == 11);
+    assert(loop.feed(iq, 64, 1, 120));
+    assert(loop.step(11, 120) == 11);
+    assert(loop.feed(iq, 64, 1, 240));
+    assert(loop.step(1, 240) == 0);
+    std::int16_t cs[128];
+    std::fill_n(cs, 128, 24000);
+    assert(loop.feed(cs, 64, 1.f/32768, 400));
+    assert(loop.step(12, 400) == 11);
+    assert(loop.feed(cs, 64, 1.f/32768, 600));
+    assert(loop.step(-1, 600) == -1);
+    int now = 700;
+    for (int stage = 0; stage < 3; ++stage) {
+        std::fill_n(iq, 128, stage ? .1f : 0.f);
+        for (int n = 1; n <= 8; ++n, now += 200) {
+            assert(!loop.feed(iq, 64, 1, now));
+            assert(loop.feed(iq, 64, 1, now+100));
+            int level = stage == 2 ? 21 : 14;
+            assert(loop.step(level, now+100) == level + (stage == 1 && n == 8));
+        }
+    }
 }
