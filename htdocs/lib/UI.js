@@ -828,7 +828,7 @@ UI.setHardwareGain = function(name, value) {
     if (!this.hardwareGainSupported || !this.hardwareGainAllowed || !ws || ws.readyState !== WebSocket.OPEN) return;
     const panel = this.getDemodulatorPanel();
     ws.send(JSON.stringify({type: "sethardwaregain", params: {
-        name, value: value === "auto" || (value && typeof value === "object") ? value : Number(value),
+        name, value: value === "auto" || value === "hardware" || (value && typeof value === "object") ? value : Number(value),
         key: $("#openwebrx-gain-key").val() || panel.getMagicKey()
     }}));
     $("#openwebrx-gain-status").text("Sending request...");
@@ -1225,7 +1225,7 @@ UI.updateAirspyGainControls = function(state) {
     const stages = Object.entries(state.supported ? state.gains || {} : {}).filter(([name,g]) =>
         ["LNA","MIX","VGA","RF"].includes(name) && !g.read_only &&
         Number.isFinite(g.min) && Number.isFinite(g.max) && Number.isFinite(g.value));
-    const signature = JSON.stringify([state.gain_family, state.serial, state.agc_supported, state.adaptive_vga !== undefined,
+    const signature = JSON.stringify([state.gain_family, state.serial, state.agc_supported, state.adaptive_vga !== undefined, state.auto_level !== undefined,
         stages.map(([name,g])=>[name,g.min,g.max,g.step])]);
     if (signature !== this.airspyGainSignature) {
         this.airspyGainSignature=signature;
@@ -1244,7 +1244,7 @@ UI.updateAirspyGainControls = function(state) {
             button.onclick = () => this.setHardwareGain("rf_gain",value);
             quick.append(button);
         };
-        if (state.agc_supported) addPreset(state.adaptive_vga !== undefined ? "Fully automatic" : "Hardware AGC","auto");
+        if (state.agc_supported) addPreset(state.auto_level !== undefined || state.adaptive_vga !== undefined ? "Fully automatic" : "Hardware AGC","auto");
         if (state.gain_family === "airspy") {
             addPreset("Balanced", {mode:"linearity",level:14});
             addPreset("Strong signals", {mode:"linearity",level:8});
@@ -1276,6 +1276,13 @@ UI.updateAirspyGainControls = function(state) {
                 this.setHardwareGain("rf_gain",Object.fromEntries(Object.entries(inputs).map(([name,input])=>[name,input.valueAsNumber])));
         };
         row.append(manual);
+        if (state.auto_level !== undefined && state.agc_supported) {
+            const hardware = document.createElement("button");
+            hardware.type = "button";
+            hardware.textContent = "Hardware AGC";
+            hardware.onclick = () => this.setHardwareGain("rf_gain","hardware");
+            row.append(hardware);
+        }
         if (state.gain_family === "airspy") {
             const presetRow=document.createElement("div");presetRow.className="advanced-gain-row";
             const mode=document.createElement("select");
@@ -1306,7 +1313,7 @@ UI.updateHardwareReadback = function(state) {
     const parts = [state.hardware || "SDR", state.agc === undefined ? "AGC unknown" : "AGC " + (state.agc ? "Auto" : "Manual")];
     const gains = state.gains || {};
     const active = this.hardwareGainFamily === "airspy"
-        ? JSON.stringify(state.agc ? "auto" : state.requested_gain)
+        ? JSON.stringify(state.hardware_agc ? "hardware" : state.agc ? "auto" : state.requested_gain)
         : (state.agc ? "auto" : String(gains.IFGR?.value));
     const panel = document.getElementById(this.hardwareGainFamily === "airspy" ? "openwebrx-airspy-gain-controls" : "openwebrx-rsp-gain-controls");
     for (const button of panel.querySelectorAll("[data-gain]"))
@@ -1322,7 +1329,8 @@ UI.updateHardwareReadback = function(state) {
     if (state.gain_family === "airspy" || state.gain_family === "airspyhf") {
         for (const [name,gain] of Object.entries(gains)) parts.push(name+" "+gain.value+(state.gain_family==="airspy"?" index":" nominal dB"));
         parts.push("Cached control state; not sample-aligned");
-        if (state.gain_family==="airspy" && state.agc) parts.push(state.adaptive_vga ? "LNA/MIX AGC + adaptive VGA" : "LNA/MIX AGC; VGA fixed");
+        if (state.auto_level >= 0) parts.push("LNA/MIX/VGA Auto " + state.auto_level + "/21");
+        else if (state.gain_family==="airspy" && state.agc) parts.push(state.adaptive_vga ? "LNA/MIX AGC + adaptive VGA" : "LNA/MIX AGC; VGA fixed");
         if (state.requested_gain?.mode) parts.push(state.requested_gain.mode+" "+state.requested_gain.level);
         if (state.gain_family==="airspyhf") parts.push("Internal digital AGC not observable");
     }

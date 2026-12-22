@@ -1,5 +1,5 @@
 import threading
-from owrx.source import SdrSourceEventClient, SdrSourceState, SdrClientClass
+from owrx.source import SdrSourceEventClient, SdrSourceState, SdrClientClass, SdrBusyState
 from owrx.sdr import SdrService
 from owrx.bands import Bandplan
 from owrx.config import Config
@@ -27,9 +27,11 @@ class ServiceHandler(SdrSourceEventClient):
         self.startupTimer = None
         self.activitySub = None
         self.running = False
+        self.packetInBand = False
+        self.keepPacket = False
         props = self.source.getProps()
-        self.enabledSub = props.wireProperty("services", self._receiveEvent)
         self.decodersSub = None
+        self.enabledSub = props.wireProperty("services", self._receiveEvent)
         # need to call _start() manually if property is not set since the default is True, but the initial call is only
         # made if the property is present
         if "services" not in props:
@@ -48,9 +50,10 @@ class ServiceHandler(SdrSourceEventClient):
 
     def _start(self):
         self.running = True
+        self._updatePacketDemand()
         self.source.addClient(self)
         props = self.source.getProps()
-        self.activitySub = props.filter("center_freq", "samp_rate").wire(self.onFrequencyChange)
+        self.activitySub = props.filter("center_freq", "samp_rate", "scheduler", "schedule").wire(self.onFrequencyChange)
         self.decodersSub = Config.get().wireProperty("services_decoders", self.onFrequencyChange)
         if self.source.isAvailable():
             self._scheduleServiceStartup()
@@ -62,13 +65,35 @@ class ServiceHandler(SdrSourceEventClient):
         if self.decodersSub is not None:
             self.decodersSub.cancel()
             self.decodersSub = None
+        self.running = False
+        self.packetInBand = self.keepPacket = False
+        self._packetGain(False)
         self._cancelStartupTimer()
         self.source.removeClient(self)
         self.stopServices()
-        self.running = False
 
     def getClientClass(self) -> SdrClientClass:
-        return SdrClientClass.INACTIVE
+        return SdrClientClass.BACKGROUND if self.keepPacket else SdrClientClass.INACTIVE
+
+    def _packetGain(self, idle):
+        if hasattr(self.source, "setPacketBackground"):
+            self.source.setPacketBackground(idle and self.packetInBand)
+
+    def onBusyStateChange(self, state):
+        self._packetGain(state == SdrBusyState.IDLE)
+
+    def _updatePacketDemand(self):
+        # An explicit schedule owns start/stop times. Without a schedule,
+        # only request RF for an enabled decoder with an actual in-band dial.
+        props = self.source.getProps()
+        self.packetInBand = False
+        if (self.running and self.source.isEnabled() and "center_freq" in props
+                and "samp_rate" in props and self.isSupported("packet")):
+            center, half = props["center_freq"], props["samp_rate"] / 2
+            dials = Bandplan.getSharedInstance().collectDialFrequencies((center-half, center+half))
+            self.packetInBand = any(d["mode"] == "packet" for d in dials)
+        self.keepPacket = self.packetInBand and "scheduler" not in props and "schedule" not in props
+        self._packetGain(not self.source.hasClients(SdrClientClass.USER))
 
     def onStateChange(self, state: SdrSourceState):
         if state is SdrSourceState.RUNNING:
@@ -86,7 +111,12 @@ class ServiceHandler(SdrSourceEventClient):
         self.shutdown()
 
     def onEnable(self):
-        self._scheduleServiceStartup()
+        self.onFrequencyChange({})
+
+    def onDisable(self):
+        self.packetInBand = self.keepPacket = False
+        self._packetGain(False)
+        self._cancelStartupTimer()
 
     def isSupported(self, mode):
         configured = Config.get()["services_decoders"]
@@ -117,7 +147,15 @@ class ServiceHandler(SdrSourceEventClient):
         resamplers.clear()
 
     def onFrequencyChange(self, changes):
+        if not self.running:
+            return
         self.stopServices()
+        previous = self.keepPacket
+        self._updatePacketDemand()
+        if self.keepPacket and not self.source.isAvailable():
+            self.source.start()
+        elif previous and not self.keepPacket:
+            self.source.checkStatus()
         if not self.source.isAvailable():
             return
         self._scheduleServiceStartup()
@@ -141,6 +179,8 @@ class ServiceHandler(SdrSourceEventClient):
                 logger.exception("Error setting up service {mode} on frequency {frequency}".format(**dial))
 
         with self.lock:
+            if not self.running:
+                return
             logger.debug("re-scheduling services due to sdr changes")
             self.stopServices()
             if not self.source.isAvailable():

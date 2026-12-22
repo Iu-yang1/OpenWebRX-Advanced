@@ -50,7 +50,10 @@ if [[ ${2:-} == test ]]; then
     done
     ffmpeg -v error -f lavfi -i testsrc2=size=320x240:rate=25 -f lavfi -i sine=frequency=1000 \
         -t 4 -c:v mpeg2video -c:a mp2 -metadata service_name=Demo -f mpegts fixture.ts
-    ./replay < fixture.ts | ./openwebrx-dtmb 10000000 8 4 > recovered.ts 2> telemetry.log
+    ./replay < fixture.ts > baseline.iq
+    ./openwebrx-dtmb 10000000 8 4 < baseline.iq > recovered.ts 2> telemetry.log
+    python3 "$here/socket_replay.py" baseline.iq recovered.ts 2> socket.log || { tail socket.log; exit 1; }
+    rm baseline.iq
     grep '^Lock 2' telemetry.log
     # Station profiles, both interleavers; clean and impaired channels.
     for profile in "538 2 1 1" "546 2 2 2" "650 1 1 2" "658 0 1 0"; do

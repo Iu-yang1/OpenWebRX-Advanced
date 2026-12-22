@@ -40,6 +40,8 @@ def encode_airspy_runtime_gain(state, value):
     stages = state.get("gains", {})
     if not stages:
         raise ValueError("Driver exposes no adjustable Airspy gain stages")
+    if family == "airspy" and value == "hardware" and "auto_level" in state and state.get("agc_supported"):
+        return "HWAGC=1"
     if value == "auto":
         if state.get("agc_supported") is not True:
             raise ValueError("Driver does not advertise adjustable AGC")

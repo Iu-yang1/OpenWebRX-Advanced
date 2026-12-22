@@ -233,6 +233,7 @@
             .replace("Driver-reported", "驱动回读").replace("AGC Auto","自动增益").replace("AGC Manual","手动增益")
             .replace("AGC unknown","AGC 状态未知").replace("Cached control state; not sample-aligned","驱动缓存值，未与采样同步")
             .replace("Internal digital AGC not observable","无法读取内部数字 AGC")
+            .replace("LNA/MIX/VGA Auto","LNA/MIX/VGA 联动自动增益")
             .replace("LNA/MIX AGC + adaptive VGA","LNA/MIX 自动增益，VGA 自适应")
             .replace("LNA/MIX AGC; VGA fixed","LNA/MIX 自动增益，VGA 固定")
             .replace(/ index/g," 档").replace(/ nominal dB/g," 标称 dB").replace("Nominal GR","标称增益衰减")

@@ -1,5 +1,6 @@
 """Patch only the pinned private Soapy connector; keep system connectors untouched."""
 from pathlib import Path
+import runpy
 from csdr_exec import replace
 
 
@@ -8,6 +9,23 @@ def port(source):
     replace(header, "            virtual void applyChange(std::string key, std::string value);",
             """            virtual void applyChange(std::string key, std::string value);
             virtual std::string queryGainState() { return "{\\"supported\\":false}"; }""")
+    iq = source / "src/lib/iq_connection.cpp"
+    replace(iq, "#include <cstring>", "#include <cstring>\n#include <cerrno>")
+    replace(iq, """            sent = send(sock, reader->getReadPointer(), available * sizeof(T), MSG_NOSIGNAL);
+            reader->advance(available);
+            if (sent <= 0) {
+                run = false;
+            }""", """            const char* data = reinterpret_cast<const char*>(reader->getReadPointer());
+            size_t remaining = available * sizeof(T);
+            while (remaining) {
+                sent = send(sock, data, remaining, MSG_NOSIGNAL);
+                if (sent < 0 && errno == EINTR) continue;
+                if (sent <= 0) { run = false; break; }
+                data += sent;
+                remaining -= sent;
+            }
+            if (!run) break;
+            reader->advance(available);""")
     control = source / "src/lib/control_connection.cpp"
     replace(control, "#include <iostream>", "#include <iostream>\n#include <unistd.h>\n#include <cerrno>")
     replace(control, "        uint8_t buf[256];", "        uint8_t buf[256];\n        std::string message;")
@@ -31,7 +49,10 @@ def port(source):
     header = source / "src/app/soapy_connector.hpp"
     replace(header, "        virtual void applyChange(std::string key, std::string value) override;",
             """        virtual void applyChange(std::string key, std::string value) override;
-        std::string queryGainState() override;""")
+        std::string queryGainState() override;
+    private:
+        int airspyLevel = -1;
+        void setAirspyLevel(int level);""")
     cpp = source / "src/app/soapy_connector.cpp"
     replace(cpp, "#include <vector>", "#include <vector>\n#include <nlohmann/json.hpp>")
     capture = Path(__file__).resolve().parents[2] / "native/dsp/iq_capture.hpp"
@@ -40,11 +61,34 @@ def port(source):
     replace(cpp, '#include <algorithm>', '#include <algorithm>\n#include <chrono>\n#include "airspy_vga.hpp"')
     (cpp.parent / capture.name).write_bytes(capture.read_bytes())
     replace(cpp, "#include <vector>", '#include <vector>\n#include "iq_capture.hpp"')
+    # Generate the native control table from the same data as the manual presets.
+    preset = runpy.run_path(str(capture.parents[2] / "owrx/hardware_gain.py"))["airspy_preset"]
+    rows = []
+    for level in range(22):
+        stages = preset("linearity", level)
+        rows.append("{%d,%d,%d}" % (stages["LNA"], stages["MIX"], stages["VGA"]))
+    replace(cpp, "int SoapyConnector::read() {", """
+void SoapyConnector::setAirspyLevel(int level) {
+    static const int table[22][3] = {""" + ",".join(rows) + """};
+    static const char* names[] = {"LNA", "MIX", "VGA"};
+    // Apply reductions first to avoid a transient gain spike.
+    for (int pass = 0; pass < 2; ++pass) {
+        for (int i = 0; i < 3; ++i) {
+            int before = airspyLevel < 0 ? -1 : table[airspyLevel][i];
+            int after = table[level][i];
+            if (before != after && (after > before) == (pass == 1))
+                dev->setGain(SOAPY_SDR_RX, channel, names[i], after);
+        }
+    }
+    airspyLevel = level;
+}
+
+int SoapyConnector::read() {""")
     replace(cpp, "\n        dev->activateStream(stream);", """
         dev->activateStream(stream);
         const auto driver = dev->getDriverKey();
         const bool airspy = driver == "Airspy" || driver == "airspy";
-        AirspyVga vga;
+        AirspyGain loop;
         DriverCapture capture(format, [this]() { return queryGainState(); });
         const size_t stride = SoapySDR::formatToSize(format);""")
     replace(cpp, "            if (samples_read > 0) {", """            capture.feed(buf, samples_read, stride, flags, timeNs);
@@ -53,14 +97,12 @@ def port(source):
                     using namespace std::chrono;
                     auto now = duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
                     bool ready = format == SOAPY_SDR_CF32
-                        ? vga.feed(static_cast<const float*>(buf), samples_read, 1.0f, now)
-                        : vga.feed(static_cast<const int16_t*>(buf), samples_read, 1.0f/32768, now);
+                        ? loop.feed(static_cast<const float*>(buf), samples_read, 1.0f, now)
+                        : loop.feed(static_cast<const int16_t*>(buf), samples_read, 1.0f/32768, now);
                     if (ready) {
                         std::lock_guard<std::mutex> lock(devMutex);
-                        bool automatic = dev->getGainMode(SOAPY_SDR_RX, channel);
-                        int current = dev->getGain(SOAPY_SDR_RX, channel, "VGA");
-                        int next = vga.step(current, automatic);
-                        if (next != current) dev->setGain(SOAPY_SDR_RX, channel, "VGA", next);
+                        const int next = loop.step(airspyLevel, now);
+                        if (next != airspyLevel) setAirspyLevel(next);
                     }
                 }""")
     anchor = "void SoapyConnector::applyChange(std::string key, std::string value) {"
@@ -89,7 +131,11 @@ def port(source):
         if (result["agc_supported"] == true)
             result["agc"] = dev->getGainMode(SOAPY_SDR_RX, channel);
         if (result["driver"] == "Airspy" || result["driver"] == "airspy")
-            result["adaptive_vga"] = result.value("agc", false);
+        {
+            result["hardware_agc"] = result.value("agc", false);
+            result["auto_level"] = airspyLevel;
+            if (airspyLevel >= 0) result["agc"] = true;
+        }
         result["gains"] = json::object();
         for (const auto &name : dev->listGains(SOAPY_SDR_RX, channel)) {
             if (name == "CURRENT") {
@@ -140,10 +186,21 @@ def port(source):
     }
     if (key == "antenna") {
         antenna = value;""")
-    # Airspy hardware AGC controls LNA/MIX only; initialize an unset VGA.
-    replace(cpp, "            dev->setGainMode(SOAPY_SDR_RX, channel, true);", """            const auto driver = dev->getDriverKey();
-            if (driver == "Airspy" || driver == "airspy") {
+    replace(cpp, "    SimpleGainSpec* simple_gain;", """    airspyLevel = -1;
+    SimpleGainSpec* simple_gain;""")
+    replace(cpp, "            for (const auto &p : gains) {", """            if (gains.size() == 1 && gains.count("HWAGC") &&
+                    (dev->getDriverKey() == "Airspy" || dev->getDriverKey() == "airspy")) {
                 dev->setGain(SOAPY_SDR_RX, channel, "VGA", 10);
+                dev->setGainMode(SOAPY_SDR_RX, channel, true);
+                return 0;
+            }
+            for (const auto &p : gains) {""")
+    replace(cpp, "\n            dev->setGainMode(SOAPY_SDR_RX, channel, true);", """
+            const auto driver = dev->getDriverKey();
+            if (driver == "Airspy" || driver == "airspy") {
+                dev->setGainMode(SOAPY_SDR_RX, channel, false);
+                setAirspyLevel(14);
+                return 0;
             } else if (driver == "AirspyHF" || driver == "airspyhf") {
                 // Restore SoapyAirspyHF startup settings after a manual override.
                 for (const auto &stage : dev->listGains(SOAPY_SDR_RX, channel)) {

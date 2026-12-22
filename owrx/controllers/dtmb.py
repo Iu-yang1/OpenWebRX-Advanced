@@ -48,6 +48,9 @@ class Multiplex:
 
     def report(self):
         for line in self.decoder.stderr:
+            if self.channel.configuration_changed():
+                self.channel.cancel()
+                return
             message = line.decode(errors="replace").strip()
             if message.startswith("plot "):
                 self.plot = message[5:]
@@ -77,25 +80,31 @@ class Multiplex:
 
     def run(self):
         try:
-            self.channel.open(self.stop)
+            self.channel.open(self.stop, direct_iq=True)
             rate, center, _ = self.channel.snapshot
             offset = self.frequency - center
             if abs(offset) * 2 + (self.width or 6) * 1000000 > rate:
                 raise ValueError("Channel outside current profile")
             self.status = f"{self.frequency} Hz · searching"
+            direct = self.channel.iq_socket
+            if self.channel.cancelled.is_set():
+                return
             with subprocess.Popen(["openwebrx-dtmb", str(rate), str(self.width),
                                    str(self.threads), str(offset), str(self.compute)],
-                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stdin=direct if direct is not None else subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.PIPE) as self.decoder:
-                producer = threading.Thread(target=self.pump, daemon=True)
-                producer.start()
+                producer = None
+                if direct is None:
+                    producer = threading.Thread(target=self.pump, daemon=True)
+                    producer.start()
                 threading.Thread(target=self.report, daemon=True).start()
                 try:
                     self.dispatch()
                 finally:
                     self.channel.cancel()
                     self.decoder.terminate()
-                    producer.join()
+                    if producer is not None:
+                        producer.join()
         finally:
             self.stop.set()
             self.channel.close()
